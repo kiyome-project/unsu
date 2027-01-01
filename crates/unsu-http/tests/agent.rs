@@ -587,6 +587,61 @@ fn a_stopped_pool_answers_500() {
     sim.run().unwrap();
 }
 
+// req: API-007
+#[test]
+fn a_join_has_an_end() {
+    on_nodes(|c, _| async move {
+        let app = host(&c, 1).app;
+        // It takes connections and never says a word.
+        let silent = turmoil::net::TcpListener::bind(("0.0.0.0", 9))
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let mut kept = Vec::new();
+            while let Ok(stream) = silent.accept().await {
+                kept.push(stream);
+            }
+        });
+        let silent = format!("/v1/agent/join/{}:9", turmoil::lookup("test"));
+        let start = tokio::time::Instant::now();
+        let ask = |path: String, after: u64| {
+            let app = app.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(after)).await;
+                let a = send(&app, request("PUT", &path)).await;
+                (
+                    a.status.as_u16(),
+                    a.text().to_owned(),
+                    start.elapsed().as_secs(),
+                )
+            })
+        };
+        // One after the other, 10 s each: the last would begin at 30 s and have its answer at 40 s.
+        let first: Vec<_> = (0..3).map(|_| ask(silent.clone(), 0)).collect();
+        let last = ask(silent, 5);
+        let good = support::ip_addr(2).replace(&format!(":{}", support::PORT), "");
+        let good = ask(format!("/v1/agent/join/{good}"), 34);
+        let mut ends = Vec::new();
+        for join in first {
+            let (status, text, end) = join.await.unwrap();
+            assert_eq!(status, 500);
+            assert!(text.starts_with("1 error occurred:"), "{text}");
+            ends.push(end);
+        }
+        ends.sort_unstable();
+        assert_eq!(ends, [10, 20, 30]);
+        let (status, text, end) = last.await.unwrap();
+        assert_eq!((status, end), (500, 35));
+        assert!(
+            text.starts_with("unsu: the join was stopped after 30 s"),
+            "{text}"
+        );
+        assert!(text.ends_with(" 0 more members were found"), "{text}");
+        // That let go of the pool.
+        assert_eq!(good.await.unwrap(), (200, String::new(), 35));
+    });
+}
+
 const METRICS: &str = "/v1/agent/metrics";
 
 /// The entries of `kind` with this name.

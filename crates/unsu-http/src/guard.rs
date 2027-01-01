@@ -20,6 +20,13 @@ use unsu_config::Config;
 use crate::ConnInfo;
 use crate::conventions::text;
 
+/// What no link of another site leads to.
+const NO_LINK: [&str; 3] = [
+    "/v1/snapshot",
+    "/v1/agent/monitor",
+    "/v1/agent/metrics/stream",
+];
+
 /// Refuses a rebound name, on a listener that is not loopback for writes only, a cross-site write,
 /// and what a page of another site loads, unless `own`, the `response_headers`, open the reads to
 /// such pages.
@@ -68,12 +75,12 @@ pub(crate) fn check(config: &Config, own: &HeaderMap, req: &Request) -> Result<(
     // that loaded: whether a key exists, for one. Only browsers send these headers, and only to
     // HTTPS and loopback addresses. A link that a user follows is let through; not a frame, which
     // tells the page around it something about the answer, nor one to a backup, which the browser
-    // would save with all its secrets.
+    // would save with all its secrets, nor to what never ends, which takes one of its few places.
     let mut sites = req.headers().get_all("sec-fetch-site").iter();
     let foreign = sites.any(|s| s == "cross-site" || s == "same-site");
     let says = |name, value| req.headers().get(name).is_some_and(|v| v == value);
     let link = req.method() == Method::GET
-        && req.uri().path() != "/v1/snapshot"
+        && !NO_LINK.contains(&req.uri().path())
         && says("sec-fetch-mode", "navigate")
         && says("sec-fetch-dest", "document");
     let opened = !writes && own.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN);

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use kiyome_gossip::{
     Coordinate, JoinError, MemberStatus, Pool, PoolError, SerfError, SerfMember, Transport, Vsn,
@@ -99,6 +100,9 @@ fn join_error(e: &JoinError) -> String {
 /// A group of `Stats` in `/v1/agent/self`.
 type Stats = BTreeMap<&'static str, String>;
 
+/// The most time for a join that is asked for (unsu value).
+const JOIN: Duration = Duration::from_secs(30);
+
 /// Why nothing can be asked of a pool. unsu text
 const NO_POOL: &str = "unsu: this agent has no such gossip pool";
 
@@ -161,13 +165,32 @@ impl Gossip {
         .await
     }
 
-    /// Joins the LAN pool, or with `wan` the WAN pool, through `address`, `[name/]host[:port]`.
+    /// Joins the LAN pool, or with `wan` the WAN pool, through `address`, `[name/]host[:port]`. It ends after
+    /// [`JOIN`], the wait for other joins of the pool included: the pool takes the addresses of a name one after
+    /// the other, up to 10 s each, and lets no other join run meanwhile.
     ///
     /// # Errors
     /// The text for the one who asked; also when this agent has no such pool, or no longer.
     pub async fn join(&self, wan: bool, address: &str) -> Result<(), String> {
         let pool = self.pool(wan).ok_or(NO_POOL)?;
-        pool.join(address.to_owned()).await
+        let alive = || {
+            let members = pool.members();
+            let alive = |m: &&SerfMember| m.status == MemberStatus::Alive;
+            members.iter().filter(alive).count()
+        };
+        let before = offload_on(Kind::Long, alive).await.0;
+        // What is dropped lets go of the pool.
+        let joined = tokio::time::timeout(JOIN, pool.join(address.to_owned())).await;
+        if let Ok(joined) = joined {
+            return joined;
+        }
+        let found = offload_on(Kind::Long, alive).await.0.saturating_sub(before);
+        // unsu text
+        Err(format!(
+            "unsu: the join was stopped after {} s, as it or another join waits for addresses that do not \
+             answer; until then {found} more members were found",
+            JOIN.as_secs()
+        ))
     }
 
     /// Takes the failed member `node` for left; with `prune` it goes from the list at once. One that is

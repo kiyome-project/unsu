@@ -353,6 +353,7 @@ More is under "Writes that fail" below.
 
 - **`PUT /v1/agent/leave` ends the agent for everybody who may write to the API**, as in Consul, and nothing but a start brings it back. `block_endpoints = ["/v1/agent/leave", "/v1/agent/join", "/v1/agent/force-leave"]` closes the three. The answer comes once the agent is out of its cluster; it then ends with exit code 0, so a service manager that restarts only after a failure does not start it again.
 - `join`, `force-leave` with `?wan`: a bare one means yes, `0` and `false` mean no. In Consul it is the other way round; with `compat_mode = true` unsu does the same.
+- A `join` ends after 30 seconds with a 500, also if the name has more addresses that were not asked yet: join by an address that answers. Members that it found until then stay.
 - `force-leave` of a member that lives has no lasting effect, as the member answers that it is there. If it joined only a moment ago it can stay `leaving` (gossip.md §13.3, in Consul too): wait some seconds after a join, or ask again. After a `force-leave` of the last server that a client agent knows, the agent goes to another cluster in the same gossip pool, if there is one.
 - **`unsu monitor` does not hold up the agent.** Who reads too slowly gets a line that says how many are missing, and who takes nothing for 60 seconds is cut off. 16 can read at once, the next one gets a 429. Any level can be asked for, whatever the agent's own log shows. `?logjson=false` is text; in Consul any value means JSON.
 
