@@ -730,3 +730,13 @@ fn encode_reply_names_the_method_on_failure() {
     assert!(e.text.contains("Txn.Apply"), "{e:?}");
     assert!(!e.end_stream);
 }
+
+// req: SEC-004
+#[test]
+fn a_keyring_request_shows_no_key() {
+    let mut keyring = Keyring::default();
+    keyring.0.key = "unsu-test-key".to_owned();
+    keyring.0.token = "unsu-test-token".to_owned();
+    let request = Request::InternalKeyringOperation(keyring);
+    assert!(!format!("{request:?} {request:#?}").contains("unsu-test"));
+}

@@ -59,7 +59,8 @@ const NO_FIELDS: &[u8] = &[0x80];
 const ROUND: Duration = Duration::from_millis(250);
 
 /// How long a server may take for a keyring operation (unsu value): in pools of 10 members and more where one
-/// is silent, 16 s to list the keys, then 16 s and 6.4 s to change them, and the operations before it.
+/// is silent, 16 s to list the keys, then 16 s and 6.4 s to change them. Not for a wait behind other slow ones: a
+/// change whose turn has not come by then does not begin.
 const KEYRING: Duration = Duration::from_secs(60);
 
 /// The way of a client agent to its servers. Clones share it.
@@ -621,8 +622,10 @@ impl Client {
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let of_keyring = method == Method::InternalKeyringOperation;
-        // That changes something too, so one server does it, and only once.
-        let write = method.class() == Class::Write || of_keyring;
+        // All but the list changes something too, so one server does it, and only once.
+        let changes_keys =
+            matches!(&request, Request::InternalKeyringOperation(r) if r.0.operation != "list");
+        let write = method.class() == Class::Write || changes_keys;
         let mut blocking = request.read_options().filter(|o| o.min_query_index > 0);
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
@@ -984,7 +987,7 @@ mod tests {
     use tokio::io::{AsyncReadExt as _, DuplexStream};
     use unsu_config::{Source, Sources, load};
     use unsu_structs::{
-        KVSRequest, KeyRequest, Node, RegisterRequest, TxnNodeOp, TxnOp, TxnRequest,
+        KVSRequest, KeyRequest, KeyringRequest, Node, RegisterRequest, TxnNodeOp, TxnOp, TxnRequest,
     };
 
     use super::*;
@@ -1206,6 +1209,24 @@ mod tests {
         assert_eq!(start.elapsed(), client.hold() * 2 + KEYRING);
         sleep(SOON).await;
         assert_eq!(net.took(), ["a Internal.KeyringOperation", "a closed"]);
+    }
+
+    // req: SEC-002
+    #[tokio::test(start_paused = true)]
+    async fn the_keys_are_listed_by_the_next_server() {
+        let (client, net, servers) = client();
+        let list = KeyringRequest {
+            operation: "list".to_owned(),
+            ..KeyringRequest::default()
+        };
+        let list = Request::InternalKeyringOperation(unsu_rpc::Keyring(Box::new(list)));
+        let call = tokio::spawn(async move { client.call(list).await.map(drop) });
+        sleep(SOON).await;
+        servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
+        call.await.unwrap().unwrap();
+        let took = net.took();
+        let asked = took.iter().filter(|call| !call.ends_with("closed"));
+        assert!(asked.eq(["a Internal.KeyringOperation", "b Internal.KeyringOperation"]));
     }
 
     // req: WIRE-002 (ruling M9-Q5)
