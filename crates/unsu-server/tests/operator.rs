@@ -895,7 +895,12 @@ async fn shown(i: usize) -> (Vec<FeatureGate>, u64) {
 /// Runs `test` on one server, where a set needs no gossip.
 fn alone<T: Future<Output = Result> + 'static>(test: impl FnOnce(Cluster) -> T + 'static) {
     let mut sim = sim(60);
-    let c = Cluster::start(&mut sim, 1, &Opts::default());
+    let opts = Opts {
+        // For `purge`.
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
     let driver = c.clone();
     sim.client("test", async move {
         up(&c).await?;
@@ -1038,7 +1043,9 @@ fn a_gate_survives_snapshot_and_restart() {
         let feature = set(1, true, 0).await.feature;
         c.purge(&[1]).await?;
         c.crash(1);
+        wait_until("crash", || c.running().is_empty()).await?;
         c.restart(1);
+        c.started().await?;
         c.wait_leader(&[1]).await?;
         let (gates, index) = shown(1).await;
         assert_eq!(gates[1], feature);
@@ -1098,6 +1105,8 @@ fn a_gate_is_not_set_beside_an_older_server() {
         let all = c.converged(&c.all()).await?;
         assert!(!all.feature_gates().0.policy.settings.unwrap()[DNS].enabled);
 
+        // Its sockets go on its own host.
+        drop(pool);
         // One that is gone has said nothing since, but its version is known.
         c.crash(followers[0]);
         tokio::time::sleep(Duration::from_secs(20)).await;

@@ -706,6 +706,7 @@ fn usage_and_gates_as_recorded() {
         let client = Host::client(&c, leader, &[leader], "datacenter = \"unsu-ref\"\n");
         let apps = [("s1", host.app.clone()), ("c1", client.app)];
         let index = Regex::new("cas=(25|30)$").unwrap();
+        let cut = Regex::new(r#","[^":]*$"#).unwrap();
         for (who, app) in apps {
             let all = sent(who);
             assert_eq!(all.len(), 30, "{who}");
@@ -735,8 +736,8 @@ fn usage_and_gates_as_recorded() {
                 let text = text.replace("unsu-ref", "dc1");
                 let want = without_indexes(&r.body);
                 // Of a cut body only the last, half key is open.
-                let want = want.rsplit_once(",\"St").map_or(&*want, |(start, _)| start);
-                assert!(text.starts_with(want), "{what}:\n{text}\n{want}");
+                let want = cut.replace(&want, "");
+                assert!(text.starts_with(&*want), "{what}:\n{text}\n{want}");
                 let whole = !r.body.starts_with("{\"Applied");
                 assert!(!whole || text == want, "{what}:\n{text}\n{want}");
             }
