@@ -70,6 +70,12 @@ impl Critical {
         Self((status == Status::Critical).then(|| self.0.unwrap_or(now)))
     }
 
+    /// Whether it is critical by a result.
+    #[must_use]
+    pub fn is_running(self) -> bool {
+        self.0.is_some()
+    }
+
     /// Whether it is critical for `after` or longer.
     #[must_use]
     pub fn is_over(self, after: Duration, now: Duration) -> bool {

@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use tokio::sync::Notify;
 use tokio_util::sync::{CancellationToken, DropGuard};
-use unsu_rpc::Request;
+use unsu_rpc::{NO_SERVERS, Request};
 use unsu_state::fold;
 use unsu_structs::{IndexedHealthChecks, IndexedNodeServices, NodeSpecificRequest};
 
 use super::{Agent, State};
 use crate::alias::{self, Node};
+use crate::client::GONE;
 use crate::{Change, Local};
 
 /// How long a server may keep a question open, and how old its answer may be (`checks.md` §8).
@@ -59,6 +60,7 @@ impl Agent {
     /// Asks about the node `name` again and again, or at once if `again` says so. Never ends.
     async fn ask_about(&self, key: &str, name: &str, again: &Notify) {
         let mut index = 0;
+        let mut alone = None;
         loop {
             let ask = self.look_at(key, name, index);
             let seen = if index == 0 {
@@ -75,6 +77,7 @@ impl Agent {
             let mut wait = LEAST;
             let seen = match seen {
                 Ok((new, seen)) => {
+                    alone = None;
                     // rpc.md §4: it went back, as after a restore.
                     index = if new < index { 0 } else { new.max(1) };
                     Ok(seen)
@@ -82,6 +85,16 @@ impl Agent {
                 Err(why) => {
                     index = 0;
                     wait = self.drawn(AGAIN, AGAIN);
+                    // The client does not wait for a server if it knows none, as before it has joined or after
+                    // the last one has left: so this does (ruling M11-Q15).
+                    if why == NO_SERVERS || why.ends_with(GONE) {
+                        let now = self.now().monotonic;
+                        let hold = self.0.cfg.performance.rpc_hold_timeout;
+                        if now.saturating_sub(*alone.get_or_insert(now)) < hold {
+                            self.0.env.clock().sleep(wait).await;
+                            continue;
+                        }
+                    }
                     Err(why)
                 }
             };

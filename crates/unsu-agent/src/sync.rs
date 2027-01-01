@@ -138,6 +138,7 @@ impl Agent {
         let from = Arc::clone(&store);
         let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
+        local.own = fold(&cfg.node_name);
         let mut unstored = Unstored::default();
         let (change, warnings) = files::register(&mut local, definitions, scripts, now, true)?;
         unstored.add(&change, true);
@@ -466,6 +467,20 @@ impl Agent {
     async fn reap(self) {
         loop {
             self.0.env.clock().sleep(REAP_EVERY).await;
+            let now = self.now();
+            // A change wakes whoever waits for one.
+            if self
+                .0
+                .state
+                .lock()
+                .await
+                .local
+                .overdue(now)
+                .next()
+                .is_none()
+            {
+                continue;
+            }
             // Under the lock of every change: a registration comes before the look or after the removal.
             let (tell, reaped) = std::sync::mpsc::channel();
             let done = self.change(move |local, now| {

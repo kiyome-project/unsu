@@ -3,7 +3,7 @@ use unsu_checks::Status::{Critical, Passing, Warning};
 use unsu_structs::{NodeService, NodeServices};
 
 use super::*;
-use crate::local::tests::{ALL, SCANS, at, check, def_of, own, service};
+use crate::local::tests::{ALL, ROUNDS, SCANS, at, check, def_of, own, service};
 use crate::{Change, Definition, Ended, Scripts, Source};
 
 const NONE: &str = "No checks found.";
@@ -215,16 +215,16 @@ fn aliases_of_nodes() {
         see(vec![], Some(None), false),
         [gone.clone(), gone.clone(), gone]
     );
-    // On its own node it does not see itself, nor the output of another alias.
+    // On its own node a check of the node sees no alias that is one too, and so not itself either (ruling M11-Q20).
     let mine = |kind| {
-        let mut other = of_node("other", "", "critical", kind);
-        other.output = fails("x", "y");
-        vec![of_node("Node", "", "critical", "alias"), other]
+        let mut far = of_node("far", "", "critical", kind);
+        far.output = fails("x", "y");
+        vec![of_node("Node", "", "critical", "alias"), far]
     };
     for kind in ["alias", ""] {
         let got = see(mine(kind), there, true);
-        assert_eq!(got[0], (Critical, fails("other", "")));
-        assert_eq!(got[1], (Critical, fails("Node", "")));
+        assert_eq!(got[0], (Passing, NONE.to_owned()));
+        assert_eq!(got[1], (Passing, NONE.to_owned()));
     }
     let got = see(
         vec![of_node("node", "", "critical", "alias"), serf],
@@ -236,7 +236,7 @@ fn aliases_of_nodes() {
     let (statuses, outputs) = l.see_node("a2", &Err("No cluster leader".to_owned()), at(2));
     let text = "Failure checking aliased node or service: No cluster leader".to_owned();
     assert_eq!(shows(&l, "node"), (Critical, text));
-    assert_eq!((statuses.checks.len(), outputs.checks.len()), (1, 2));
+    assert_eq!((statuses.checks.len(), outputs.checks.len()), (2, 1));
     assert!(statuses.urgent && !outputs.urgent);
     let needs = |id, checks: &[HealthCheck]| lacks(l.check(id).unwrap(), checks);
     let some = [far("passing")];
@@ -362,24 +362,114 @@ fn aliases_in_a_ring_come_to_rest() {
     }
 }
 
-// req: CHK-001 (ruling M11-Q3)
+// req: CHK-001 (ruling M11-Q20)
 #[test]
-fn what_gets_worse_comes_first_whatever_the_names() {
+fn a_new_alias_is_no_failure_for_others() {
     for [one, other] in [["a", "b"], ["b", "a"]] {
         let mut l = Local::default();
         for name in [one, other] {
             put(&mut l, service("", name, &[]), 0);
         }
         put(&mut l, own("first", one, json!({"AliasService": other})), 0);
-        assert_eq!(shows(&l, "first").0, Passing);
-        // It begins as critical, which the other one sees and hands back.
-        put(
-            &mut l,
-            own("second", other, json!({"AliasService": one})),
-            0,
-        );
-        let both = ["first", "second"].map(|id| shows(&l, id).0);
-        assert_eq!(both, [Critical; 2], "{one}");
+        let second = json!({"AliasService": one});
+        put(&mut l, own("second", other, second), 0);
+        let both = |l: &Local| ["first", "second"].map(|id| shows(l, id).0);
+        assert_eq!(both(&l), [Passing; 2], "{one}");
+        // Nor is one that the servers have not been asked about yet, but what they say counts.
+        put(&mut l, own("far", one, json!({"AliasNode": "a2"})), 0);
+        assert_eq!(shows(&l, "far").0, Critical);
+        let any = json!({"TTL": "10h", "Status": "passing"});
+        put(&mut l, own("any", "", any), 0);
+        assert_eq!(both(&l), [Passing; 2], "{one}");
+        l.see_node("a2", &Err("x".to_owned()), at(1));
+        l.follow_aliases(&mut Change::default(), at(1));
+        assert_eq!(both(&l), [Critical; 2], "{one}");
+        // The two hold each other from then on, as in Consul.
+        l.deregister_check("far").unwrap();
+        beat(&mut l, "any", Warning, "", 2);
+        assert_eq!(both(&l), [Critical; 2], "{one}");
+    }
+}
+
+// req: CHK-001 (ruling M11-Q20)
+#[test]
+fn aliases_of_the_node_do_not_see_each_other() {
+    let mut l = Local::default();
+    for name in ["web", "db"] {
+        put(&mut l, service("", name, &[name]), 0);
+        beat(&mut l, name, Passing, "", 0);
+    }
+    put(&mut l, own("a", "", json!({"AliasService": "web"})), 0);
+    put(&mut l, own("b", "", json!({"AliasService": "db"})), 0);
+    // One in a service sees them.
+    let front = json!({"AliasService": "db"});
+    put(&mut l, holder("front", "f", front), 0);
+    let all = |l: &Local| ["a", "b", "f"].map(|id| shows(l, id).0);
+    assert_eq!(all(&l), [Passing; 3]);
+    for status in [Critical, Warning] {
+        beat(&mut l, "web", status, "", 1);
+        assert_eq!(all(&l), [status, Passing, status]);
+        assert_eq!(shows(&l, "f").1, fails("a", ""));
+        beat(&mut l, "web", Passing, "", 2);
+        assert_eq!(all(&l), [Passing; 3]);
+    }
+    // One of another node says what no other check does, but one of this node by its name does not.
+    l.own = "n1".to_owned();
+    for (id, node, want) in [("same", "N1", Passing), ("other", "n2", Critical)] {
+        put(&mut l, own(id, "", json!({"AliasNode": node})), 3);
+        l.see_node(&fold(node), &Err("x".to_owned()), at(3));
+        l.follow_aliases(&mut Change::default(), at(3));
+        assert_eq!(["a", "b"].map(|id| shows(&l, id).0), [want; 2], "{id}");
+        l.deregister_check(id).unwrap();
+        l.follow_aliases(&mut Change::default(), at(3));
+    }
+    // But one of the node and one in the service that it points at hold each other.
+    put(&mut l, own("n", "", json!({"AliasService": "front"})), 3);
+    assert_eq!(shows(&l, "n").0, Passing);
+    beat(&mut l, "web", Critical, "", 4);
+    beat(&mut l, "web", Passing, "", 5);
+    assert_eq!(["f", "n"].map(|id| shows(&l, id).0), [Critical; 2]);
+}
+
+// req: CHK-001 (ruling M11-Q20)
+#[test]
+fn many_aliases_of_the_node() {
+    const N: usize = 1_000;
+    let mut l = Local::default();
+    put(&mut l, check("n", ""), 0);
+    beat(&mut l, "n", Passing, "", 0);
+    for i in 0..N {
+        put(&mut l, service("", &format!("s{i}"), &[]), 0);
+        put(&mut l, service("", &format!("h{i}"), &[]), 0);
+    }
+    for i in 0..N {
+        let of = || json!({"AliasService": format!("s{i}"), "Status": "passing"});
+        l.register(
+            own(&format!("a{i}"), "", of()),
+            false,
+            Source::Api,
+            ALL,
+            at(0),
+        )
+        .unwrap();
+        // And one in a service, which sees those too.
+        let home = format!("h{i}");
+        l.register(
+            own(&format!("b{i}"), &home, of()),
+            false,
+            Source::Api,
+            ALL,
+            at(0),
+        )
+        .unwrap();
+    }
+    l.follow_aliases(&mut Change::default(), at(0));
+    for status in [Warning, Critical, Passing] {
+        let rounds = ROUNDS.get();
+        let change = beat(&mut l, "n", status, "", 1);
+        assert_eq!(change.checks.len(), 2 * N + 1);
+        let rounds = ROUNDS.get() - rounds;
+        assert!(rounds <= 12 * N, "{rounds}");
     }
 }
 
@@ -518,12 +608,25 @@ fn critical_for_too_long() {
     assert_eq!((reaped(&l, 79), reaped(&l, 80)), (vec![], gone(MIN)));
     put(&mut l, service("", "nope", &[]), 70);
     assert_eq!(reaped(&l, 1_000), []);
-    // One of a node.
+    // One of a node: what is not there counts, no answer does not (ruling M11-Q21).
     let mut l = web("1m", json!({"AliasNode": "a2"}));
     assert_eq!(reaped(&l, 1_000), []);
-    l.see_node("a2", &Err("x".to_owned()), at(5));
-    l.see_node("a2", &Err("x".to_owned()), at(20));
+    let no_node = || {
+        Ok(Node {
+            name: "a2".to_owned(),
+            is_own: false,
+            checks: vec![],
+            services: Some(IndexedNodeServices::default()),
+        })
+    };
+    for secs in [5, 20] {
+        l.see_node("a2", &no_node(), at(secs));
+    }
     assert_eq!((reaped(&l, 64), reaped(&l, 65)), (vec![], gone(MIN)));
+    l.see_node("a2", &Err("x".to_owned()), at(50));
+    assert_eq!(reaped(&l, 1_000), []);
+    l.see_node("a2", &no_node(), at(51));
+    assert_eq!((reaped(&l, 110), reaped(&l, 111)), (vec![], gone(MIN)));
     // A script that is held did not fail: a key that was taken away removes no service.
     let mut l = web("1m", json!({"ScriptArgs": ["x"], "Interval": "1s"}));
     let (held, count) = l.hold_scripts(Scripts::default());
@@ -536,4 +639,86 @@ fn critical_for_too_long() {
     put(&mut l, dropped("c", "", ttl(), "1m"), 0);
     beat(&mut l, "c", Critical, "", 0);
     assert_eq!(reaped(&l, 1_000), []);
+}
+
+/// An alias of `web` in `front`, which drops it after a minute, with the check `c` of `web`.
+fn in_front(c: Value, more: Value) -> Local {
+    let mut l = Local::default();
+    put(&mut l, service("", "web", &[]), 0);
+    put(&mut l, own("c", "web", c), 0);
+    put(&mut l, service("", "front", &[]), 0);
+    let mut alias = more;
+    alias["AliasService"] = "web".into();
+    put(&mut l, dropped("alias", "front", alias, "1m"), 0);
+    l
+}
+
+// req: CHK-001 (ruling M11-Q21)
+#[test]
+fn what_nobody_found_removes_nothing() {
+    for alias in [json!({}), json!({"AliasNode": "A1"})] {
+        let of_servers = alias != json!({});
+        // The servers have the checks as they are here.
+        let look = |l: &mut Local, secs| {
+            let of = |(_, c): (&String, &Check)| HealthCheck {
+                check_id: c.id.clone(),
+                name: c.name.clone(),
+                service_id: c.service.clone().unwrap_or_default(),
+                status: c.status().as_str().to_owned(),
+                r#type: if is_alias(c) { "alias" } else { "ttl" }.to_owned(),
+                ..HealthCheck::default()
+            };
+            let node = Node {
+                name: "a1".to_owned(),
+                is_own: true,
+                checks: l.checks().map(of).collect(),
+                services: None,
+            };
+            l.see_node("a1", &Ok(node), at(secs));
+            l.follow_aliases(&mut Change::default(), at(secs));
+        };
+        // No result yet: the time begins with the first that is critical, though the status stays.
+        let mut l = in_front(json!({"TTL": "1h"}), alias.clone());
+        look(&mut l, 1);
+        assert_eq!(shows(&l, "alias").0, Critical);
+        assert_eq!(reaped(&l, 1_000), []);
+        beat(&mut l, "c", Critical, "", 10);
+        look(&mut l, 10);
+        let gone = |check: &str| vec![("front".to_owned(), check.to_owned(), 60_000_000_000)];
+        assert_eq!((reaped(&l, 69), reaped(&l, 70)), (vec![], gone("alias")));
+        // A new registration of the other takes its result away.
+        put(&mut l, own("c", "web", json!({"TTL": "2h"})), 20);
+        look(&mut l, 20);
+        assert_eq!(shows(&l, "alias").0, Critical);
+        assert_eq!(reaped(&l, 1_000), []);
+        // Nor does it take its own critical state for one that was found.
+        let of_node = json!({"AliasNode": "a1", "AliasService": "web"});
+        put(&mut l, dropped("same", "web", of_node, "1m"), 20);
+        look(&mut l, 20);
+        look(&mut l, 21);
+        assert_eq!(reaped(&l, 1_000), []);
+        l.deregister_check("same").unwrap();
+        // A maintenance mode was found, be it of the node or behind another alias.
+        put(&mut l, service("", "more", &[]), 20);
+        let far = json!({"AliasService": "more"});
+        put(&mut l, own("far", "web", far), 20);
+        look(&mut l, 20);
+        assert_eq!(reaped(&l, 1_000), []);
+        let mut change = l
+            .maintenance(crate::Target::Service("more"), None, true)
+            .unwrap();
+        l.follow_aliases(&mut change, at(30));
+        look(&mut l, 30);
+        assert_eq!((reaped(&l, 89), reaped(&l, 90)), (vec![], gone("alias")));
+
+        // A script that does not run.
+        let script = json!({"ScriptArgs": ["x"], "Interval": "1s"});
+        let mut l = in_front(script, alias);
+        look(&mut l, 1);
+        l.hold_scripts(Scripts::default());
+        l.follow_aliases(&mut Change::default(), at(1));
+        look(&mut l, 1);
+        assert_eq!(shows(&l, "alias").0, Critical, "{of_servers}");
+        assert_eq!(reaped(&l, 1_000), []);
+    }
 }

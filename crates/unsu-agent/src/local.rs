@@ -22,7 +22,7 @@ use unsu_structs::{
 };
 
 use crate::Ended;
-use crate::alias::{self, Node};
+use crate::alias::{self, Look, Node};
 use crate::plan::{Own, Remote};
 
 /// The most that all services and checks of an agent take, as the catalog has them: the answer that
@@ -175,7 +175,8 @@ pub(crate) enum Kind {
     Ttl(Ttl),
     Maintenance,
     Run(Run),
-    Alias(State),
+    /// Whether it has looked at anything yet, or has the state of a check before it.
+    Alias(State, bool),
 }
 
 /// A check that asks something now and then.
@@ -196,8 +197,8 @@ enum Asked {
 }
 
 impl Asked {
-    /// The kind of a new check with `state`.
-    fn with(self, state: State, generation: u64, now: Now) -> Kind {
+    /// The kind of a new check with `state`, which it `had` before, or is to begin with.
+    fn with(self, state: State, had: bool, generation: u64, now: Now) -> Kind {
         match self {
             Self::Ttl(ttl) => Kind::Ttl(Ttl::new(ttl, state, now.monotonic)),
             Self::Run(plan, counter) => Kind::Run(Run {
@@ -206,7 +207,7 @@ impl Asked {
                 state,
                 generation,
             }),
-            Self::Alias => Kind::Alias(state),
+            Self::Alias => Kind::Alias(state, had),
         }
     }
 }
@@ -218,12 +219,12 @@ impl Kind {
     /// # Errors
     /// The definition is refused.
     pub(crate) fn after_restart(def: &CheckType, last: Last, now: Now) -> Result<Self, Refusal> {
-        Ok(kind_of(def)?.with(last.after_restart(now), 0, now))
+        Ok(kind_of(def)?.with(last.after_restart(now), true, 0, now))
     }
 
     /// Whether something has to run it, so that it counts for [`RUNS_MAX`].
     fn runs(&self) -> bool {
-        matches!(self, Self::Run(_) | Self::Alias(_))
+        matches!(self, Self::Run(_) | Self::Alias(..))
     }
 }
 
@@ -273,7 +274,7 @@ impl Check {
         match &self.kind {
             Kind::Ttl(ttl) => Some(ttl.state()),
             Kind::Run(run) => Some(&run.state),
-            Kind::Alias(state) => Some(state),
+            Kind::Alias(state, _) => Some(state),
             Kind::Maintenance => None,
         }
     }
@@ -308,7 +309,7 @@ impl Check {
             // Of the node, from a file.
             _ if self.source == Source::File && self.service.is_none() => "",
             Kind::Ttl(_) => "ttl",
-            Kind::Alias(_) => "alias",
+            Kind::Alias(..) => "alias",
             Kind::Run(run) => match run.plan.probe {
                 Probe::Http { .. } => "http",
                 Probe::Tcp { .. } if !self.def.grpc.is_empty() => "grpc",
@@ -397,7 +398,7 @@ impl Change {
 
 /// A service that [`Local::reap`] removed.
 pub(crate) struct Reaped {
-    /// Its [`fold`]ed ID.
+    /// Its ID.
     pub(crate) service: String,
     /// The ID of the check that was critical for too long.
     pub(crate) check: String,
@@ -409,6 +410,8 @@ pub(crate) struct Reaped {
 /// cheap: a change is made in one, stored, and only then takes the place of the first.
 #[derive(Clone, Default)]
 pub struct Local {
+    /// The [`fold`]ed name of the node of this agent.
+    pub(crate) own: String,
     services: OrdMap<String, Arc<Service>>,
     checks: OrdMap<String, Arc<Check>>,
     /// When the TTL checks run out, the next first.
@@ -417,6 +420,8 @@ pub struct Local {
     hashes: OrdMap<String, u64>,
     /// The [`fold`]ed IDs of the aliases.
     aliases: OrdSet<String>,
+    /// Whether an alias can show something else, or its time can begin or end, though no status changed.
+    look: bool,
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
     pub(crate) size: usize,
@@ -784,6 +789,7 @@ impl Local {
         let state = state
             .flatten()
             .or_else(|| Some(last?.clone().after_restart(now)));
+        let had = state.is_some();
         let state = state.unwrap_or(State {
             status: first,
             output: String::new(),
@@ -796,7 +802,7 @@ impl Local {
             }
             (asked, _) => {
                 self.generation += 1;
-                asked.with(state, self.generation, now)
+                asked.with(state, had, self.generation, now)
             }
         };
         let [id, name, notes] =
@@ -980,32 +986,42 @@ impl Local {
     }
 
     /// Has the aliases of services of this agent follow `change`, which was made and gets what they do. To
-    /// be called after each change; a new output of a check alone does nothing (`checks.md` §8).
+    /// be called after each change; a new output of a check alone does nothing (`checks.md` §8), but for the first
+    /// critical result.
     pub(crate) fn follow_aliases(&mut self, change: &mut Change, now: Now) {
         let mut new = change.checks.values().flatten();
-        let is_alias = |c: &Arc<Check>| matches!(c.kind, Kind::Alias(_));
-        if self.aliases.is_empty() || !change.urgent && !new.any(is_alias) {
+        let is_alias = |c: &Arc<Check>| matches!(c.kind, Kind::Alias(..));
+        let look = std::mem::take(&mut self.look);
+        if self.aliases.is_empty() || !look && !change.urgent && !new.any(is_alias) {
             return;
         }
-        for (key, state) in alias::states(self) {
-            self.alias(change, key, state, now);
+        for (key, look) in alias::states(self) {
+            self.alias(change, key, look, now);
         }
+        // They have seen each other.
+        self.look = false;
     }
 
-    /// Gives the alias `key` the result `state`, if it is another.
-    fn alias(&mut self, change: &mut Change, key: String, mut state: State, now: Now) {
+    /// Gives the alias `key` what it saw, if that is something else.
+    fn alias(&mut self, change: &mut Change, key: String, look: Look, now: Now) {
+        let Look { mut state, found } = look;
         let Some(old) = self.checks.get(&key).cloned() else {
             return;
         };
         self.cut(&old, &mut state);
-        let critical = old.critical.step(state.status, now.monotonic);
+        // ruling: M11-Q21
+        let critical = if found {
+            old.critical.step(state.status, now.monotonic)
+        } else {
+            Critical::default()
+        };
         let is_new = old.state() != Some(&state);
-        if !is_new && critical == old.critical {
+        if !is_new && critical == old.critical && matches!(old.kind, Kind::Alias(_, true)) {
             return;
         }
         let next = Check {
             critical,
-            kind: Kind::Alias(state),
+            kind: Kind::Alias(state, true),
             ..Check::clone(&old)
         };
         if is_new {
@@ -1024,14 +1040,14 @@ impl Local {
         now: Now,
     ) -> (Change, Change) {
         let (mut statuses, mut outputs) = (Change::default(), Change::default());
-        for (key, state) in alias::states_on(self, node, seen) {
+        for (key, look) in alias::states_on(self, node, seen) {
             let old = self.checks.get(&key).map(|c| c.status());
-            let change = if old == Some(state.status) {
+            let change = if old == Some(look.state.status) {
                 &mut outputs
             } else {
                 &mut statuses
             };
-            self.alias(change, key, state, now);
+            self.alias(change, key, look, now);
         }
         outputs.urgent = false;
         (statuses, outputs)
@@ -1045,23 +1061,31 @@ impl Local {
         }
     }
 
-    /// Removes the services that have a check which is critical for too long (`checks.md` §10).
-    pub(crate) fn reap(&mut self, now: Now) -> (Change, Vec<Reaped>) {
-        let mut reaped: Vec<Reaped> = Vec::new();
-        let mut services = BTreeSet::new();
-        for (_, check) in self.checks() {
+    /// The checks that are critical for too long, and for how long they may be (`checks.md` §10).
+    pub(crate) fn overdue(&self, now: Now) -> impl Iterator<Item = (&Check, i64)> {
+        self.checks().filter_map(move |(_, check)| {
             let after = check.def.deregister_critical_service_after;
             let least = after.max(DROP_MIN);
             let time = Duration::from_nanos(least.unsigned_abs());
+            let is_due =
+                check.service.is_some() && after > 0 && check.critical.is_over(time, now.monotonic);
+            is_due.then_some((check, least))
+        })
+    }
+
+    /// Removes the services of the checks that are [`Local::overdue`].
+    pub(crate) fn reap(&mut self, now: Now) -> (Change, Vec<Reaped>) {
+        let mut reaped: Vec<Reaped> = Vec::new();
+        let mut services = BTreeSet::new();
+        for (check, after) in self.overdue(now) {
             if let Some(key) = &check.service
-                && after > 0
-                && check.critical.is_over(time, now.monotonic)
+                && let Some(service) = self.service(key)
                 && services.insert(key.clone())
             {
                 reaped.push(Reaped {
-                    service: key.clone(),
+                    service: service.service.id.clone(),
                     check: check.id.clone(),
-                    after: least,
+                    after,
                 });
             }
         }
@@ -1426,7 +1450,16 @@ impl Local {
                 self.ends.insert((ends, key.clone()));
             }
         }
-        if matches!(new.as_ref().map(|c| &c.kind), Some(Kind::Alias(_))) {
+        let tells = |c: Option<&Arc<Check>>| {
+            c.map(|c| {
+                (
+                    c.critical.is_running(),
+                    matches!(c.kind, Kind::Alias(_, false)),
+                )
+            })
+        };
+        self.look |= tells(self.checks.get(&key)) != tells(new.as_ref());
+        if matches!(new.as_ref().map(|c| &c.kind), Some(Kind::Alias(..))) {
             self.aliases.insert(key.clone());
         } else {
             self.aliases.remove(&key);

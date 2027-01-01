@@ -1479,7 +1479,7 @@ async fn a_stored_alias_looks_at_the_start() {
 
 /// The service `web` with a TTL check, which drops it after a minute.
 fn dropped() -> ServiceDefinition {
-    let mut web = service("", "web", &["c"]);
+    let mut web = service("", "Web", &["c"]);
     web.checks.as_mut().unwrap()[0].deregister_critical_service_after = 1;
     web
 }
@@ -1511,11 +1511,88 @@ async fn a_removal_is_a_deregistration() {
     assert!(set.store.took().contains(&(ids, true)));
     let log = std::fs::read_to_string(file.path()).unwrap();
     let text = "deregistered service with critical health due to exceeding health check's \
-                'deregister_critical_service_after' timeout service=\"web\" check=\"c\" \
+                'deregister_critical_service_after' timeout service=\"Web\" check=\"c\" \
                 timeout=1m0s";
     assert_eq!(log.matches(text).count(), 1, "{log}");
     let text = "check has deregister interval below minimum";
     assert_eq!(log.matches(text).count(), 1, "{log}");
+}
+
+// req: CHK-001, AGT-003 (ruling M11-Q21)
+#[tokio::test(start_paused = true)]
+async fn an_outage_of_the_servers_removes_nothing() {
+    let set = agent("").await;
+    set.stub.node_is("far", 7, "passing");
+    set.put(service("", "web", &[])).await;
+    let json = serde_json::json!({"AliasNode": "far", "DeregisterCriticalServiceAfter": "1m"});
+    set.agent
+        .register(own("a", "web", json), false)
+        .await
+        .unwrap();
+    sleep(S * 200).await;
+    set.stub.fails(|_, _| Some(Err(NO_LEADER.to_owned())));
+    sleep(S * 200).await;
+    assert_eq!(shown(&set, "a").0, Status::Critical);
+    assert!(set.agent.local().service("web").is_some());
+    // The time begins with the first answer that has something wrong.
+    set.stub.node_is("far", 8, "critical");
+    set.stub.heals();
+    sleep(S * 55).await;
+    assert!(set.agent.local().service("web").is_some());
+    assert!(shown(&set, "a").1.starts_with("Aliased check"));
+    sleep(S * 40).await;
+    assert!(set.agent.local().service("web").is_none());
+}
+
+// req: CHK-001 (ruling M11-Q15)
+#[tokio::test(start_paused = true)]
+async fn an_alias_of_a_node_waits_for_the_first_server() {
+    let set = agent("").await;
+    set.stub.node_is("far", 7, "passing");
+    let passing = serde_json::json!({"AliasNode": "far", "Status": "passing"});
+    let none = || set.servers.set(Vec::new(), None, &SeededRng::new(1));
+    let one = || {
+        let servers = vec!["a".to_owned()];
+        set.servers.set(servers, None, &SeededRng::new(1));
+    };
+    none();
+    set.agent
+        .register(own("a", "", passing), false)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        sleep(S * 6).await;
+        let now = shown(&set, "a");
+        assert_eq!(now.0, Status::Passing, "{}", now.1);
+        one();
+        sleep(S * 3).await;
+        assert_eq!(shown(&set, "a").1, "All checks passing.");
+        // The question that waits ends with its server; the next one finds none.
+        none();
+    }
+    // `rpc_hold_timeout`, and the pause after the try before.
+    sleep(S * 10).await;
+    let (status, output) = shown(&set, "a");
+    assert_eq!(status, Status::Critical);
+    assert!(output.ends_with(unsu_rpc::NO_SERVERS), "{output}");
+}
+
+// req: CHK-001
+#[tokio::test(start_paused = true)]
+async fn a_look_that_removes_nothing_wakes_nobody() {
+    let set = agent("").await;
+    set.put(service("", "web", &[])).await;
+    let json = serde_json::json!({"TTL": "10h", "DeregisterCriticalServiceAfter": "1h"});
+    set.agent
+        .register(own("c", "web", json), false)
+        .await
+        .unwrap();
+    set.beat("c", Status::Critical, "").await;
+    sleep(S * 5).await;
+    let mut seen = set.agent.0.seen.subscribe();
+    seen.mark_unchanged();
+    sleep(S * 100).await;
+    assert!(!seen.has_changed().unwrap());
 }
 
 // req: CHK-001

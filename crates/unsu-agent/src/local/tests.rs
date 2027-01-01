@@ -7,6 +7,8 @@ use super::*;
 thread_local! {
     /// How often the tags of a service were counted, which is long work with many of them.
     pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many services [`crate::alias`] had its aliases look at.
+    pub(crate) static ROUNDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often all checks were gone through to count those of a service.
     pub(crate) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often the hash of a service was made.
