@@ -11,6 +11,7 @@ use kiyome_core::{Env, Rng};
 use kiyome_gossip::{Pool, Transport};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use unsu_rpc::{GROUP_LEN, group_id};
@@ -240,6 +241,16 @@ impl Servers {
         let _ = order
             .wait_for(|order| !order.there().any(|s| s == addr))
             .await;
+    }
+
+    /// Whether `addr`, which has taken a write, is a server to ask. One that does not know its group yet
+    /// may prove to be of another cluster, so this waits until it is known, `until` at the latest. It
+    /// is at once for a server of Consul, which has no group to learn.
+    pub(crate) async fn is_ours(&self, addr: &str, until: Instant) -> bool {
+        let mut order = self.0.subscribe();
+        let settled = order.wait_for(|order| !order.nameless.iter().any(|s| s == addr));
+        let settled = timeout_at(until, settled).await;
+        settled.is_ok_and(|order| order.is_ok_and(|order| order.servers.iter().any(|s| s == addr)))
     }
 
     /// Gives each server to `gone` that is gone as in [`Servers::gone`]. Never ends.
@@ -692,7 +703,9 @@ mod tests {
             servers.gone(&two).await;
             tokio::task::yield_now().await;
         };
+        // `each_gone` looks at the first ones before there are others.
         tokio::select! {
+            biased;
             () = servers.each_gone(|s| closed.borrow_mut().push(s.to_owned())) => {}
             () = steps => {}
         }

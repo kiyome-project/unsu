@@ -427,6 +427,10 @@ impl Client {
             waited |= matches!(answer, Err(CallError::Timeout));
             let answer = sorted(answer, sent, write)?;
             let lost = match answer {
+                // Another cluster did it, or nobody can tell (ruling M9-Q3).
+                Ok(_) if write && !self.0.servers.is_ours(&addr, until).await => {
+                    return Err(Failed::lost(format!("{FORWARDED}{GONE}{MAYBE_DONE}")));
+                }
                 Ok(reply) => return Ok(RawReply::new(method, reply.into_charged())),
                 Err(lost) => lost,
             };
@@ -567,9 +571,21 @@ impl Client {
         let archive = slot.read(archive, &self.0.cfg).await?;
         let mut search = self.search();
         let (io, addr) = self.dial(&mut search, SNAPSHOT_BYTE).await?;
+        let lost = || Err(format!("{FORWARDED}{GONE}{MAYBE_DONE}"));
         tokio::select! {
-            restored = slot.restore(io, request, archive, &self.0.cfg) => restored,
-            () = self.0.servers.gone(&addr) => Err(format!("{FORWARDED}{GONE}{MAYBE_DONE}")),
+            restored = slot.restore(io, request, archive, &self.0.cfg) => restored?,
+            () = self.0.servers.gone(&addr) => return lost(),
+        }
+        // As for any other write.
+        if self
+            .0
+            .servers
+            .is_ours(&addr, Instant::now() + self.hold())
+            .await
+        {
+            Ok(())
+        } else {
+            lost()
         }
     }
 
@@ -712,6 +728,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::Choice;
 
     /// The servers `a` and `b`: `a` answers no write and no blocking read.
     #[derive(Clone, Default)]
@@ -762,6 +779,9 @@ mod tests {
             self.1.note(format!("{} {method}{home}{index}", self.0));
             if self.0 == "a" && (method == "KVS.Apply" || !index.is_empty()) {
                 std::future::pending::<()>().await;
+            }
+            if self.0 == "slow" {
+                sleep(SOON / 2).await;
             }
             Ok(vec![0x80])
         }
@@ -1070,6 +1090,76 @@ mod tests {
             let mut took = net.took();
             took.retain(|what| what != "a closed");
             assert_eq!(took, ["a KVS.Get 5", want]);
+        }
+    }
+
+    /// What a request gives that `slow` answers after half a second, when `a` is the only server known to
+    /// be of the group; `then` is found after a second. And how long that takes.
+    async fn answered_by_slow(
+        request: Request,
+        then: Option<Choice>,
+    ) -> (Result<(), String>, Duration) {
+        let (client, _net, servers) = client();
+        let group = || Group::parse("0000000000000000000000000000000a");
+        let one = |name: &str| vec![name.to_owned()];
+        // Nobody knows a group as the request is sent.
+        servers.set(one("slow"), None, &SeededRng::new(1));
+        let forming = Choice {
+            servers: one("a"),
+            nameless: one("slow"),
+            group: group(),
+            groups: 1,
+        };
+        let call = tokio::spawn(async move {
+            let start = Instant::now();
+            (client.call(request).await.map(drop), start.elapsed())
+        });
+        sleep(SOON / 4).await;
+        servers.adopt(forming, &SeededRng::new(1));
+        sleep(SOON * 3 / 4).await;
+        if let Some(then) = then {
+            servers.adopt(then, &SeededRng::new(1));
+        }
+        call.await.unwrap()
+    }
+
+    // req: AGT-003, WIRE-002 (ruling M9-Q3)
+    #[tokio::test(start_paused = true)]
+    async fn a_write_at_a_server_without_a_group_waits_for_it() {
+        let write = || Request::KvsApply(Box::<KVSRequest>::default());
+        let found = |servers: &[&str]| Choice {
+            servers: servers.iter().map(|s| (*s).to_owned()).collect(),
+            group: Group::parse("0000000000000000000000000000000a"),
+            ..Choice::default()
+        };
+        let ours = answered_by_slow(write(), Some(found(&["a", "slow"]))).await;
+        assert_eq!(ours, (Ok(()), SOON));
+        let maybe = Err(format!("{FORWARDED}{GONE}{MAYBE_DONE}"));
+        let of_another = answered_by_slow(write(), Some(found(&["a"]))).await;
+        assert_eq!(of_another, (maybe.clone(), SOON));
+        // The end of the call: three holds.
+        let never = answered_by_slow(write(), None).await;
+        assert_eq!(never, (maybe, 21 * SOON));
+    }
+
+    // req: AGT-003 (ruling M9-Q3)
+    #[tokio::test(start_paused = true)]
+    async fn a_read_at_a_server_without_a_group_does_not_wait() {
+        let read = answered_by_slow(read(), None).await;
+        assert_eq!(read, (Ok(()), SOON / 2));
+    }
+
+    // req: AGT-003 (ruling M9-Q3)
+    #[tokio::test(start_paused = true)]
+    async fn a_write_at_a_server_of_consul_does_not_wait() {
+        let (client, _net, servers) = client();
+        // `None`: those of unsu while no server at all has a group.
+        for group in [Group::parse("consul"), None] {
+            servers.set(vec!["b".to_owned()], group, &SeededRng::new(1));
+            let start = Instant::now();
+            let write = Request::KvsApply(Box::<KVSRequest>::default());
+            client.call(write).await.unwrap();
+            assert_eq!(start.elapsed(), Duration::ZERO);
         }
     }
 

@@ -202,6 +202,9 @@
 //!   of M5-Q63, Q64 and Q69 apply. Of two servers, one that starts from a snapshot and one that
 //!   replays the log before it can so end with different states: reset the cluster, or upgrade all
 //!   servers together from a fresh snapshot.
+//!   So it is with a log from before M16: a transaction whose check names a service that the same one
+//!   sets was refused and is now applied. Start all servers together with the new build and, if
+//!   `PUT /v1/txn` was used before, save a snapshot and restore it once.
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
