@@ -615,9 +615,11 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
                 "c2 is cut off and shows {old:?} with Age 0"
             );
             // It can have drawn the server that is cut off a moment ago.
+            let start = Instant::now();
             wait_until("c1, which is not cut off, to have Age 0", DRAWN, || {
                 cached("c1").1 == 0
             });
+            println!("  c1 has Age 0 after {:?}", start.elapsed());
             lock(&all.ways).apart.clear();
         }
     }

@@ -1287,7 +1287,7 @@ mod tests {
         assert!(cache.figures().bytes < held);
     }
 
-    // req: CACHE-002 (ruling M12-Q25)
+    // req: CACHE-002 (ruling M12-Q26)
     #[tokio::test(start_paused = true)]
     async fn another_server_that_says_less_has_time_to_catch_up() {
         for catches_up in [true, false] {

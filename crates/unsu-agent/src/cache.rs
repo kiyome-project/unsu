@@ -63,7 +63,7 @@ const LEADERLESS_WAIT: i64 = 10_000_000_000;
 const SOON: [i64; 2] = [1_000_000_000, 4_000_000_000];
 /// How long another server that says less than is known has to catch up, in nanoseconds, before that counts
 /// as a restore (unsu value): it may have been cut off until now.
-// ruling: M12-Q25
+// ruling: M12-Q26
 const BEHIND: i64 = 5_000_000_000;
 /// The first pause after a second failure, which then doubles, and its upper bounds: a random time
 /// between it and twice of it (ruling M12-Q1).
@@ -1388,13 +1388,14 @@ impl<B: Content> Entry<B> {
     /// which the other entries are told.
     fn takes(&mut self, server: &str, new: &mut State<B>) -> Option<bool> {
         let had = self.told.borrow().state.as_ref().map(|state| state.index);
-        let is_less = new.since.is_none()
-            && !self.shown_from.is_empty()
+        let is_less = !self.shown_from.is_empty()
             && self.shown_from != server
             && had.is_some_and(|had| new.index < had);
         let now = Instant::now();
         let least = Duration::from_nanos(BEHIND.unsigned_abs());
-        let until = is_less.then(|| self.behind.unwrap_or(now + least));
+        // An end that is long over was that of another answer.
+        let begun = self.behind.filter(|until| now < *until + least);
+        let until = is_less.then(|| begun.unwrap_or(now + least));
         self.behind = until.filter(|until| now < *until);
         let mut is_taken = true;
         self.told.send_if_modified(|told| {
@@ -1534,7 +1535,7 @@ impl<B: Content> Entry<B> {
         let _out = self.calls.take(1, usize::MAX);
         if self.told.borrow().state.is_none() {
             // Its readers wait, so every server is tried.
-            return self.servers.ask(request).await;
+            return self.servers.call_first(request, &mut self.followed).await;
         }
         self.servers.call_once(request, &mut self.followed).await
     }
@@ -2624,7 +2625,42 @@ mod tests {
         }
     }
 
-    // req: CACHE-001 (ruling M12-Q25)
+    // req: CACHE-001 (ruling M12-Q26)
+    #[tokio::test(start_paused = true)]
+    async fn older_rows_wait_after_one_answer_and_a_long_time_alone() {
+        let (servers, cache) = start(1);
+        servers.up(&["a"]);
+        get(&cache, service("web"), Ask::default()).await.unwrap();
+        servers.lose("b", Duration::ZERO, 5, 70);
+        servers.with(|w| {
+            w.restarted.push("b".into());
+            w.lost.get_mut("b").unwrap().1.known_leader = true;
+        });
+        // The second time another one could answer for the first time: that one has its own 5 s.
+        for alone in [Duration::ZERO, S * 60] {
+            servers.up(&[]);
+            sleep(alone).await;
+            let before = servers.plain();
+            servers.up(&["b"]);
+            while servers.plain() == before {
+                sleep(S / 10).await;
+            }
+            for tenth in 0..40 {
+                let (value, hit) = get(&cache, service("web"), Ask::default()).await.unwrap();
+                assert!(
+                    value == 1 && hit != NOW,
+                    "{alone:?} {tenth}: {value} {hit:?}"
+                );
+                sleep(S / 10).await;
+            }
+        }
+        servers.tell(|w| w.lost.clear());
+        sleep(S * 8).await;
+        let now = get(&cache, service("web"), Ask::default()).await;
+        assert_eq!(now, Ok((1, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q26)
     #[tokio::test(start_paused = true)]
     async fn another_server_that_says_less_has_time_to_catch_up() {
         for is_restored in [false, true] {

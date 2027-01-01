@@ -182,6 +182,7 @@ impl Followed {
     /// A call to `addr` since `asked_at` has an answer, or none; then it had `waited` for one.
     fn ended(&mut self, has_answer: bool, addr: &str, asked_at: Instant, waited: bool) {
         if has_answer {
+            self.lost = None;
             self.has_moved = self.from != addr;
             addr.clone_into(&mut self.from);
         } else {
@@ -572,7 +573,7 @@ impl Client {
     /// # Errors
     /// As [`Client::call`].
     pub(crate) async fn ask(&self, request: Request) -> Result<RawReply, Failed> {
-        self.search_call(request, None).await
+        self.search_call(request, None, false).await
     }
 
     /// As [`Client::call`] at one server only, so an error comes when it is lost.
@@ -584,7 +585,19 @@ impl Client {
         request: Request,
         followed: &mut Followed,
     ) -> Result<RawReply, Failed> {
-        self.search_call(request, Some(followed)).await
+        self.search_call(request, Some(followed), true).await
+    }
+
+    /// As [`Client::call`], for who then follows the server that answers.
+    ///
+    /// # Errors
+    /// As [`Client::call`].
+    pub(crate) async fn call_first(
+        &self,
+        request: Request,
+        followed: &mut Followed,
+    ) -> Result<RawReply, Failed> {
+        self.search_call(request, Some(followed), false).await
     }
 
     /// A look at whether there are other servers to ask.
@@ -596,6 +609,7 @@ impl Client {
         &self,
         mut request: Request,
         mut followed: Option<&mut Followed>,
+        once: bool,
     ) -> Result<RawReply, Failed> {
         self.name_datacenter(&mut request);
         let method = request.method();
@@ -675,7 +689,7 @@ impl Client {
                 search.until = Instant::now() + self.hold();
             }
             search.lost(&addr, lost, write).map_err(Failed::lost)?;
-            if let Some(lost) = search.last.take_if(|_| followed.is_some()) {
+            if let Some(lost) = search.last.take_if(|_| once) {
                 return Err(Failed::lost(lost));
             }
             if let (Some(ends), Some(options)) = (ends, &mut blocking) {
