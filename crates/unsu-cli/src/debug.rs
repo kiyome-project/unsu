@@ -36,8 +36,9 @@ use crate::snapshot::signalled;
                   is there then is in the archive. It ends before its time if the agent ends, if the \
                   files reach 512 MiB, or if the disk is nearly full.\n\n\
                   Tokens, keys and passwords are written as `hidden` where their name says what they \
-                  are, as `snapshot decode` does it, and the log only up to there, until its next line with a time. An agent of \
-                  Consul can log a token without such a name, and names, addresses and the metadata of \
+                  are, as `snapshot decode` does it, and so are all arguments of scripts. A line of the log, \
+                  and each other text, goes only up to there, and what follows in the log is hidden \
+                  until its next line with a time. An agent of Consul can log a token without such a name, and names, addresses and the metadata of \
                   nodes are not hidden: look into the archive before you pass it on. There are no \
                   profiles of an unsu agent, and unsu takes none of a Consul agent."
 )]
@@ -77,6 +78,9 @@ const MOST: u64 = 512 << 20;
 const SPARE: u64 = 64 << 20;
 /// The most bytes of one answer, or of one interval of the metrics (unsu value).
 const PAGE: usize = 64 << 20;
+/// The most [`weight`] of them (unsu value): that of the members of some 30 000 nodes, and at most some 400 MB of
+/// memory.
+const VALUES: u64 = 2_000_000;
 /// The longest line of the log (unsu value).
 const LINE: usize = 1 << 20;
 /// The most time for an answer that has an end (unsu value).
@@ -274,7 +278,7 @@ impl Plan {
             let file = format!("{target}.json");
             match page(client, of).await {
                 Ok(mut value) => {
-                    hide(&mut value, false);
+                    hide_all(&mut value, false);
                     work.json(&file, &value)?;
                 }
                 Err(why) => io.err(&missing(&file, &why)),
@@ -377,6 +381,10 @@ async fn metrics(client: &Client, work: &Work) -> Result<Infallible, String> {
         if !rest.trim_ascii_end().ends_with(b"}") {
             continue;
         }
+        if weight(&rest) > VALUES {
+            // unsu text
+            return Err("an interval of the metrics has too many values".to_owned());
+        }
         let mut values = serde_json::Deserializer::from_slice(&rest).into_iter::<Value>();
         let mut read = 0;
         while let Some(value) = values.next() {
@@ -386,7 +394,7 @@ async fn metrics(client: &Client, work: &Work) -> Result<Infallible, String> {
                 // unsu text. Not the one of serde, which shows what it found.
                 Err(_) => return Err("the metrics are not the JSON expected here".to_owned()),
             };
-            hide(&mut value, false);
+            hide_all(&mut value, false);
             work.append(&mut file, &indented(&value)?)?;
             read = values.byte_offset();
         }
@@ -460,43 +468,134 @@ fn is_record(line: &str) -> bool {
         && ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"].contains(&level.trim_matches(['[', ']']))
 }
 
+/// Whether `c` can stand in a name.
+fn in_name(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '-' | '_')
+}
+
+/// Whether `word` is the name of a secret, of a flag too.
+fn names_a_secret(word: &str) -> bool {
+    is_secret(word) || word.trim_matches('-').eq_ignore_ascii_case("encrypt")
+}
+
 /// Whether `line` ends in the name of a secret, whose value can be on the next one.
 fn ends_in_a_name(line: &str) -> bool {
     let line = line.trim_end_matches(|c: char| !c.is_alphanumeric());
-    let name = line.rsplit(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
-    name.take(1).any(is_secret)
+    let name = line.rsplit(|c| !in_name(c));
+    name.take(1).any(names_a_secret)
 }
 
 /// A line of the log, up to the first thing in it that can be a secret: an agent of Consul logs
-/// `token=<the token>` (§6). Nobody can tell where a value ends.
+/// `token=<the token>` (§6). Nobody can tell what stands between a name and its value, or where that ends.
 // ruling: M13-Q4, as M13-Q11c
 fn without_secrets(line: &str) -> String {
     if has_key(line) {
         return HIDDEN.to_owned();
     }
-    let cut = line.char_indices().find_map(|(at, c)| {
-        let (before, after) = (line.get(..at)?, line.get(at + c.len_utf8()..)?);
-        let hidden = match c {
-            // `"Token": "x"` too, but not the path of a module.
-            '=' | ':' if !after.starts_with(':') => {
-                let before = before.trim_end_matches(['"', '\\', ' ']);
-                let name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
-                let name = before.rsplit(|c| !name(c)).next().unwrap_or_default();
-                is_secret(name) || (after.starts_with("//") && after.contains('@'))
-            }
-            // The query of a URL.
-            '?' => {
-                let word = before.rsplit(char::is_whitespace).next();
-                word.is_some_and(|word| word.contains("://"))
-            }
-            _ => false,
-        };
-        (hidden && !after.trim().is_empty()).then_some(at + c.len_utf8())
-    });
-    match cut.and_then(|at| line.get(..at)) {
-        Some(shown) => format!("{shown}{HIDDEN}"),
-        None => line.to_owned(),
+    // Where the secret begins, and what is there before it.
+    let mut cut = None;
+    let mut at = 0;
+    for piece in line.split_inclusive(|c| !in_name(c)) {
+        let word = piece.trim_end_matches(|c| !in_name(c));
+        if names_a_secret(word) {
+            let end = at + word.len();
+            let is_mark = piece.ends_with(['=', ':']);
+            cut = Some(if is_mark { (end + 1, "") } else { (end, " ") });
+            break;
+        }
+        at += piece.len();
     }
+    // A URL with an `@` may have blanks before it.
+    let url = line
+        .find("://")
+        .filter(|at| line.get(*at..).is_some_and(|rest| rest.contains('@')));
+    let mut from = 0;
+    let in_word = line.split(char::is_whitespace).find_map(|word| {
+        let begin = from;
+        from += word.len()
+            + line
+                .get(from + word.len()..)?
+                .chars()
+                .next()
+                .map_or(0, char::len_utf8);
+        // And the query of a URL.
+        let scheme = word.find("://");
+        let query = scheme.and_then(|at| Some(at + word.get(at..)?.find('?')?));
+        [password(word), query]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|at| begin + at)
+    });
+    let in_url = [url, in_word]
+        .into_iter()
+        .flatten()
+        .min()
+        .map(|at| (at + 1, ""));
+    let cut = [cut, in_url].into_iter().flatten().min();
+    let parts = cut.and_then(|(at, mark)| Some((line.get(..at)?, mark, line.get(at..)?)));
+    match parts {
+        Some((shown, mark, rest)) if rest.contains(char::is_alphanumeric) => {
+            format!("{shown}{mark}{HIDDEN}")
+        }
+        _ => line.to_owned(),
+    }
+}
+
+/// Where `word` has the `:` of `user:password@host`. Not that of `"x":"y","@timestamp"`.
+fn password(word: &str) -> Option<usize> {
+    let colon = word.find(':')?;
+    let mut before = ' ';
+    for c in word.get(colon..)?.chars() {
+        if c == '@' && !matches!(before, '"' | '\'' | '{' | '[' | '(' | ',') {
+            return Some(colon);
+        }
+        before = c;
+    }
+    None
+}
+
+/// Hides what [`hide`] does, all arguments of scripts, and in each other text what is hidden in the log:
+/// this is made to be passed on.
+// ruling: M13-Q11a
+fn hide_all(value: &mut Value, secret: bool) {
+    hide(value, secret);
+    match value {
+        Value::String(text) => *text = without_secrets(text),
+        Value::Array(all) => all.iter_mut().for_each(|v| hide_all(v, secret)),
+        Value::Object(all) => {
+            for (name, value) in all {
+                let plain = name.replace('_', "").to_lowercase();
+                let is_args = matches!(&*plain, "args" | "scriptargs");
+                hide_all(value, secret || is_args || names_a_secret(name));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The values in `json`, each as often as it is deep, which is a measure for the memory that they take and
+/// for the text that they become. Wrong for what is no JSON.
+fn weight(json: &[u8]) -> u64 {
+    let (mut weight, mut depth, mut in_text, mut is_escaped) = (1, 1_u64, false, false);
+    for byte in json {
+        if in_text {
+            in_text = is_escaped || *byte != b'"';
+            is_escaped = !is_escaped && *byte == b'\\';
+            continue;
+        }
+        match byte {
+            b'"' => in_text = true,
+            b'[' | b'{' => {
+                depth = depth.saturating_add(1);
+                weight += depth;
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' => weight += depth,
+            _ => {}
+        }
+    }
+    weight
 }
 
 /// An answer of the agent.
@@ -510,6 +609,10 @@ async fn page(client: &Client, of: AgentPage) -> Result<Value, String> {
                 // unsu text
                 return Err("the answer has more than 64 MiB".to_owned());
             }
+        }
+        if weight(&body) > VALUES {
+            // unsu text
+            return Err("the answer has too many values".to_owned());
         }
         // unsu text. Not the one of serde, which shows what it found.
         serde_json::from_slice(&body).map_err(|_| "the answer is not JSON".to_owned())

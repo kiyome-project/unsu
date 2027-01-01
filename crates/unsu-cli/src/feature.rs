@@ -35,7 +35,7 @@ pub(crate) struct Get {
 #[command(
     after_help = "The value is enabled or disabled; true and false do too. Flags may also stand behind it.\n\
                   unsu keeps the gates for Consul agents in the cluster, and does nothing by them itself. \
-                  First update all servers: a gate is set only if they all run the same version."
+                  First update all servers: a gate is set only if they all can apply it."
 )]
 pub(crate) struct Set {
     #[command(flatten)]

@@ -451,32 +451,35 @@ enum Ending {
 
 /// The signals that end the wait or the child, and SIGTSTP, so that Ctrl-Z does not stop the renewals.
 /// The child gets the default back with its start.
-struct Signals(Vec<(Signal, tokio::signal::unix::Signal)>);
+pub(crate) struct Signals(Vec<(Signal, tokio::signal::unix::Signal)>);
 
 impl Signals {
-    /// One that is ignored stays so: `nohup` and a shell script with `&` do that.
     fn new() -> io::Result<Self> {
         // If the caller ignores it, the kernel keeps no exit code of a child.
         let _ = signal(SignalKind::child())?;
-        let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
-        let ignored = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
-        let ignored = ignored.and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok());
-        let ignored = ignored.unwrap_or(0);
-        let all = [
+        Self::of(&[
             Signal::SIGINT,
             Signal::SIGTERM,
             Signal::SIGHUP,
             Signal::SIGTSTP,
-        ];
-        let heard = all
-            .into_iter()
-            .filter(|s| ignored >> (*s as i32 - 1) & 1 == 0);
-        let heard = heard.map(|s| Ok((s, signal(SignalKind::from_raw(s as i32))?)));
+        ])
+    }
+
+    /// Hears `all` from now on, but one that is ignored stays so: `nohup` and a shell script with `&` do
+    /// that.
+    pub(crate) fn of(all: &[Signal]) -> io::Result<Self> {
+        let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let ignored = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
+        let ignored = ignored.and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok());
+        let ignored = ignored.unwrap_or(0);
+        let heard = all.iter();
+        let heard = heard.filter(|s| ignored >> (**s as i32 - 1) & 1 == 0);
+        let heard = heard.map(|s| Ok((*s, signal(SignalKind::from_raw(*s as i32))?)));
         heard.collect::<io::Result<_>>().map(Self)
     }
 
     /// The next one.
-    async fn next(&mut self) -> Signal {
+    pub(crate) async fn next(&mut self) -> Signal {
         std::future::poll_fn(|cx| {
             for (signal, heard) in &mut self.0 {
                 if heard.poll_recv(cx).is_ready() {

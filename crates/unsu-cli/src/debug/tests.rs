@@ -253,12 +253,18 @@ fn it_is_0600_from_its_first_byte() {
 // req: CLI-001 (agent-operations.md §6)
 #[test]
 fn a_signal_writes_what_is_there() {
+    for signal in [Signal::SIGTERM, Signal::SIGHUP] {
+        a_signal_writes(signal);
+    }
+}
+
+fn a_signal_writes(signal: Signal) {
     let dir = tempfile::tempdir().expect("a directory");
-    let address = agent(true, |path, port| {
+    let address = agent(true, move |path, port| {
         if path == "/v1/agent/monitor" {
-            thread::spawn(|| {
+            thread::spawn(move || {
                 thread::sleep(Duration::from_secs(1));
-                kill(Pid::this(), Signal::SIGTERM).expect("sent");
+                kill(Pid::this(), signal).expect("sent");
             });
         }
         client_agent(path, port)
@@ -377,6 +383,9 @@ fn no_secret_leaves() {
                 "EncryptKey": MARK,
                 "KVMaxValueSize": 7,
                 "Checks": [{ "HTTP": format!("http://u:{MARK}@h/"), "Header": { "X": [MARK] } }],
+                "ScriptArgs": ["x", "--password", MARK],
+                "Watches": [{ "args": ["curl", "-H", MARK], "type": "kept" }],
+                "RetryJoinLAN": [format!("provider=aws secret_access_key={MARK}"), "192.0.2.1"],
             },
             "Meta": { "password": MARK },
         });
@@ -408,7 +417,13 @@ fn no_secret_leaves() {
     }
     assert!(!all.contains(MARK));
     // Of the agent, its host, its members and its metrics.
-    assert_eq!(all.matches("\"KVMaxValueSize\": 7").count(), 4);
+    for kept in [
+        "\"KVMaxValueSize\": 7",
+        "\"192.0.2.1\"",
+        "\"type\": \"kept\"",
+    ] {
+        assert_eq!(all.matches(kept).count(), 4, "{kept}");
+    }
     assert!(all.contains(
         " [DEBUG] agent.server.rpc: failed: token=hidden\n2026-12-31T10:33:04Z [INFO] kept\n"
     ));
@@ -419,17 +434,42 @@ fn no_secret_leaves() {
 fn a_line_of_the_log_ends_at_a_secret() {
     for (line, want) in [
         ("10:33:04.054Z [DEBUG] agent: a=b", None),
-        ("unsu_server::tokens::x loaded", None),
+        (
+            "unsu_server::tokens::x loaded",
+            Some("unsu_server::tokens:hidden"),
+        ),
         ("check failed: url=http://h:1/x err=refused", None),
         ("token=", None),
         ("token=t err=x", Some("token=hidden")),
         ("X-Consul-Token: t", Some("X-Consul-Token:hidden")),
         (
             r#"body="{\"Token\": \"t\"}""#,
-            Some(r#"body="{\"Token\":hidden"#),
+            Some(r#"body="{\"Token hidden"#),
         ),
         ("GET /v1/kv/x?token=t", Some("GET /v1/kv/x?token=hidden")),
         ("url=http://h/x?key=t err=x", Some("url=http://h/x?hidden")),
+        ("the token", None),
+        ("'token': t", Some("'token hidden")),
+        ("\"token\"\t: t", Some("\"token hidden")),
+        ("token[0]=t", Some("token hidden")),
+        ("token.secret.id=t", Some("token hidden")),
+        ("args=[\"--token\", \"t\"]", Some("args=[\"--token hidden")),
+        ("agent -encrypt=t", Some("agent -encrypt=hidden")),
+        ("encrypt_verify_incoming = true", None),
+        ("Authorization Bearer t", Some("Authorization hidden")),
+        ("ACL token t not found", Some("ACL token hidden")),
+        ("X%3Ftoken%3Dt", Some("X%3Ftoken hidden")),
+        (r#"{"@level":"info","@message":"x"}"#, None),
+        // Found in one pass: a line can have 1 MiB.
+        (
+            "\u{a0}ü a: b@c http://h/ü?x=t",
+            Some("\u{a0}ü a: b@c http://h/ü?hidden"),
+        ),
+        (
+            "\u{a0}ü b@c: x http://h/ü?x=t y",
+            Some("\u{a0}ü b@c: x http://h/ü?hidden"),
+        ),
+        ("dial user:t@tcp(h)/db", Some("dial user:hidden")),
         ("dial http://u:p w@h/", Some("dial http:hidden")),
         ("-----BEGIN PRIVATE KEY-----", Some("hidden")),
     ] {
@@ -474,7 +514,7 @@ fn a_secret_over_several_lines_is_hidden_to_the_next_record() {
         (
             "a value that goes on",
             "x: {\"Token\": \"a\ntest-s3cr3t\"}\n",
-            "x: {\"Token\":hidden\nhidden\n",
+            "x: {\"Token hidden\nhidden\n",
         ),
         (
             "what only looks like a record",
@@ -512,4 +552,41 @@ fn the_size_is_bounded() {
     assert_eq!(file.metadata().expect("its size").len(), 2 << 20);
     drop(work);
     assert_eq!(names(dir.path()), [""; 0]);
+}
+
+// req: CLI-001 (ruling M13-Q4)
+#[test]
+fn an_answer_of_many_values_is_refused() {
+    for (json, want) in [
+        ("1", 1),
+        ("[]", 3),
+        ("[1,2]", 5),
+        (r#"{"a":"[,{\",","b":[1]}"#, 8),
+        ("]]1", 1),
+    ] {
+        assert_eq!(weight(json.as_bytes()), want, "{json}");
+    }
+    let dir = tempfile::tempdir().expect("a directory");
+    let address = agent(false, |path, port| {
+        if path != "/v1/agent/members" {
+            return client_agent(path, port);
+        }
+        // Less than 3 MB that were some 130 MB.
+        let many = "[0],".repeat(700_000);
+        (200, format!("[{many}0]"))
+    });
+    let (_, _, err) = debug(&address, &dir.path().join("d"), &["-capture=members"]);
+    let want = "[WARN] members.json is missing: the answer has too many values\n";
+    assert_eq!(err, want);
+}
+
+// req: CLI-001 (ruling M13-Q4)
+#[test]
+fn a_long_line_takes_no_long_time() {
+    for part in [":", "://", "?", "a:", "http://h?", "a@", " ", "tok"] {
+        let line = part.repeat(LINE / part.len());
+        let start = Instant::now();
+        let _ = without_secrets(&line);
+        assert!(start.elapsed() < Duration::from_secs(5), "{part}");
+    }
 }
