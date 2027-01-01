@@ -133,6 +133,9 @@ pub enum StateError {
         /// The check's `CheckID`.
         check: String,
     },
+    /// The same in a transaction, if the check names the service (`http-api.md` §9.21).
+    #[error("Missing service registration")]
+    MissingServiceRegistration,
     // ruling: M5-Q63: the text is unsu's. It repeats nothing of the request: each check of a
     // transaction that comes after the limit gets it too.
     /// The checks of one write would copy more than 64 MiB from their services.

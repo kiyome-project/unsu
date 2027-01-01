@@ -1522,17 +1522,33 @@ pub(crate) mod tests {
         (Box::new(near), task)
     }
 
-    /// Reads one message of each of 2048 streams for some seconds. Says how many MiB that took and how the
-    /// streams ended, and asserts that nothing is held once they are dropped.
-    async fn read_all(streams: &Streams) -> (usize, Vec<Lost>) {
+    /// Reads one message of each of 2048 streams until `enough` of them have ended; with 0 for some
+    /// seconds. Says how many MiB that took and how the streams ended, and asserts that nothing is held
+    /// once they are dropped.
+    async fn read_all(streams: &Streams, enough: usize) -> (usize, Vec<Lost>) {
+        let (ended, _) = tokio::sync::watch::channel(0);
         let before = memory();
         let mut all = Vec::new();
         for i in 0..2048 {
             all.push(streams.subscribe(&named(&i.to_string())).await.unwrap());
         }
         let all = all.into_iter().map(|mut reading| {
+            let count = ended.clone();
             tokio::spawn(async move {
-                let ended = tokio::time::timeout(S * 5, reading.next()).await;
+                let mut others = count.subscribe();
+                let over = async {
+                    if enough == 0 {
+                        tokio::time::sleep(S * 5).await;
+                    } else {
+                        others.wait_for(|n| *n >= enough).await.unwrap();
+                    }
+                };
+                let ended = tokio::select! {
+                    biased;
+                    ended = reading.next() => Some(ended),
+                    () = over => None,
+                };
+                count.send_modify(|n| *n += usize::from(ended.is_some()));
                 (reading, ended)
             })
         });
@@ -1541,7 +1557,7 @@ pub(crate) mod tests {
         for one in all {
             let (reading, ended) = one.await.unwrap();
             readings.push(reading);
-            lost.extend(ended.ok().map(Result::unwrap_err));
+            lost.extend(ended.map(Result::unwrap_err));
         }
         let takes = memory().saturating_sub(before) >> 20;
         assert!(streams.0.bytes.used() <= BYTES + BEGUN);
@@ -1569,10 +1585,10 @@ pub(crate) mod tests {
             let rest = (0..200).flat_map(move |_| ids().map(|id| frame(DATA, id, data)));
             let (io, _task) = flood(2048, heads.chain(rest));
             let _conn = streams.0.start("a", io).await.unwrap();
-            let (takes, lost) = read_all(&streams).await;
-            assert!(takes < 64, "{takes} MiB");
             // Frames of one byte are read as they come; so many without any are an attack.
             let want = if data.is_empty() { 2048 } else { 0 };
+            let (takes, lost) = read_all(&streams, want).await;
+            assert!(takes < 64, "{takes} MiB");
             assert_eq!(lost.len(), want, "{:?}", lost.first());
             assert!(lost.iter().all(|l| matches!(l, Lost::Elsewhere(_))));
         }
@@ -1666,9 +1682,9 @@ pub(crate) mod tests {
             });
         });
         let streams = servers.streams(&["a"]);
-        let (takes, lost) = read_all(&streams).await;
+        // The first one is refused when there is no room left.
+        let (takes, lost) = read_all(&streams, 500).await;
         assert!(takes < 2 * (BYTES >> 20), "{takes} MiB");
-        assert!(lost.len() > 500, "{}", lost.len());
         let no_room = |l: &Lost| matches!(l, Lost::Again(why) if why.contains("no room"));
         assert!(lost.iter().all(no_room), "{:?}", lost.first());
     }

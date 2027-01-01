@@ -19,12 +19,16 @@ use crate::router::Method;
 pub const NO_PATH: &str = "No path to datacenter";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
+/// What a leader answers a write that it gave to Raft and that was not done within the hold.
+/// [`NO_LEADER`] is for one that it did not get to, and for any other server (ruling M16-Q17).
+// unsu text
+pub const NO_COMMIT: &str = "no commit within the propose timeout; the write may have been done";
 /// `agent.md` §7.1: what a client agent that knows no server answers.
 pub const NO_SERVERS: &str = "No known Consul servers";
 /// What a leader that hands over, for a leave or not, answers a call that a follower forwarded: not
 /// taken, nothing applied. The follower holds the call and does not pass the text on (rulings
-/// M4d-Q107, M8-Q20). [`NO_LEADER`] does not say that: a write whose hold ended on the leader may
-/// still apply.
+/// M4d-Q107, M8-Q20). [`NO_LEADER`] does not say that: a write whose leader lost its place may still
+/// apply.
 // unsu text
 pub const LEAVING: &str = "No cluster leader: the server asked hands over";
 /// What a server that stops answers a call that is under way.

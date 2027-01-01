@@ -11,6 +11,7 @@ use kiyome_core::{Env, Rng};
 use kiyome_gossip::{Pool, Transport};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use unsu_rpc::{GROUP_LEN, group_id};
@@ -65,6 +66,9 @@ impl fmt::Display for Group {
 pub struct Choice {
     /// The RPC addresses of the servers to ask, sorted.
     pub servers: Vec<String>,
+    /// The live unsu servers beside them that do not know their group yet: as a cluster forms, its
+    /// servers learn it one after the other. They are not asked, but what is under way there goes on.
+    pub nameless: Vec<String>,
     /// Their group; `None` if there is no server, or only ones that do not know theirs yet.
     pub group: Option<Group>,
     /// How many groups have a live server.
@@ -92,13 +96,15 @@ pub fn choose(members: &[AgentMember], dc: &str, last: Option<&Group>) -> Choice
     let count = groups.len();
     let largest = groups.iter().max_by_key(|(_, servers)| servers.len());
     let group = last.or_else(|| largest.and_then(|(group, _)| group.clone()));
-    let mut servers = match &group {
-        Some(_) => groups.remove(&group).unwrap_or_default(),
-        None => nameless,
+    let (mut servers, mut nameless) = match &group {
+        Some(_) => (groups.remove(&group).unwrap_or_default(), nameless),
+        None => (nameless, Vec::new()),
     };
     servers.sort();
+    nameless.sort();
     Choice {
         servers,
+        nameless,
         group,
         groups: count,
     }
@@ -129,7 +135,16 @@ struct Order {
     /// Of all of them; `None` if they do not know it.
     group: Option<Group>,
     servers: Vec<String>,
+    /// [`Choice::nameless`]
+    nameless: Vec<String>,
     at: usize,
+}
+
+impl Order {
+    /// Those that are not gone: the servers, and what may prove to be one of them.
+    fn there(&self) -> impl Iterator<Item = &String> {
+        self.servers.iter().chain(&self.nameless)
+    }
 }
 
 /// The servers that a client asks: all requests go to one, until it fails.
@@ -163,6 +178,7 @@ impl Servers {
         Self(watch::Sender::new(Order {
             group: None,
             servers,
+            nameless: Vec::new(),
             at: 0,
         }))
     }
@@ -218,22 +234,33 @@ impl Servers {
         order.servers.get(next).cloned()
     }
 
-    /// Ends once `addr` is no server to ask any more.
+    /// Ends once `addr` has failed or left, or is a server of another group.
     pub(crate) async fn gone(&self, addr: &str) {
         let mut order = self.0.subscribe();
         // The sender lives as long as `self`.
         let _ = order
-            .wait_for(|order| !order.servers.iter().any(|s| s == addr))
+            .wait_for(|order| !order.there().any(|s| s == addr))
             .await;
     }
 
-    /// Gives each server to `gone` that is none to ask any more. Never ends.
+    /// Whether `addr`, which has taken a write, is a server to ask. One that does not know its group yet
+    /// may prove to be of another cluster, so this waits until it is known, `until` at the latest. It
+    /// is at once for a server of Consul, which has no group to learn.
+    pub(crate) async fn is_ours(&self, addr: &str, until: Instant) -> bool {
+        let mut order = self.0.subscribe();
+        let settled = order.wait_for(|order| !order.nameless.iter().any(|s| s == addr));
+        let settled = timeout_at(until, settled).await;
+        settled.is_ok_and(|order| order.is_ok_and(|order| order.servers.iter().any(|s| s == addr)))
+    }
+
+    /// Gives each server to `gone` that is gone as in [`Servers::gone`]. Never ends.
     pub(crate) async fn each_gone(&self, gone: impl Fn(&str)) {
         let mut order = self.0.subscribe();
-        let mut before = order.borrow_and_update().servers.clone();
+        let there = |order: &Order| order.there().cloned().collect::<Vec<_>>();
+        let mut before = there(&order.borrow_and_update());
         // The sender lives as long as `self`.
         while order.changed().await.is_ok() {
-            let now = order.borrow_and_update().servers.clone();
+            let now = there(&order.borrow_and_update());
             before
                 .iter()
                 .filter(|s| !now.contains(s))
@@ -262,15 +289,33 @@ impl Servers {
         }
     }
 
-    /// Takes over the sorted `servers` of `group`, in a new random order if they are others than
-    /// before.
-    pub(crate) fn set(&self, mut servers: Vec<String>, group: Option<Group>, rng: &dyn Rng) {
+    /// Only `servers`, sorted, are there from now on.
+    #[cfg(test)]
+    pub(crate) fn set(&self, servers: Vec<String>, group: Option<Group>, rng: &dyn Rng) {
+        let found = Choice {
+            servers,
+            group,
+            ..Choice::default()
+        };
+        self.adopt(found, rng);
+    }
+
+    /// Takes over the sorted servers of `found`, in a new random order if they are others than before.
+    pub(crate) fn adopt(&self, found: Choice, rng: &dyn Rng) {
+        let Choice {
+            mut servers,
+            nameless,
+            group,
+            ..
+        } = found;
         self.0.send_if_modified(|order| {
             order.group = group;
+            let others = order.nameless != nameless;
+            order.nameless = nameless;
             let mut before = order.servers.clone();
             before.sort();
             if before == servers {
-                return false;
+                return others;
             }
             info!(?servers, "servers"); // unsu text
             shuffle(rng, &mut servers);
@@ -328,7 +373,7 @@ pub(crate) async fn follow<T: Transport>(
         if found.group.is_some() && found.group != last {
             group.send_replace(found.group.clone());
         }
-        servers.set(found.servers, found.group, &**env.rng());
+        servers.adopt(found, &**env.rng());
         tokio::select! {
             () = stop.cancelled() => return,
             () = env.clock().sleep(WARN_EVERY) => {}
@@ -499,6 +544,7 @@ mod tests {
             let found = choose(members, "dc1", last.as_ref());
             let want = Choice {
                 servers: addrs(want),
+                nameless: Vec::new(),
                 group: name,
                 groups,
             };
@@ -514,8 +560,10 @@ mod tests {
             let members = [unsu(1, none), unsu(2, none), unsu(3, Some(A))];
             let found = choose(&members, "dc1", None);
             assert_eq!((found.servers, found.groups), (addrs(&[3]), 1), "{none:?}");
+            assert_eq!(found.nameless, addrs(&[1, 2]), "{none:?}");
             let found = choose(&members[..2], "dc1", group(A).as_ref());
             assert_eq!(found.servers, addrs(&[1, 2]), "{none:?}");
+            assert_eq!(found.nameless, addrs(&[]), "{none:?}");
             assert_eq!((found.group, found.groups), (None, 0), "{none:?}");
         }
     }
@@ -624,6 +672,44 @@ mod tests {
             servers.set(vec!["b".to_owned()], None, &rng);
         });
         gone.unwrap();
+    }
+
+    /// A cluster that forms: two of its servers show their group before the third does. A write that was
+    /// under way there was given up, with an error for the program that sent it.
+    // req: AGT-001, AGT-003
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_learns_its_group_last_is_not_gone() {
+        let (servers, rng) = (Servers::default(), SeededRng::new(3));
+        let pool = |groups: [Option<&str>; 3]| {
+            let members = [1, 2, 3].map(|i| unsu(i, groups[usize::from(i) - 1]));
+            choose(&members, "dc1", None)
+        };
+        servers.adopt(pool([None; 3]), &rng);
+        let two = addrs(&[2]).remove(0);
+        let closed = std::cell::RefCell::new(Vec::new());
+        let steps = async {
+            for (groups, asked) in [
+                ([Some(A), None, None], 1),
+                ([Some(A), None, Some(A)], 2),
+                ([Some(A); 3], 3),
+                // That of another cluster is.
+                ([Some(A), Some(B), Some(A)], 2),
+            ] {
+                assert!(timeout(WARN_EVERY, servers.gone(&two)).await.is_err());
+                assert_eq!(*closed.borrow(), [""; 0]);
+                servers.adopt(pool(groups), &rng);
+                assert_eq!(servers.len(), asked);
+            }
+            servers.gone(&two).await;
+            tokio::task::yield_now().await;
+        };
+        // `each_gone` looks at the first ones before there are others.
+        tokio::select! {
+            biased;
+            () = servers.each_gone(|s| closed.borrow_mut().push(s.to_owned())) => {}
+            () = steps => {}
+        }
+        assert_eq!(*closed.borrow(), [&*two]);
     }
 
     // req: AGT-001 (ruling M9-Q3)

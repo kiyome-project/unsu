@@ -31,7 +31,7 @@ use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, MessageType};
 use unsu_rpc::{
     Class, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, LEADER_LOST, LEAVING, Method,
-    NO_LEADER, NO_PATH, NO_ROOM, ReadOptions, Request, TIMED_OUT, encode_reply,
+    NO_COMMIT, NO_LEADER, NO_PATH, NO_ROOM, ReadOptions, Request, TIMED_OUT, encode_reply,
     status_leader_reply, status_peers_reply,
 };
 use unsu_state::{Snapshot, Table};
@@ -40,6 +40,7 @@ use unsu_structs::QueryMeta;
 use crate::forward::{Leader, Peer, RPC_MULTIPLEX_V2};
 use crate::listen::{IpSlot, NoSlot, WriteSlot, is_member};
 use crate::offload::{Kind, LARGE, offload};
+use crate::propose::{is_proposed, watched};
 use crate::raft::logged;
 use crate::{ProposeError, Server};
 pub use catalog::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
@@ -63,7 +64,7 @@ const ASK_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
 ///   routed again;
 /// - `Changed`: the leadership was lost after the proposal, so it is never sent again (ruling
 ///   M4c-Q83);
-/// - `Timeout`: the proposal timed out, which at the hold's end is `No cluster leader`;
+/// - `Timeout`: the proposal timed out before the hold did;
 /// - `Reply`: the endpoint's error reply.
 pub(crate) enum Refusal {
     NotLeader,
@@ -361,15 +362,13 @@ impl Server {
                 });
             }
             if here {
-                // A write ends with the hold. A write still queued on a backlogged
-                // but healthy leader at the hold's end answers `No cluster leader` too, not the
-                // Q30 text: one hold per call.
+                // A write ends with the hold: one hold per call.
                 let (served, back) = self.detached_write(&request, body, peer, deadline).await;
                 body = back;
                 let ended = Instant::now() >= deadline;
                 match served {
                     Ok(reply) => return Ok(reply),
-                    Err(Refusal::Timeout(_) | Refusal::Changed) if ended => return no_leader(),
+                    Err(Refusal::Changed) if ended => return no_leader(),
                     // ruling: M4c-Q83: proposed, so not routed again.
                     Err(Refusal::Changed) => return leader_changed(),
                     Err(Refusal::Timeout(e) | Refusal::Reply(e)) => return Err(e),
@@ -457,14 +456,34 @@ impl Server {
     /// Runs the write `request`, which ends at `deadline`. A transaction that has applied by then
     /// is answered, however long its large reply waits for a permit (ruling M5-Q40).
     async fn serve_write(&self, request: &Request, deadline: Instant) -> Served {
-        let timed_out = |_| Refusal::from(ErrorReply::from(NO_LEADER));
-        if let Request::TxnApply(r) = request {
-            let txn = tokio::time::timeout_at(deadline, self.txn_apply(r));
-            let txn = txn.await.map_err(timed_out)??;
-            return Ok(encode(Method::TxnApply, txn).await?);
-        }
-        let serve = tokio::time::timeout_at(deadline, self.serve(request));
-        serve.await.map_err(timed_out)?
+        watched(Box::pin(async {
+            let timed_out = || Refusal::from(self.out_of_time());
+            // The propose timeout can end in the same moment.
+            let why = |e| match e {
+                Refusal::Timeout(_) if Instant::now() >= deadline => timed_out(),
+                e => e,
+            };
+            if let Request::TxnApply(r) = request {
+                let txn = tokio::time::timeout_at(deadline, self.txn_apply(r));
+                let txn = txn.await.map_err(|_| timed_out())?.map_err(why)?;
+                return Ok(encode(Method::TxnApply, txn).await?);
+            }
+            let serve = tokio::time::timeout_at(deadline, self.serve(request));
+            serve.await.map_err(|_| timed_out())?.map_err(why)
+        }))
+        .await
+    }
+
+    /// What the write under [`watched`] is answered at the end of its hold. One that still waited, as
+    /// for those before it on a leader with too much to do, was not done.
+    // ruling: M16-Q17
+    fn out_of_time(&self) -> ErrorReply {
+        let leads = || self.leader_of(&self.0.raft.metrics().borrow()) == Some(Leader::Me);
+        ErrorReply::from(if is_proposed() && leads() {
+            NO_COMMIT
+        } else {
+            NO_LEADER
+        })
     }
 
     /// A slot of client IP `ip` to forward a blocking read with a body of `len` bytes.
@@ -1496,6 +1515,8 @@ mod tests {
             (leader_changed().unwrap_err().text, true),
             (failed(RAFT_APPLY_FAILED, NO_LEADER).text, true),
             (failed(RAFT_APPLY_FAILED, ProposeError::Timeout).text, true),
+            (NO_COMMIT.to_owned(), true),
+            (prefixed(CallError::Remote(NO_COMMIT.into())).text, true),
             (unexpected(&Applied::None).text, true),
             // as `/v1/snapshot` gives them for a restore on the leader itself
             (ProposeError::Halted(String::new()).to_string(), true),
@@ -1835,6 +1856,66 @@ mod tests {
                 assert!(took < HOLD + ASK_AGAIN, "{took:?}");
             }
             assert!(held > 0 && written > 0, "{held} {written}");
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-004 (ruling M16-Q17)
+    #[test]
+    fn a_write_that_still_waits_at_the_end_of_its_hold_was_not_done() {
+        use std::time::Duration;
+
+        use unsu_state::KvRead as _;
+        use unsu_structs::{DirEntry, TxnKVOp, TxnOp, TxnRequest};
+
+        use crate::support::{Cluster, Opts, addr, enc, kv_set, rpc, sim};
+
+        let op = TxnKVOp {
+            verb: "set".into(),
+            dir_ent: DirEntry {
+                key: "k".into(),
+                ..DirEntry::default()
+            },
+        };
+        let set = TxnRequest {
+            ops: Some(vec![TxnOp {
+                kv: Some(Box::new(op)),
+                ..TxnOp::default()
+            }]),
+            ..TxnRequest::default()
+        };
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 1, &Opts::default());
+        sim.client("test", async move {
+            c.started().await?;
+            c.wait_leader(&[1]).await?;
+            let s = c.server(1).unwrap();
+            // For those before it, and then for a slot; a transaction too.
+            for (waits_for_slot, txn) in [(false, false), (true, false), (false, true)] {
+                let all = u32::try_from(WRITES_MAX)?;
+                let permits = Arc::clone(&s.0.writes);
+                let lane = s.0.lane.write().await;
+                let permits = if waits_for_slot {
+                    Some(permits.acquire_many_owned(all).await?)
+                } else {
+                    None
+                };
+                let answer = if txn {
+                    rpc(&addr(1), "Txn.Apply", &enc(&set)).await
+                } else {
+                    write(1, "k".to_owned()).await
+                };
+                let Err(CallError::Remote(e)) = answer else {
+                    panic!("the write was served");
+                };
+                assert_eq!(e, NO_LEADER);
+                drop((lane, permits));
+                s.propose(kv_set("after", b"v".to_vec())).await?;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                assert!(s.reader().snapshot().kv_get("k").0.is_none());
+            }
+            write(1, "k".to_owned()).await?;
             Ok(())
         });
         sim.run().unwrap();

@@ -7,6 +7,7 @@ use tokio::io::{AsyncReadExt as _, DuplexStream};
 use tokio::time::{Instant, sleep};
 use unsu_checks::{Answer, Fixed, Plan};
 use unsu_config::{Source as From, Sources, load};
+use unsu_rpc::FORWARDED;
 use unsu_structs::{
     IndexedHealthChecks, IndexedNodeServiceList, Node, NodeService, NodeServiceList,
     ServiceDefinition,
@@ -55,6 +56,8 @@ struct Catalog {
     services: BTreeMap<String, NodeService>,
     checks: BTreeMap<String, HealthCheck>,
     fault: Option<Fault>,
+    /// Whether a write that fails by it is done all the same.
+    is_done: bool,
     /// The writes that were tried: what they are about.
     writes: Vec<String>,
     /// The reads: whether they were stale.
@@ -100,8 +103,15 @@ impl Catalog {
         if let Some(fault) = &mut self.fault
             && let Some(reply) = fault(method, body)
         {
+            if self.is_done && !matches!(method, NODE_READ | CHECK_READ) {
+                self.does(method, body);
+            }
             return reply;
         }
+        Ok(self.does(method, body))
+    }
+
+    fn does(&mut self, method: &str, body: &[u8]) -> Vec<u8> {
         match method {
             NODE_READ => {
                 let services = self.services.values().cloned().collect();
@@ -113,7 +123,7 @@ impl Catalog {
                     },
                     ..IndexedNodeServiceList::default()
                 };
-                Ok(kiyome_codec::to_vec(&list).unwrap())
+                kiyome_codec::to_vec(&list).unwrap()
             }
             CHECK_READ => {
                 let checks = IndexedHealthChecks {
@@ -121,11 +131,11 @@ impl Catalog {
                     health_checks: Some(self.checks.values().cloned().collect()),
                     ..IndexedHealthChecks::default()
                 };
-                Ok(kiyome_codec::to_vec(&checks).unwrap())
+                kiyome_codec::to_vec(&checks).unwrap()
             }
             "Catalog.Register" => {
                 self.register(kiyome_codec::from_slice(body).unwrap());
-                Ok(vec![0xc0])
+                vec![0xc0]
             }
             _ => {
                 let r: DeregisterRequest = kiyome_codec::from_slice(body).unwrap();
@@ -135,7 +145,7 @@ impl Catalog {
                     self.services.remove(&r.service_id);
                     self.checks.retain(|_, c| c.service_id != r.service_id);
                 }
-                Ok(vec![0xc0])
+                vec![0xc0]
             }
         }
     }
@@ -586,6 +596,62 @@ async fn an_unread_catalog_removes_nothing() {
     }
 }
 
+/// The answer to [`NODE_READ`] for a node that is not there.
+fn no_node() -> Vec<u8> {
+    let list = IndexedNodeServiceList {
+        known_leader: true,
+        ..IndexedNodeServiceList::default()
+    };
+    kiyome_codec::to_vec(&list).unwrap()
+}
+
+/// The leader registers the node, without its meta, between the answers of the first sync, as it does
+/// with a server that has just joined (`agent.md` §13.2).
+// req: AE-001
+#[tokio::test(start_paused = true)]
+async fn a_node_that_comes_between_two_answers() {
+    let stub = Stub::default();
+    stub.foreign("other");
+    let node = Node {
+        node: "n1".into(),
+        ..Node::default()
+    };
+    stub.at(|c| c.node = Some(node));
+    let mut first = Some(Ok(no_node()));
+    stub.fails(move |m, _| if m == NODE_READ { first.take() } else { None });
+    let set = agent_of(stub, "node_meta { rack = \"r1\" }").await;
+    sleep(S).await;
+    let meta = set.stub.at(|c| c.node.clone().unwrap().meta.unwrap());
+    assert_eq!(meta["rack"], "r1");
+    assert_eq!(set.stub.at(|c| c.ids().join(" ")), "");
+}
+
+/// Then the sync has failed, and nothing was written.
+// req: AE-001, AE-003
+#[tokio::test(start_paused = true)]
+async fn answers_that_never_fit_are_asked_for_three_times() {
+    let stub = Stub::default();
+    stub.foreign("other");
+    stub.fails(only(NODE_READ, Ok(no_node())));
+    let set = agent_of(stub, "").await;
+    let asked = || set.stub.at(|c| c.reads.len());
+    // 200 ms apart.
+    sleep(S / 10).await;
+    assert_eq!(asked(), 1);
+    sleep(S).await;
+    assert_eq!(asked(), 3);
+    // agent.md §8.3: 15 to 30 s.
+    sleep(S * 13).await;
+    assert_eq!(asked(), 3);
+    sleep(S * 17).await;
+    assert_eq!(asked(), 6);
+    assert_eq!(set.stub.writes(), Vec::<String>::new());
+    // Another reason asks once.
+    set.stub.fails(only(NODE_READ, Err("no".to_owned())));
+    sleep(S * 31).await;
+    assert!(asked() <= 8, "{}", asked());
+}
+
 // req: AE-002, AE-003
 #[tokio::test(start_paused = true)]
 async fn nothing_is_removed_before_the_files_are_read() {
@@ -903,22 +969,26 @@ async fn ten_minutes_without_a_server() {
 // req: AE-001
 #[tokio::test(start_paused = true)]
 async fn no_leader_ends_the_sync() {
-    let set = agent("").await;
-    let refused =
-        |method: &str, _: &[u8]| (method == "Catalog.Register").then(|| Err(NO_LEADER.to_owned()));
-    set.stub.fails(refused);
-    for i in 0..5 {
-        set.put(service(&format!("s{i}"), "web", &[])).await;
+    for error in [NO_LEADER, NO_COMMIT] {
+        let set = agent("").await;
+        let error = format!("{FORWARDED}{error}");
+        let refused = move |method: &str, _: &[u8]| {
+            (method == "Catalog.Register").then(|| Err(error.clone()))
+        };
+        set.stub.fails(refused);
+        for i in 0..5 {
+            set.put(service(&format!("s{i}"), "web", &[])).await;
+        }
+        sleep(S).await;
+        set.stub.writes();
+        // agent.md §8.3: the next sync comes after 15 to 30 s, and one entry says it for all.
+        sleep(S * 30).await;
+        let tries = set.stub.writes();
+        assert!((1..=2).contains(&tries.len()), "{tries:?}");
+        set.stub.heals();
+        sleep(S * 31).await;
+        assert_eq!(set.stub.at(|c| c.services.len()), 5);
     }
-    sleep(S).await;
-    set.stub.writes();
-    // agent.md §8.3: the next sync comes after 15 to 30 s, and one entry says it for all.
-    sleep(S * 30).await;
-    let tries = set.stub.writes();
-    assert!((1..=2).contains(&tries.len()), "{tries:?}");
-    set.stub.heals();
-    sleep(S * 31).await;
-    assert_eq!(set.stub.at(|c| c.services.len()), 5);
 }
 
 // req: AE-001
@@ -1466,5 +1536,69 @@ async fn a_new_registration_beats_the_removal() {
         assert!(set.agent.local().service("web").is_some());
         sleep(S * 31).await;
         assert!(set.agent.local().service("web").is_some(), "{seed}");
+    }
+}
+
+/// Nobody can tell whether a write was done that had no commit in time, or whose connection broke. The
+/// next sync looks: what was done is not sent again, and what was not is not forgotten.
+// req: AE-001, CHK-001 (rulings M11-Q9, M11-Q15)
+#[tokio::test(start_paused = true)]
+async fn a_write_that_may_have_been_done() {
+    use serde_json::json;
+    // The second is that of the client agent.
+    for error in [NO_COMMIT, "EOF; the write may have been done"] {
+        for is_done in [false, true] {
+            let fails = |_: &Plan| says(Status::Critical, "");
+            let set = agent_that_runs(Vec::new(), "", fails).await;
+            let register = async |def| set.agent.register(def, false).await.unwrap();
+            set.put(service("old", "old", &[])).await;
+            set.put(service("db", "db", &[])).await;
+            let critical = json!({
+                "TCP": "h:1", "Interval": "5s", "DeregisterCriticalServiceAfter": "1m"
+            });
+            register(own("bad", "old", critical)).await;
+            register(own("ttl", "db", json!({"TTL": "10h"}))).await;
+            set.beat("ttl", Status::Passing, "").await;
+            register(own("alias", "", json!({"AliasService": "db"}))).await;
+            sleep(S * 20).await;
+            let status = || set.stub.at(|c| c.checks["alias"].status.clone());
+            assert_eq!(status(), "passing");
+
+            set.stub.at(|c| c.is_done = is_done);
+            let error = format!("{FORWARDED}{error}");
+            set.stub
+                .fails(move |m, _| (!m.contains("Node")).then(|| Err(error.clone())));
+            set.stub.writes();
+            set.beat("ttl", Status::Warning, "").await;
+            // The removal comes meanwhile. Without a commit a sync ends with its first write.
+            sleep(S * 200).await;
+            assert!(set.agent.local().service("old").is_none());
+            let writes = || {
+                let mut writes = set.stub.writes();
+                writes.sort();
+                writes
+            };
+            let all = [
+                r#"drop "old" """#,
+                r#"put - ["alias"]"#,
+                r#"put db ["ttl"]"#,
+            ];
+            let tried = writes();
+            assert!(
+                if is_done {
+                    tried == all
+                } else {
+                    tried.len() > 3
+                },
+                "{tried:?}"
+            );
+
+            set.stub.heals();
+            sleep(S * 31).await;
+            let left = if is_done { &[][..] } else { &all };
+            assert_eq!(writes(), left, "{is_done}");
+            assert_eq!(status(), "warning");
+            assert_eq!(set.stub.at(|c| c.ids().join(" ")), "db alias ttl");
+        }
     }
 }

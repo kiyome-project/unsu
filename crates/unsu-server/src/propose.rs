@@ -2,6 +2,7 @@
 //! (M4-Q7), under a size cap (ruling M4c-Q18) and a deadline (ruling M4c-Q30), in the order of
 //! the write lane (ruling M4c-Q63).
 
+use std::cell::Cell;
 use std::future::Future;
 use std::time::Duration;
 
@@ -12,6 +13,28 @@ use unsu_rpc::GROUP_LEN;
 
 use crate::Server;
 use crate::raft::{Committed, LogEntry, MAX_ENTRY};
+
+tokio::task_local! {
+    /// Of the write that a call waits for: whether Raft may have got it.
+    static PROPOSED: Cell<bool>;
+}
+
+/// Runs `write`, in which [`is_proposed`] says what became of it.
+pub(crate) async fn watched<T>(write: impl Future<Output = T>) -> T {
+    PROPOSED.scope(Cell::new(false), write).await
+}
+
+/// Whether Raft may have got the write under [`watched`].
+pub(crate) fn is_proposed() -> bool {
+    PROPOSED.try_with(Cell::get).unwrap_or(false)
+}
+
+/// Notes that Raft gets an entry or a membership change now.
+/// In the task of the call: a task that it starts does not have the note.
+pub(crate) fn proposes() {
+    // Of the leader's own ones nobody asks.
+    let _ = PROPOSED.try_with(|p| p.set(true));
+}
 
 /// Why an entry was not committed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -259,6 +282,7 @@ impl Server {
         // openraft 0.9.26 answers `ForwardToLeader` both before the append and for an appended
         // entry that a new leader's log truncated; neither can apply, but the second was
         // proposed, so it is never routed again.
+        proposes();
         let written = self.0.raft.client_write(entry).await;
         drop(awaited);
         match written {

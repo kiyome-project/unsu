@@ -321,6 +321,11 @@ mod tests {
                 true,
             ),
             ("apply failed: no commit within the propose timeout", true),
+            // `NO_COMMIT` of unsu-rpc
+            (
+                "rpc error making call: no commit within the propose timeout; the write may have been done",
+                true,
+            ),
             ("raft apply failed: leadership transfer in progress", true),
             ("raft apply failed: internal error: raft", true),
             (

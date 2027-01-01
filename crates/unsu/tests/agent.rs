@@ -979,7 +979,7 @@ fn a_missing_certificate_refuses_the_start() {
     let (code, log) = agent.ended();
     assert_eq!(code, Some(1), "{log}");
     // ruling: M5-Q14
-    let want = "==> tls.https: cert_file and key_file must be set when ports.https is above 0\n";
+    let want = "==> tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1\n";
     assert_eq!(log, want);
     assert!(!dir.exists());
 }

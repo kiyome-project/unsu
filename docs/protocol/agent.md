@@ -845,7 +845,7 @@ Measured again on 2026-12-31 (H1) with `main` of that day (M9, M10a, M11 Tasks 1
 
 - **Two runs: 152 and 151.** In the second `TestAPI_HealthState_NodeMetaFilter` failed, see below. Nothing that passed the day before was lost, and no test that passes has the route of the wrapper as its subject.
 - **Against Consul 4 always fail**: `TestAPI_SetupTLSConfig`, `TestAPI_ClientTLSOptions`, `TestAPI_Peering_List` and `TestAPI_Peering_Read_ErrorHandling` want certificates from outside the module. With a process for each test all others pass; in one process `TestAPI_OperatorRaftLeaderTransfer` (2 of 3 runs) and `TestAPI_LockLockUnlock` (1 of 3) failed now and then.
-- unsu as it is still refuses the config file: `version`, `peering`, `ports.https` without a certificate; `agent/connect/ca/roots` is 404. "Helped" is without these keys and with an answer for the roots (`shim-helped/`), so this is what unsu could do.
+- unsu as it was then refused the config file: `version`, `peering`, `ports.https` without a certificate (since 2027-01-01 it takes the first two, and `shim-helped/` leaves them in); `agent/connect/ca/roots` is 404. "Helped" is without these keys and with an answer for the roots (`shim-helped/`), so this is what unsu could do.
 
 **The 31 failures outside of Phases 3 and 4**, each found by comparing requests and answers at Consul and at unsu:
 

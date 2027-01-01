@@ -173,9 +173,10 @@ impl Write<'_> {
     ///
     /// # Errors
     /// The `TxnError`s, in op order.
-    // ruling: a check's `ServiceID` must name a service that existed before the transaction
-    // (`check-needs-committed-service` recording; the service must also still exist when the check
-    // is written, and the check takes its name and tags then). Every other validation (a service's
+    // ruling: without a `ServiceName`, a check's `ServiceID` must name a service that existed before
+    // the transaction (`check-needs-committed-service` recording); with one, be it a wrong one, a
+    // service set earlier in the transaction counts (`http-api.md` §9.21). Either way the service must
+    // exist when the check is written, and the check takes its name and tags then. Every other validation (a service's
     // node, a lock's session) and every read sees the transaction's earlier writes — the recording
     // shows a node set followed by its service and a `get` after a `set`.
     // ruling: intention ops are not Phase 1 and fail; session ops are not reachable over HTTP
@@ -408,15 +409,20 @@ impl Write<'_> {
             }
             "set" | "cas" => {
                 let sid = &check.service_id;
-                if !sid.is_empty() && before.service_of_check(node, sid).is_none() {
+                let named = !check.service_name.is_empty();
+                if !sid.is_empty() && !named && before.service_of_check(node, sid).is_none() {
                     return Err(StateError::UnknownServiceForCheck {
                         service: sid.clone(),
                         check: id.clone(),
                     }
                     .to_string());
                 }
-                self.ensure_check(check.clone())
-                    .map_err(|e| e.to_string())?;
+                self.ensure_check(check.clone()).map_err(|e| match e {
+                    StateError::UnknownServiceForCheck { .. } if named => {
+                        StateError::MissingServiceRegistration.to_string()
+                    }
+                    e => e.to_string(),
+                })?;
             }
             "delete" | "delete-cas" => self.delete_check(node, id),
             _ => {}

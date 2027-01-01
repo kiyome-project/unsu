@@ -1007,10 +1007,12 @@ async fn replay(agent: &str, dns: Dns) -> [usize; 2] {
     let mut lines = lines.into_iter();
     loop {
         let mut asked = JoinSet::new();
+        // Of all of them: several lines need the same of a recursor, and one that comes later waits
+        // for the rest of a search under way.
+        let start = Instant::now();
         for line in lines.by_ref().take(40) {
             let dns = dns.clone();
             asked.spawn(async move {
-                let start = Instant::now();
                 let reply = dns
                     .answer(&line.request, common::client(), line.is_tcp())
                     .await;

@@ -583,3 +583,5 @@
 "txn/check" = "TxnResponse"
 "txn/node-service-check-delete" = "TxnResponse"
 "txn/empty" = "TxnReadResponse"
+"txn/check-names-its-service" = "TxnResponse"
+"txn/check-with-another-service-name" = "TxnResponse"

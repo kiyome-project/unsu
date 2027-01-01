@@ -1704,6 +1704,9 @@ impl Server {
                 self.clone(),
                 tokio::time::Instant::now() + self.0.propose_timeout,
             );
+            // ruling: M16-Q17: here, as the note does not go along into the task. No other change is
+            // one that a client waits for.
+            crate::propose::proposes();
             let task = tokio::spawn(async move {
                 let _held = held;
                 this.run_change(change, deadline).await
