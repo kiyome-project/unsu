@@ -22,7 +22,7 @@ use unsu_state::fold;
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
 
 use crate::files;
-use crate::plan::{Op, Own, Remote, plan};
+use crate::plan::{Op, Own, Remote, Unread, plan};
 use crate::store::{ChangeError, Store, StoreError, Unstored, change};
 use crate::{Change, Definition, InFile, Local, Now, Refusal, Source, Target, Upstream};
 
@@ -55,6 +55,11 @@ const LAGS: Duration = Duration::from_secs(10);
 /// How long after the leader showed the catalog it is a ground to remove something (unsu value). Another
 /// agent can have taken the node name since.
 const LOOK_LASTS: Duration = Duration::from_secs(5);
+
+/// How often in all the two answers about the node are asked for while they do not belong together, and the
+/// time between (unsu values).
+const READS: usize = 3;
+const READ_AGAIN: Duration = Duration::from_millis(200);
 
 /// What the agent has, and all that waits.
 struct State {
@@ -596,8 +601,20 @@ impl Agent {
         local.lacks_tags(remote) || plan(local, remote, &self.0.own, &waiting).iter().any(sends)
     }
 
-    /// The node in the catalog: of any server if it may be `stale`, else of the leader.
+    /// The node in the catalog: of any server if it may be `stale`, else of the leader. Another one can
+    /// change it between the two answers, as the leader that registers a server which has just joined, so
+    /// answers that do not belong together are asked for again.
     async fn read(&self, stale: bool) -> Result<Remote, String> {
+        for _ in 1..READS {
+            match self.read_once(stale).await? {
+                Err(Unread::Mixed) => self.0.env.clock().sleep(READ_AGAIN).await,
+                read => return read.map_err(|e| e.to_string()),
+            }
+        }
+        self.read_once(stale).await?.map_err(|e| e.to_string())
+    }
+
+    async fn read_once(&self, stale: bool) -> Result<Result<Remote, Unread>, String> {
         let request = || {
             Box::new(NodeSpecificRequest {
                 datacenter: self.0.cfg.datacenter.clone(),
@@ -609,7 +626,7 @@ impl Agent {
         };
         let services = self.ask(Request::CatalogNodeServiceList(request())).await?;
         let checks = self.ask(Request::HealthNodeChecks(request())).await?;
-        Remote::read(&self.0.own.name, services, checks).map_err(|e| e.to_string())
+        Ok(Remote::read(&self.0.own.name, services, checks))
     }
 
     async fn ask<T: DeserializeOwned>(&self, request: Request) -> Result<T, String> {
