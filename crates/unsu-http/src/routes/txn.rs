@@ -12,7 +12,7 @@ use tokio::time::timeout;
 use unsu_rpc::Request;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
-    DirEntry, TxnCheckOp, TxnKVOp, TxnNodeOp, TxnReadResponse, TxnRequest, TxnResponse,
+    DirEntry, TxnCheckOp, TxnErrors, TxnKVOp, TxnNodeOp, TxnReadResponse, TxnRequest, TxnResponse,
     TxnServiceOp,
 };
 
@@ -23,6 +23,7 @@ use crate::budget::{Charge, no_room};
 use crate::conventions::{Applied, applied, json, route, text, too_large};
 use crate::decode::{Package, Shape, decode};
 use crate::params::{ReadParams, dc, token};
+use crate::read::{Meta, index_headers, query_options};
 use crate::{Api, refused};
 
 const TXN: Shape = Shape {
@@ -130,48 +131,26 @@ pub(crate) fn fuzz(body: &[u8]) {
     drop(decode::<Vec<TxnOp>>(body, &TXN));
 }
 
-/// What a transaction says about its reply (http-api.md §9.15).
-#[derive(Clone, Copy, PartialEq)]
-enum Meta {
-    /// Every operation reads.
-    Read,
-    /// None writes, and one or more have an unknown KV verb. Beside operations of other kinds that
-    /// is not recorded.
-    ReadUnknown,
-    /// One or more write, or have an unknown verb of another kind.
-    None,
-}
-
-fn meta(ops: &[TxnOp]) -> Meta {
-    let mut meta = Meta::Read;
-    for op in ops {
+/// Whether one of `ops` writes, or has an unknown verb and is no KV operation. Without one, the
+/// transaction is a read, and its answer has the metadata of one (http-api.md §9.15, rpc.md §9.22).
+fn writes(ops: &[TxnOp]) -> bool {
+    ops.iter().any(|op| {
         // Only the first object of an operation counts (§9.14).
-        let reads = if let Some(kv) = &op.kv {
-            match &*kv.verb {
-                "get" | "get-tree" | "get-or-empty" | "check-index" | "check-session"
-                | "check-not-exists" => true,
-                "set" | "cas" | "lock" | "unlock" | "delete" | "delete-cas" | "delete-tree" => {
-                    false
-                }
-                _ => {
-                    meta = Meta::ReadUnknown;
-                    true
-                }
-            }
+        if let Some(kv) = &op.kv {
+            matches!(
+                &*kv.verb,
+                "set" | "cas" | "lock" | "unlock" | "delete" | "delete-cas" | "delete-tree"
+            )
         } else if let Some(node) = &op.node {
-            node.verb == "get"
+            node.verb != "get"
         } else if let Some(service) = &op.service {
-            service.verb == "get"
+            service.verb != "get"
         } else if let Some(check) = &op.check {
-            check.verb == "get"
+            check.verb != "get"
         } else {
-            true
-        };
-        if !reads {
-            return Meta::None;
+            false
         }
-    }
-    meta
+    })
 }
 
 /// Whether the result of `op` can carry what is stored and was not sent, so that a small request
@@ -210,8 +189,8 @@ fn check_key(key: &str) -> Result<(), Response> {
     Err(text(StatusCode::BAD_REQUEST, problem))
 }
 
-/// The order of the checks is that of http-api.md §9.21. One that only reads goes the same way as
-/// a write.
+/// The order of the checks is that of http-api.md §9.21. One that only reads goes the way of a read, by
+/// which `?stale` has an answer without a leader (rpc.md §9.22).
 async fn txn(
     (State(api), Extension(conn), Extension(query), headers, _, body): WriteArgs,
 ) -> Result<Response, Response> {
@@ -227,11 +206,13 @@ async fn txn(
     for kv in ops.iter().filter_map(|op| op.kv.as_ref()) {
         check_key(&kv.key)?;
     }
-    let meta = meta(&ops);
-    if meta != Meta::None {
-        // Good ones change nothing (§9.15).
-        ReadParams::parse(&query, &headers, &api.config.node_name)?;
-    }
+    let read = if writes(&ops) {
+        None
+    } else {
+        let params = ReadParams::parse(&query, &headers, &api.config.node_name)?;
+        Some(params)
+    };
+    let writes = read.is_none();
     // ruling: M5-Q71: waited for with nothing but the request in hand, as long as a call waits for a
     // leader. Nothing is proposed then. The semaphore is never closed.
     let place = if ops.iter().any(reads) {
@@ -241,11 +222,15 @@ async fn txn(
     } else {
         None
     };
-    let request = Request::TxnApply(Box::new(TxnRequest {
-        datacenter: dc(&query),
-        ops: Some(ops.into_iter().map(Into::into).collect()),
-        token: token(&query, &headers),
-    }));
+    let ops = Some(ops.into_iter().map(Into::into).collect());
+    let request = match read {
+        Some(p) => Request::TxnRead(Box::new(query_options!(TxnReadRequest, p, { ops: ops }))),
+        None => Request::TxnApply(Box::new(TxnRequest {
+            datacenter: dc(&query),
+            ops,
+            token: token(&query, &headers),
+        })),
+    };
     // As `Api::ask`, but for the answer without room.
     let (reply, place) = if place.is_some() {
         // A transaction goes on when its client goes, so its place does too: else clients that come
@@ -262,42 +247,39 @@ async fn txn(
     let mut charge = match Charge::new(reply.len()) {
         Ok(charge) => charge,
         // ruling: M5-Q68; without a wait, which would hold the reply outside the budget.
-        Err(_) if meta == Meta::None && !reply.is_failed_txn() => return Err(applied()),
+        Err(_) if writes && !reply.is_failed_txn() => return Err(applied()),
         Err(refusal) => return Err(refusal),
     };
     charge.place = place;
     charge.permit = reply.permit().await;
-    let reply: TxnResponse = reply.decode(&charge.permit).map_err(refused)?;
-    let is_failed = reply.errors.as_ref().is_some_and(|e| !e.is_empty());
-    let mut res = if meta == Meta::None {
-        json(reply, charge)
+    let failed = |errors: &TxnErrors| errors.as_ref().is_some_and(|e| !e.is_empty());
+    let (mut res, is_failed) = if writes {
+        let reply: TxnResponse = reply.decode(&charge.permit).map_err(refused)?;
+        let is_failed = failed(&reply.errors);
+        (json(reply, charge), is_failed)
     } else {
-        let known_leader = meta == Meta::Read;
-        let reply = TxnReadResponse {
-            results: reply.results,
-            errors: reply.errors,
-            // Never another one (§9.15).
-            index: known_leader.into(),
-            known_leader,
-            ..TxnReadResponse::default()
+        let reply: TxnReadResponse = reply.decode(&charge.permit).map_err(refused)?;
+        let is_failed = failed(&reply.errors);
+        let meta = Meta {
+            index: reply.index,
+            known_leader: reply.known_leader,
+            last_contact: reply.last_contact,
         };
         let mut res = json(reply, charge);
-        let known = if known_leader { "true" } else { "false" };
-        for (name, value) in [
-            ("x-consul-knownleader", known),
-            ("x-consul-lastcontact", "0"),
-        ] {
-            let name = HeaderName::from_static(name);
+        // Without the index and the backend (§9.15).
+        let mut of_read = index_headers(meta, "");
+        for name in ["x-consul-knownleader", "x-consul-lastcontact"] {
+            let value = of_read.remove(name);
             res.headers_mut()
-                .insert(name, HeaderValue::from_static(value));
+                .extend(value.map(|v| (HeaderName::from_static(name), v)));
         }
-        res
+        (res, is_failed)
     };
     if is_failed {
         *res.status_mut() = StatusCode::CONFLICT;
         let kind = HeaderValue::from_static("application/json; charset=utf-8");
         res.headers_mut().insert(header::CONTENT_TYPE, kind);
-    } else if meta == Meta::None {
+    } else if writes {
         res.extensions_mut().insert(Applied);
     }
     Ok(res)

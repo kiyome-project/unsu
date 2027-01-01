@@ -811,7 +811,7 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 
 ## Consul client agents beside unsu servers
 
-Consul 2.1.1 client agents work at unsu servers with their defaults. **If a server runs an unsu from before this version, set `use_streaming_backend = false` on every Consul client agent until all servers are updated:** each server answers for itself, and an older one refuses the subscriptions from which such an agent answers blocking and cached reads of `/v1/health/service/<name>`. It would answer them with errors, or with `[]` for a service that has instances. This setting does not help with `PUT /v1/txn` that only reads: such an agent sends it in a way that an older server does not know, so until all servers are updated it works or fails by the server that is asked, or by the leader.
+Consul 2.1.1 client agents work at unsu servers with their defaults. **If a server runs an unsu from before this version, set `use_streaming_backend = false` on every Consul client agent until all servers are updated:** each server answers for itself, and an older one refuses the subscriptions from which such an agent answers blocking and cached reads of `/v1/health/service/<name>`. It would answer them with errors, or with `[]` for a service that has instances. This setting does not help with `PUT /v1/txn` that only reads: such an agent, and since this version an agent or server of unsu too, sends it in a way that an older server does not know, so until all servers are updated it works or fails by the server that is asked, or by the leader.
 
 What is left:
 

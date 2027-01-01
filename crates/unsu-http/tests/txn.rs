@@ -7,8 +7,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderName, HeaderValue, header};
 use common::{
-    Answer, Host, call, cut, get, on_host, on_three, put, register, request, send, send_body,
-    with_body,
+    Answer, Host, Three, call, cut, get, on_host, on_three, put, register, request, send,
+    send_body, support::wait_until, with_body,
 };
 use serde_json::{Value, json};
 use unsu_server::REQUEST_TOO_LARGE;
@@ -916,5 +916,49 @@ fn a_txn_through_a_follower() {
         let request = unsu_rpc::Request::TxnApply(Box::new(r));
         let got: TxnResponse = call(&t.follower.server, request).await;
         assert_eq!(got.results.unwrap().len(), 1);
+    });
+}
+
+// req: TXN-001, API-006
+#[test]
+fn a_txn_that_reads_without_a_leader() {
+    on_three("", async |t| {
+        with_state(&t.leader).await;
+        t.converged().await;
+        let Three {
+            cluster,
+            leader,
+            follower,
+            numbers,
+        } = t;
+        drop(leader);
+        cluster.crash(numbers[0]);
+        cluster.crash(numbers[2]);
+        wait_until("no leader", || follower.server.leader_addr().is_none())
+            .await
+            .unwrap();
+        // rpc.md §9.22
+        let read = json!([kv("get", "a"), node("get", "n")]).to_string();
+        let a = txn(&follower.app, "?stale", read.clone()).await;
+        assert_eq!(a.status.as_u16(), 200, "{}", a.text());
+        let reply = a.json();
+        assert_eq!(reply["Results"][0]["KV"]["Value"], "dg==");
+        assert_eq!(reply["Results"][1]["Node"]["Node"], "n");
+        assert_eq!(
+            (&reply["Index"], &reply["KnownLeader"]),
+            (&json!(1), &json!(false))
+        );
+        let age = reply["LastContact"].as_i64().unwrap();
+        assert!(age >= 1_000_000, "{age}");
+        assert_eq!(a.headers["x-consul-knownleader"], "false");
+        assert_eq!(
+            a.headers["x-consul-lastcontact"],
+            (age / 1_000_000).to_string()
+        );
+        let gone = refused(500, "No cluster leader");
+        assert_eq!(write(&follower.app, read).await, gone);
+        // One that writes needs the leader, `stale` or not.
+        let ops = json!([kv("get", "a"), set("x")]).to_string();
+        assert_eq!(outcome(&txn(&follower.app, "?stale", ops).await), gone);
     });
 }
