@@ -207,7 +207,11 @@ impl Asked {
                 state,
                 generation,
             }),
-            Self::Alias => Kind::Alias(state, had),
+            // Each look gives an output; without one it was stored before its first (ruling M11-Q20).
+            Self::Alias => {
+                let had = had && !state.output.is_empty();
+                Kind::Alias(state, had)
+            }
         }
     }
 }

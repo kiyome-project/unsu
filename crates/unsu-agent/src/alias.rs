@@ -329,20 +329,23 @@ fn found<'a>(
 pub(crate) struct Node {
     /// Its name as the first of these aliases has it.
     pub(crate) name: String,
-    /// Whether it is that of this agent.
-    pub(crate) is_own: bool,
     /// Its checks by ID.
     pub(crate) checks: Vec<HealthCheck>,
     /// Its services, if one of the aliases [`lacks`] its checks.
     pub(crate) services: Option<IndexedNodeServices>,
 }
 
-/// Whether the services of its node are needed to tell what the alias `check` shows: without `checks` of
+/// Whether the services of `node` are needed to tell what the alias `check` of it shows: without `checks` of
 /// its service the service can be gone, and without any the node.
-pub(crate) fn lacks(check: &Check, checks: &[HealthCheck]) -> bool {
+pub(crate) fn lacks(local: &Local, node: &str, check: &Check, checks: &[HealthCheck]) -> bool {
     let of = &check.def.alias_service;
-    let mut checks = checks.iter();
+    let mut checks = checks.iter().filter(|c| counts(local, node, c));
     !checks.any(|c| of.is_empty() || folds_equal(&c.service_id, of))
+}
+
+/// Whether `check` of `node` in the catalog counts: not if it is an alias of this agent that [`is_new`].
+fn counts(local: &Local, node: &str, check: &HealthCheck) -> bool {
+    node != local.own || !local.check(&check.check_id).is_some_and(is_new)
 }
 
 /// What each alias of `local` shows that is one of `node`, by [`fold`]ed ID, or why nobody knows.
@@ -366,12 +369,10 @@ pub(crate) fn states_on(
         }
     };
     let mut firsts = Firsts::default();
-    for check in &seen.checks {
+    let is_own = node == local.own;
+    for check in seen.checks.iter().filter(|c| counts(local, node, c)) {
         // Of another agent nobody can tell.
-        let here = local.check(&check.check_id).filter(|_| seen.is_own);
-        if here.is_some_and(is_new) {
-            continue;
-        }
+        let here = local.check(&check.check_id).filter(|_| is_own);
         // One of a file has no type. Its output tells.
         let is_alias = check.r#type == "alias"
             || check.r#type.is_empty() && check.output.starts_with("Aliased check ");
@@ -398,8 +399,8 @@ pub(crate) fn states_on(
     });
     let state = |(key, check): (&String, &Check)| {
         let of = fold(&check.def.alias_service);
-        let but = seen.is_own.then_some(&**key);
-        let found = || firsts.state(&of, but, seen.is_own && check.service.is_none());
+        let but = is_own.then_some(&**key);
+        let found = || firsts.state(&of, but, is_own && check.service.is_none());
         let state = if of.is_empty() && !seen.checks.is_empty()
             || firsts.of.contains_key(&Some(of.clone()))
         {

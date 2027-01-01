@@ -127,7 +127,7 @@ impl Agent {
         checks.sort_by(|a, b| a.check_id.cmp(&b.check_id));
         let lacks = |local: &Local| {
             let mut aliases = local.aliases_on(key);
-            aliases.any(|(_, c)| alias::lacks(c, &checks))
+            aliases.any(|(_, c)| alias::lacks(local, key, c, &checks))
         };
         let lacks = lacks(&self.0.seen.borrow());
         let services = if lacks {
@@ -138,7 +138,6 @@ impl Agent {
         };
         let node = Node {
             name: name.to_owned(),
-            is_own: fold(&self.0.own.name) == key,
             checks,
             services,
         };
