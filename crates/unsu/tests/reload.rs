@@ -212,9 +212,20 @@ fn what_a_reload_changes_and_what_it_names() {
     assert_eq!(rig.services(), ["web"]);
     let meta = rig.setting("NodeMeta");
     assert_eq!([&meta["rack"], &meta["row"]], ["flag", "2"]);
+    let meta = &rig.get("/v1/agent/self")["Meta"];
+    let own = [&meta["rack"], &meta["row"], &meta["consul-version"]];
+    assert_eq!(own, ["flag", "2", "2.1.1"]);
     assert_eq!(rig.setting("DNSNodeTTL"), "7s");
     assert_eq!(rig.setting("Logging")["LogLevel"], "DEBUG");
     assert_eq!(rig.setting("DiscardCheckOutput"), true);
+    // That of a beat too (fixtures/server/m13/logs/e2keys-1.txt).
+    let beat = || {
+        let (status, _) = rig.send("PUT", "/v1/agent/check/warn/web-ttl?note=output", "");
+        assert_eq!(status, 200);
+        let checks = rig.get("/v1/agent/checks");
+        checks["web-ttl"]["Output"].clone()
+    };
+    assert_eq!(beat(), "");
     // What needs a restart is named, and the API shows what is in effect.
     let named = "these settings need a restart: ";
     wait_until("the warning", BOUND, || rig.agent.has(named));

@@ -149,6 +149,11 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
     stats.extend(pools.serf_lan.map(|group| ("serf_lan", group)));
     stats.extend(pools.serf_wan.map(|group| ("serf_wan", group)));
 
+    // fixtures/server/m13/logs/e2slow-1.txt: with that of the config
+    let mut meta = config.node_meta.clone();
+    meta.insert("consul-network-segment".to_owned(), String::new());
+    meta.insert("consul-version".to_owned(), BUILD_VERSION.to_owned());
+
     let body = json!({
         "Config": {
             "BindAddr": config.bind_addr,
@@ -166,7 +171,7 @@ async fn own((State(api), ..): Args) -> Result<Response, Response> {
         "Coord": pools.coordinate,
         "DebugConfig": debug,
         "Member": pools.member,
-        "Meta": { "consul-network-segment": "", "consul-version": BUILD_VERSION },
+        "Meta": meta,
         "Stats": stats,
         // There is none yet.
         "xDS": {

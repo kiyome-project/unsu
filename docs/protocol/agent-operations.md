@@ -395,4 +395,4 @@ So a value above 4096 does nothing for a check from a file that does not name on
 | HTTP | the last bytes of the body | nothing |
 | **TTL** | **the first bytes** | ` ... (captured 100 of 12500 bytes)` behind |
 
-`discard_check_output` leaves all empty but those of TTL checks.
+`discard_check_output` leaves all empty. A reload that turns it on leaves the last output of a TTL check until its next beat (`e4output.py`), and that one has none (`e2keys.py`).
