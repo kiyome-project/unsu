@@ -7,6 +7,7 @@ mod client;
 mod dial;
 mod files;
 mod local;
+mod look;
 mod node;
 mod plan;
 mod rows;

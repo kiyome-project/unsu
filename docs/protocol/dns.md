@@ -267,11 +267,11 @@ are cut by size: the count moves with the length of the node names (section 13.1
 In `ttl` a prepared query without a TTL of its own has that of the service it finds: `web-pq` 20 (`web`), `svc-hc` 10 (`*`).
 
 The other keys: `disable_compression`, the limits 0 and -1 and both limits above 8 in section 13.4, `allow_stale` and `max_stale` in 15, `domain` and `alt_domain` in 18, `recursors` in 19, more TTLs in 20.
-Not tried (*open*): `use_cache`, `cache_max_age`, `prefer_namespace`.
+`use_cache` and `cache_max_age`: `cache.md` §6. Not tried (*open*): `prefer_namespace`.
 
 ## 12. Open items
 
-- *open* DNS-003: `use_cache`, `cache_max_age`, `prefer_namespace` (section 11).
+- *open* `prefer_namespace` (section 11).
 - *open* Lookup forms not recorded: `ingress`, `virtual` with a virtual IP, peer lookups (`.peer`).
 - *open* TCP retry after TC=1 (client behaviour); the TC cut with `enable_truncate` in the `trunc` variant is recorded (section 11).
 - *open* ACL-filtered lookups (DNS-005).

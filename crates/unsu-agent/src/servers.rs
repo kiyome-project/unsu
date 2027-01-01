@@ -222,6 +222,24 @@ impl Servers {
         });
     }
 
+    /// All of them, in the order in which they are asked.
+    pub(crate) fn all(&self) -> Vec<String> {
+        self.0.borrow().servers.clone()
+    }
+
+    /// Goes on to `other` if `addr` is the one asked now.
+    pub(crate) fn prefer(&self, addr: &str, other: &str) {
+        self.0.send_if_modified(|order| {
+            let other = order.servers.iter().position(|s| s == other);
+            if let Some(other) = other
+                && order.servers.get(order.at).is_some_and(|now| now == addr)
+            {
+                order.at = other;
+            }
+            false
+        });
+    }
+
     pub(crate) fn knows(&self, addr: &str) -> bool {
         self.0.borrow().servers.iter().any(|s| s == addr)
     }

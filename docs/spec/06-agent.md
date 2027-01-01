@@ -39,8 +39,8 @@
 
 ## 5. Agent cache & streaming
 
-- **CACHE-001** Agent cache for `?cached` queries and internal consumers (DNS, proxycfg, leaf certificates): typed cache entries, background refresh via blocking queries, `max_age`, error back-off, `X-Cache`/`Age` headers.
-- **CACHE-002** Streaming backend: materialised views over the server `Subscribe` stream for service health (`use_streaming_backend`), falling back to blocking RPC when servers do not support it.
+- **CACHE-001** Agent cache for `?cached` queries and internal consumers (DNS, proxycfg, leaf certificates): typed cache entries, background refresh via blocking queries, `max_age`, error back-off, `X-Cache`/`Age` headers. A refreshed entry follows its servers without exception, and `Age` is 0 only while it does; that a server is silent or without a leader is known after 40 s at most. The cache never denies a DNS name. A server keeps no copy of its own state.
+- **CACHE-002** Streaming backend: materialised views over the server `Subscribe` stream for service health (`use_streaming_backend`), falling back to blocking RPC when servers do not support it. One view for each service and token: every reader applies its tags, `passing`, `node-meta` and filter to the same rows. An answer that no view can give comes from a server, never as an empty list. What proxies need (`connect`, `ingress`, the mesh topics) comes with Phase 4.
 
 ## 6. Proxy configuration & xDS (`unsu-agent::proxycfg`, `unsu-xds`)
 

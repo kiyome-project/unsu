@@ -11,7 +11,7 @@ Compatibility is **proven by tests, not claimed**. Every surface below has a dif
 | API-003 | Unknown request fields: same accept/reject behaviour as Consul per endpoint (some decoders are strict). Validation error texts SHOULD match. Status codes MUST match. Plain-text error bodies match. |
 | API-004 | Headers: `X-Consul-Token`, `Authorization: Bearer`, `X-Consul-Index`, `X-Consul-KnownLeader`, `X-Consul-LastContact`, `X-Consul-Effective-Consistency`, `X-Consul-Default-ACL-Policy`, `X-Consul-Results-Filtered-By-ACLs`, `X-Consul-Query-Backend`, `X-Consul-ContentHash`, `X-Cache`, `Age`. Query params `dc`, `stale`, `consistent`, `cached`, `index`, `wait`, `hash`, `filter` (go-bexpr), `near`, `node-meta`, `tag`, `passing`, `peer`, `pretty`, and the Enterprise params accepted as OSS does. |
 | API-005 | **Filter expressions**: the bexpr grammar and selector semantics come from the shared filter crate. Conformance comes from fixtures of filter→result pairs per endpoint (selectors differ per endpoint). |
-| API-006 | Consistency modes: default (leader read with leadership check), `consistent` (extra round-trip), `stale` (any server, `max_stale` fallback, `discovery_max_stale`), `cached` (agent cache, `Cache-Control: max-age`/`stale-if-error`). |
+| API-006 | Consistency modes: default (leader read with leadership check), `consistent` (extra round-trip), `stale` (any server, `max_stale` fallback, `discovery_max_stale`), `cached` (agent cache, `Cache-Control: max-age`/`must-revalidate`/`stale-if-error`). On purpose unlike Consul: `stale-if-error` has its effect, and `max-age=0` or `must-revalidate` without a server is an error, not the old answer (`docs/protocol/cache.md` §8). |
 | API-007 | Streaming/long-lived endpoints: `/v1/agent/monitor` (log stream, `logjson`), `/v1/event/list` blocking, `/v1/agent/connect/ca/leaf/:service` blocking until rotation. |
 | API-008 | gzip compression as in Consul. `http_config.response_headers`, `allow_write_http_from`, `disable_http_unprintable_char_filter` honoured. Default read/write timeouts follow 2.x (raised for blocking queries in 2.0). |
 | API-009 | `/v1/agent/self`, `/v1/agent/members`, `/v1/agent/host`, `/v1/status/leader`, `/v1/status/peers`, `/v1/agent/metrics` (JSON + `format=prometheus`) return the same shape. Version-reporting fields are OQ-03. |
@@ -21,7 +21,7 @@ Compatibility is **proven by tests, not claimed**. Every surface below has a dif
 ### Blocking queries
 - **BQ-1** `?index=N&wait=D`: return immediately if the result index > N, otherwise block until the watched data changes or `wait` (default 5 min, max 10 min, plus jitter of `wait/16`) elapses. Return the current index.
 - **BQ-2** Index rules match the fixtures: per-table/per-key indexes (a change elsewhere does not wake a watcher), never-written tables, index `0` and indexes that go backwards after a snapshot restore.
-- **BQ-3** **Hash-based blocking** (`?hash=`) on agent-local endpoints (`/v1/agent/service/:id`, health by service on the agent), returning `X-Consul-ContentHash`.
+- **BQ-3** **Hash-based blocking** (`?hash=`) on the one route that has it, `/v1/agent/service/:id`, returning `X-Consul-ContentHash` (`docs/protocol/cache.md` §7). The value is unsu's own; what changes it is as recorded.
 - **BQ-4** Streaming backend: when an agent uses `Subscribe` for `/v1/health/service/:name`, results and `X-Consul-Query-Backend: streaming` match Consul.
 
 ## 2. DNS interface

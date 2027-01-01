@@ -190,17 +190,17 @@ The only server killed; the same 12 s and 150 s after it.
 
 - **It is a number in hex without leading zeros**, so now and then 15 digits (`bf6250c86308214`), not always 16 as `http-api.md` says.
 
-## 8. For M12 to decide
+## 8. What unsu does instead
 
-What Consul does here is hardly wanted. The plan has to say for each whether unsu does the same:
+What Consul does here is hardly wanted. The rulings are in the plan of M12 (`docs/superpowers/plans/2026-12-31-m12-cache.md`), each difference that the recorded cases show is in `fixtures/server/m12/unsu-known.txt`, and `docs/operating.md` ("What an agent keeps") says it for operators.
 
-1. Refreshed entries that stop, with `Age: 0` (4.2), and after an outage (5.2); `NotModified` in the answers of a server.
-2. `stale-if-error` without effect, though spec 04 (API-006) names it; `max-age=0` that hides an error (5.1).
-3. `Cache-Control` without effect on streams and refreshed entries (3).
-4. A prepared query over DNS that keeps its first answer with `use_cache` (6).
-5. PTR as NXDOMAIN without a server (6).
-6. `near` ignored on cached `catalog/service` (2).
-7. The hash: 15 or 16 digits; M9-Q10 takes the first 16 of a SHA-256. A client only compares it, so both are right. What is in it (7.2) should be the same: checks do not wake a waiter.
+1. Refreshed entries that stop, with `Age: 0` (4.2), and after an outage (5.2): **what follows, follows**, and `Age` counts without contact, for streams too (M12-Q1). A server that is silent or has no leader is noticed after 40 s at most, where Consul's agent says `Age: 0` for as long as it lasts (5.1; M12-Q25). No unsu client asks for `NotModified`, and a server sets it only for the very index that was sent (M4c-Q130).
+2. `stale-if-error` without effect, though spec 04 (API-006) names it, and `max-age=0` that hides an error (5.1): the first has its effect, the second is a 500 (M12-Q2). An error that a server gave never brings the old answer (M12-Q18).
+3. `Cache-Control` without effect on streams and refreshed entries (3): one rule for all kinds; in contact the age is 0, so nothing changes (M12-Q3).
+4. A prepared query over DNS that keeps its first answer with `use_cache` (6): without `cache_max_age` each lookup asks, and without a server the last answer goes on for `max_stale` (M12-Q4).
+5. PTR as NXDOMAIN without a server (6): SERVFAIL, and never from the cache (M12-Q5). No name is denied from the cache (M12-Q17).
+6. `near` ignored on cached `catalog/service` (2): it is part of the key (M12-Q6, Q9).
+7. The hash, 15 or 16 digits: 16, the first of a SHA-256, zeros in front too (M9-Q10). A client only compares it, so both are right. What is in it is that of 7.2; a negative `wait` is 5 min (M12-Q7).
 
 ## 9. Not tried
 

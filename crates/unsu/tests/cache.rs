@@ -32,15 +32,19 @@ use serde_json::{Value, json};
 
 /// How long one server and one agent have no way to the others.
 const CUT: Duration = Duration::from_secs(90);
-/// After how long at most an agent knows that its server has no leader: two looks that are 30 s apart, each
-/// with 10 s for its answer (ruling M12-Q13), and 5 s for a busy machine.
-const UNAWARE: Duration = Duration::from_secs(85);
-/// The same while a request feeds the view, as after three streams that failed (ruling M12-Q14): it is out
-/// for up to 5 min 19 s, and `Age` is 0 for so long (ruling M12-Q1).
-const UNAWARE_BY_CALLS: Duration = Duration::from_secs(325);
+/// After how long at most an agent knows that its server is silent or has no leader, whatever feeds the
+/// view: the next look is up to 30 s away and has 10 s for its answer (ruling M12-Q25), and 5 s for a busy
+/// machine.
+const UNAWARE: Duration = Duration::from_secs(45);
 /// By how much an `Age` may be above the time since all was well: an agent may count from its last look at
 /// the server, which is up to 30 s old, and a busy machine takes its time.
 const TOO_OLD: Duration = Duration::from_secs(40);
+/// What the two looks take with which a server is back, on a busy machine: one with the next change, and one
+/// 5 s later. Less than that between two failures does not count (ruling M12-Q25).
+const LOOKS: Duration = Duration::from_secs(15);
+/// How long an agent has an `Age` that draws a server anew and gets one that is silent: 10 s for the look at it,
+/// 5 s until the next one is sure (ruling M12-Q25), and 10 s for a busy machine.
+const DRAWN: Duration = Duration::from_secs(25);
 /// How long a reader with an index may be without an answer: an election, and a wait that ends at a server
 /// that is gone. In a cut it is that much longer at the agent that is cut off.
 const SPEECHLESS: Duration = Duration::from_secs(90);
@@ -427,6 +431,16 @@ impl<'a> Cluster<'a> {
             .collect()
     }
 
+    /// As [`Self::leader`], after an election that a slow machine may bring at any time.
+    fn a_leader(&self) -> &'static str {
+        let mut leader = None;
+        wait_until("a leader", BOUND, || {
+            leader = self.leader();
+            leader.is_some()
+        });
+        leader.unwrap()
+    }
+
     /// The one that these servers name.
     fn leader(&self) -> Option<&'static str> {
         let named = self.servers().into_iter().map(|s| {
@@ -506,7 +520,7 @@ impl Reader {
             lock(&self.sight).fails_since = None;
             let ports = answer.ports();
             let age = Duration::from_secs(answer.header("age").parse().unwrap_or_default());
-            let well = lock(&writes.well).unwrap_or(start);
+            let well = lock(&writes.well).unwrap();
             if age > well.elapsed() + TOO_OLD {
                 let text = format!("Age {age:?}, {:?} after all was well", well.elapsed());
                 lock(&self.sight).wrong.push(text);
@@ -527,12 +541,7 @@ impl Reader {
                 let more = wrong.saturating_sub(age);
                 let mut sight = lock(&self.sight);
                 sight.worst = sight.worst.max(more);
-                let most = if answer.cached().2 == "streaming" {
-                    UNAWARE
-                } else {
-                    UNAWARE_BY_CALLS
-                };
-                if more > most {
+                if more > UNAWARE {
                     let text = format!("port {port} is wrong since {wrong:?}, with Age {age:?}");
                     sight.wrong.push(text);
                 }
@@ -573,13 +582,13 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
             }
         }
         Event::Killed => {
-            let leader = all.leader().unwrap();
+            let leader = all.a_leader();
             all.stop(leader, Signal::SIGKILL);
             wait_until("another leader", BOUND, || all.leader().is_some());
             all.start(leader);
         }
         Event::Restored => {
-            let at = all.http(all.leader().unwrap());
+            let at = all.http(all.a_leader());
             let turn = lock(&writes.turn);
             let saved = get(&at, "/v1/snapshot").unwrap().body;
             let then = all.now().unwrap();
@@ -605,8 +614,12 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
                 age > 0 || !streams,
                 "c2 is cut off and shows {old:?} with Age 0"
             );
-            let (_, age, _) = cached("c1");
-            assert_eq!(age, 0, "c1 is not cut off");
+            // It can have drawn the server that is cut off a moment ago.
+            let start = Instant::now();
+            wait_until("c1, which is not cut off, to have Age 0", DRAWN, || {
+                cached("c1").1 == 0
+            });
+            println!("  c1 has Age 0 after {:?}", start.elapsed());
             lock(&all.ways).apart.clear();
         }
     }
@@ -614,7 +627,7 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
 
 /// Nobody missed the last state or saw a wrong one.
 fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], event: Event, what: &str) {
-    let _nobody_writes = lock(&writes.turn);
+    let nobody_writes = lock(&writes.turn);
     all.settle();
     let (now, start) = (all.now().unwrap(), Instant::now());
     let late = || readers.iter().filter(|r| lock(&r.sight).port != now);
@@ -622,7 +635,6 @@ fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], event: Eve
         std::thread::sleep(Duration::from_millis(5));
     }
     println!("  all have the last state after {:?}", start.elapsed());
-    *lock(&writes.well) = Some(Instant::now());
     for reader in readers {
         // Who waits says nothing until the next change.
         let next = Sight {
@@ -649,6 +661,14 @@ fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], event: Eve
             "{what}: {name} had only errors for {without:?}"
         );
     }
+    drop(nobody_writes);
+    wait_until("all agents to be in contact", LOOKS, || {
+        CLIENTS.iter().all(|client| {
+            let answer = get(&all.http(client), "/v1/health/service/web?cached");
+            answer.is_some_and(|answer| answer.header("age") == "0")
+        })
+    });
+    *lock(&writes.well) = Some(Instant::now());
 }
 
 /// `UNSU_SEED` gives the seed of a round that failed; the times on the machine differ.
@@ -676,6 +696,7 @@ fn rounds(rounds: usize, first: u16) {
     let (writes, stop) = (Writes::default(), AtomicBool::new(false));
     wait_until("the first write", BOUND, || writes.write(&all.http("s1")));
     all.settle();
+    *lock(&writes.well) = Some(Instant::now());
     let readers: Vec<_> = CLIENTS
         .into_iter()
         .flat_map(|agent| {

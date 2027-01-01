@@ -7,9 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use kiyome_codec::Options;
 use kiyome_rpc::{BoxIo, CallError, HeldReply, Net, ReadError};
 use tokio::io::AsyncRead;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, RpcTls};
@@ -21,9 +23,11 @@ use unsu_server::{
     Archive, BLOCKING_REPLY_BUDGET, Forward, RPC_GRPC, RawReply, SNAPSHOT_BYTE, Snapshots,
     forwarder, least_wait, longest_wait, request_body, transfer_over,
 };
-use unsu_structs::{SnapshotRequest, SnapshotResponse};
+use unsu_structs::{KeyRequest, SnapshotRequest, SnapshotResponse};
 
+use crate::cache::Meta;
 use crate::dial::Dialler;
+use crate::look::{ANSWER, Contact, LOOK, Look, Other, Sight};
 use crate::servers::{Group, News, Servers};
 
 /// `agent.md` §7.1: what a client agent that knows no server answers to a leadership transfer.
@@ -43,6 +47,10 @@ const MAYBE_DONE: &str = "; the write may have been done";
 // ruling: M12-Q19
 const FOLLOWED_REPLY_BUDGET: usize = 64 << 20;
 
+/// The key that a look asks for. Its value, if somebody has one, is read and dropped.
+// unsu text
+const LOOKED_AT: &str = "unsu";
+
 /// A request without fields.
 const NO_FIELDS: &[u8] = &[0x80];
 
@@ -60,14 +68,28 @@ struct Inner {
     /// For a server without sessions.
     connect: Box<dyn Fn() -> AtServer + Send + Sync>,
     snapshots: Snapshots,
+    looks: Mutex<Looks>,
+}
+
+/// What the looks at all servers saw.
+#[derive(Default)]
+struct Looks {
+    /// The last one that was good.
+    good: Option<Instant>,
+    /// Since when none was.
+    since: Option<Instant>,
+    /// When the last one ended.
+    last: Option<Instant>,
 }
 
 /// The sessions to one server.
 pub(crate) struct AtServer {
     /// For calls: a connection for plain ones and one for blocking ones, or more of these.
     forward: Box<dyn Forward>,
-    /// For the blocking calls of [`Client::call_once`].
-    follow: Box<dyn Forward>,
+    /// For the blocking calls of [`Client::call_once`], and for the looks: they see what is wrong with the
+    /// connection of these, which is one alone but for 256 calls.
+    pub(crate) follow: Box<dyn Forward>,
+    look: Mutex<Weak<Look>>,
 }
 
 /// Those to every server that has some. Calls that wait stay at a server when the agent asks another one,
@@ -101,6 +123,112 @@ impl Drop for Asked<'_> {
         }
     }
 }
+
+/// Is told from when on the last answer may be wrong while a call is out, and `None` once it is right
+/// again. The second says whether the server itself said since when, and the answer is its own: else a time
+/// that is known already counts.
+type Tell = dyn Fn(Option<Instant>, bool) + Send + Sync;
+
+/// What whoever follows a server by [`Client::call_once`] knows of it.
+pub(crate) struct Followed {
+    group: Option<Group>,
+    /// At the server of the last call.
+    look: Option<Arc<Look>>,
+    /// The server that gave the last answer.
+    pub(crate) from: String,
+    /// The answer before was of another server.
+    pub(crate) has_moved: bool,
+    /// From when on that may be wrong, as a call was lost.
+    pub(crate) lost: Option<Instant>,
+    tell: Box<Tell>,
+}
+
+impl Followed {
+    pub(crate) fn new(tell: impl Fn(Option<Instant>, bool) + Send + Sync + 'static) -> Self {
+        Self {
+            group: None,
+            look: None,
+            from: String::new(),
+            has_moved: false,
+            lost: None,
+            tell: Box::new(tell),
+        }
+    }
+
+    /// From when on the last answer may be wrong, which itself says `said`. A server of Consul answers a
+    /// blocking call with the contact that it had when that came, so the looks know better since when, and
+    /// one that says that it has a leader may not have yet what it missed.
+    pub(crate) fn out(&self, said: Option<Instant>) -> Option<Instant> {
+        let Some(look) = &self.look else {
+            return said;
+        };
+        let is_told = look
+            .sight
+            .borrow()
+            .as_ref()
+            .is_some_and(|sight| sight.is_told);
+        // A look that may not read does not learn since when, but the answer says it (rpc.md §9.23).
+        let older = |out: Instant| said.filter(|_| !is_told).map_or(out, |said| said.min(out));
+        look.out().map(older).or(said)
+    }
+
+    /// The server says that it has a leader.
+    pub(crate) fn leads(&self) {
+        if let Some(look) = &self.look {
+            look.again();
+        }
+    }
+
+    /// A call to `addr` since `asked_at` has an answer, or none; then it had `waited` for one.
+    fn ended(&mut self, has_answer: bool, addr: &str, asked_at: Instant, waited: bool) {
+        if has_answer {
+            self.lost = None;
+            self.has_moved = self.from != addr;
+            addr.clone_into(&mut self.from);
+        } else {
+            // Nobody knows when the server fell silent.
+            let good = self.look.take().and_then(|look| look.good());
+            self.lost = waited.then(|| good.unwrap_or(asked_at));
+        }
+    }
+
+    /// Tells what the looks see, and ends once the call of `followed` is to be given up. Only one that `waits`
+    /// knows that the last answer is right as long as the server is: another one brings what is right now.
+    async fn watch(followed: Option<&Self>, addr: &str, waits: bool) -> &'static str {
+        let Some((this, look)) = followed.and_then(|this| Some((this, this.look.as_ref()?))) else {
+            return std::future::pending().await;
+        };
+        let mut sights = look.sight.clone();
+        sights.mark_unchanged();
+        let is_own = waits && this.from == addr;
+        let is_sure = |sight: Option<&Sight>| is_own && sight.is_some_and(|s| s.is_told);
+        if let Some(out) = this.out(None) {
+            (this.tell)(Some(out), is_sure(look.sight.borrow().as_ref()));
+        }
+        // The task of the looks is there as long as `look`.
+        while sights.changed().await.is_ok() {
+            let sight = sights.borrow_and_update().clone();
+            let Some(sight) = sight else {
+                continue;
+            };
+            if waits || sight.out().is_some() {
+                (this.tell)(sight.out(), is_sure(Some(&sight)));
+            }
+            // unsu texts
+            if matches!(sight.other, Other::Leads(_)) {
+                return LEADS_ELSEWHERE;
+            }
+            if sight.is_silent {
+                return "the server does not answer";
+            }
+        }
+        std::future::pending().await
+    }
+}
+
+/// Why streams and calls leave a server that answers.
+// unsu text
+pub(crate) const LEADS_ELSEWHERE: &str = "the server knows no leader, and another one does";
 
 /// What became of a request to one server.
 enum Lost {
@@ -188,6 +316,10 @@ impl From<String> for Failed {
 }
 
 impl Inner {
+    fn looks(&self) -> MutexGuard<'_, Looks> {
+        self.looks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn sessions(&self) -> MutexGuard<'_, Sessions> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -230,6 +362,7 @@ impl Client {
             AtServer {
                 forward: sessions(Arc::clone(&calls)),
                 follow: sessions(Arc::clone(&followed)),
+                look: Mutex::default(),
             }
         };
         Self(Arc::new(Inner {
@@ -238,6 +371,7 @@ impl Client {
             sessions: Mutex::default(),
             connect: Box::new(connect),
             snapshots: Snapshots::default(),
+            looks: Mutex::default(),
         }))
     }
 
@@ -265,6 +399,41 @@ impl Client {
         self.0.servers.knows(addr)
     }
 
+    /// Since when no server in use was good.
+    pub(crate) fn lost(&self) -> Option<Instant> {
+        let looks = self.0.looks();
+        // Without a user nobody looks, and then nobody knows.
+        let is_old = looks.last.is_some_and(|last| last.elapsed() > LOOK * 2);
+        looks.since.filter(|_| !is_old)
+    }
+
+    /// A server in use may be wrong from `out` on, or is good.
+    pub(crate) fn looked(&self, out: Option<Instant>) {
+        let (lost, now) = (self.lost(), Instant::now());
+        let mut looks = self.0.looks();
+        looks.last = Some(now);
+        if let Some(out) = out {
+            // Another one can have been good since then.
+            looks.since = lost.or(looks.good.max(Some(out)));
+        } else {
+            (looks.good, looks.since) = (Some(now), None);
+        }
+    }
+
+    /// The looks at the server `addr`.
+    pub(crate) fn look(&self, addr: &str) -> Arc<Look> {
+        self.look_at(addr, &self.at(addr))
+    }
+
+    fn look_at(&self, addr: &str, at: &Arc<AtServer>) -> Arc<Look> {
+        let mut look = at.look.lock().unwrap_or_else(PoisonError::into_inner);
+        look.upgrade().unwrap_or_else(|| {
+            let new = Look::start(self.clone(), addr, Arc::clone(at));
+            *look = Arc::downgrade(&new);
+            new
+        })
+    }
+
     /// The server after `addr`, in the order in which they are asked.
     pub(crate) fn after(&self, addr: &str) -> Option<String> {
         self.0.servers.after(addr)
@@ -280,18 +449,67 @@ impl Client {
         self.at(addr).forward.dial(addr, byte).await
     }
 
-    /// Whether the server `addr` says within that time that it knows a leader, on the session for calls.
-    pub(crate) async fn has_leader(&self, addr: &str, within: Duration) -> bool {
-        let sent = AtomicBool::new(false);
-        let at = self.at(addr);
-        let asked = at
-            .forward
-            .call(addr, "Status.Leader", NO_FIELDS, false, &sent);
-        let Ok(Ok(body)) = timeout(within, asked).await else {
-            return false;
+    /// What the server `addr` says of its leader, by a stale read of a key that nobody has.
+    pub(crate) async fn contact(&self, addr: &str, at: &AtServer) -> Contact {
+        let of_key = Request::KvsGet(Box::new(KeyRequest {
+            key: LOOKED_AT.to_owned(),
+            datacenter: self.0.cfg.datacenter.clone(),
+            allow_stale: true,
+            ..KeyRequest::default()
+        }));
+        let Ok(body) = of_key.encode() else {
+            return Contact::Nothing;
         };
-        // rpc.md §9.3: a text, empty without one.
-        kiyome_codec::from_slice::<String>(&body).is_ok_and(|leader| !leader.is_empty())
+        let sent = AtomicBool::new(false);
+        let asked = async {
+            match at.follow.call(addr, "KVS.Get", &body, true, &sent).await {
+                // Who may not read a key is told who leads (rpc.md §9.3): a text, empty without one.
+                Err(CallError::Remote(e)) if !Failed::from(e.clone()).lost => {
+                    let leader = at
+                        .follow
+                        .call(addr, "Status.Leader", NO_FIELDS, true, &sent)
+                        .await?;
+                    let leader = kiyome_codec::from_slice::<String>(&leader);
+                    Ok(if leader.is_ok_and(|leader| !leader.is_empty()) {
+                        Contact::Leader(Duration::ZERO)
+                    } else {
+                        Contact::Nothing
+                    })
+                }
+                answer => answer.map(|reply| {
+                    let meta = kiyome_codec::from_slice_with::<Meta>(&reply, Options::consul());
+                    meta.map_or(Contact::Nothing, |meta| match meta.contact() {
+                        contact if meta.known_leader => Contact::Leader(contact),
+                        _ if meta.is_unsure() => Contact::Nothing,
+                        contact => Contact::Without(contact),
+                    })
+                }),
+            }
+        };
+        match timeout(ANSWER, asked).await {
+            Ok(Ok(said)) => said,
+            Ok(Err(CallError::Remote(_) | CallError::Read(_))) => Contact::Nothing,
+            Ok(Err(_)) | Err(_) => Contact::Silent,
+        }
+    }
+
+    /// The first other server than `addr` to say that it has a leader. Calls go there if they went to `addr`.
+    pub(crate) async fn other_leader(&self, addr: &str) -> Option<String> {
+        let mut asked = JoinSet::new();
+        for other in self.0.servers.all().into_iter().filter(|s| s != addr) {
+            let client = self.clone();
+            asked.spawn(async move {
+                let said = client.contact(&other, &client.at(&other)).await;
+                matches!(said, Contact::Leader(_)).then_some(other)
+            });
+        }
+        while let Some(said) = asked.join_next().await {
+            if let Ok(Some(other)) = said {
+                self.0.servers.prefer(addr, &other);
+                return Some(other);
+            }
+        }
+        None
     }
 
     /// Only `servers` are there from now on.
@@ -300,6 +518,12 @@ impl Client {
         let servers = servers.iter().map(|&s| s.to_owned()).collect();
         let rng = kiyome_testkit::SeededRng::new(1);
         self.0.servers.set(servers, None, &rng);
+    }
+
+    /// The next calls go to `other`; those that wait at `addr` stay.
+    #[cfg(test)]
+    pub(crate) fn prefer(&self, addr: &str, other: &str) {
+        self.0.servers.prefer(addr, other);
     }
 
     /// Draws the server to ask anew, as an agent does.
@@ -321,8 +545,8 @@ impl Client {
         sessions.all.remove(addr);
         sessions.now.take_if(|now| Arc::ptr_eq(now, &at));
         drop(sessions);
+        // What follows there stays, with the looks at its own connection, until these see that it is broken.
         at.forward.forget(addr);
-        at.follow.forget(addr);
     }
 
     fn hold(&self) -> Duration {
@@ -349,20 +573,31 @@ impl Client {
     /// # Errors
     /// As [`Client::call`].
     pub(crate) async fn ask(&self, request: Request) -> Result<RawReply, Failed> {
-        self.search_call(request, &mut None, false).await
+        self.search_call(request, None, false).await
     }
 
-    /// As [`Client::call`] at one server only, so an error comes when it is lost. `group` is that of
-    /// the server asked before, and then that of this one.
+    /// As [`Client::call`] at one server only, so an error comes when it is lost.
     ///
     /// # Errors
     /// As [`Client::call`].
     pub(crate) async fn call_once(
         &self,
         request: Request,
-        group: &mut Option<Group>,
+        followed: &mut Followed,
     ) -> Result<RawReply, Failed> {
-        self.search_call(request, group, true).await
+        self.search_call(request, Some(followed), true).await
+    }
+
+    /// As [`Client::call`], for who then follows the server that answers.
+    ///
+    /// # Errors
+    /// As [`Client::call`].
+    pub(crate) async fn call_first(
+        &self,
+        request: Request,
+        followed: &mut Followed,
+    ) -> Result<RawReply, Failed> {
+        self.search_call(request, Some(followed), false).await
     }
 
     /// A look at whether there are other servers to ask.
@@ -370,11 +605,10 @@ impl Client {
         self.0.servers.news()
     }
 
-    /// `before` is the group of the server asked before, if it was known.
     async fn search_call(
         &self,
         mut request: Request,
-        before: &mut Option<Group>,
+        mut followed: Option<&mut Followed>,
         once: bool,
     ) -> Result<RawReply, Failed> {
         self.name_datacenter(&mut request);
@@ -385,20 +619,27 @@ impl Client {
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
         let mut search = self.search();
+        // The group of the server asked before, if it was known.
+        let mut before = followed.as_ref().and_then(|f| f.group.clone());
         loop {
             let (addr, group) = search.next().await.map_err(Failed::lost)?;
-            if blocking.is_some() && group.is_some() && before.is_some() && group != *before {
+            if blocking.is_some() && group.is_some() && before.is_some() && group != before {
                 // Another cluster counts its own indexes (ruling M9-Q3).
                 blocking = None;
                 request.set_min_query_index(0);
                 body = request.encode().map_err(|e| e.text)?;
             }
-            *before = group.or(before.take());
+            before = group.or(before);
             // The hold of the server, that of a leader it asks (ruling M4c-Q82), and the wait.
             let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
             let until = Instant::now() + self.hold() * 2 + wait;
-            let follows = once && blocking.is_some();
+            let follows = followed.is_some() && blocking.is_some();
             let at = self.0.go_to(&addr);
+            let asked_at = Instant::now();
+            if let Some(followed) = &mut followed {
+                followed.group.clone_from(&before);
+                followed.look = Some(self.look_at(&addr, &at));
+            }
             let forward = if follows { &at.follow } else { &at.forward };
             let name = method.name();
             let sent = AtomicBool::new(false);
@@ -421,11 +662,18 @@ impl Client {
                     waited = true;
                     Err(CallError::Io(io::Error::other(GONE)))
                 }
+                why = Followed::watch(followed.as_deref(), &addr, follows) => {
+                    waited = true;
+                    Err(CallError::Io(io::Error::other(why)))
+                }
             };
             asked.since = None;
             let sent = sent.load(Ordering::Acquire);
             waited |= matches!(answer, Err(CallError::Timeout));
             let answer = sorted(answer, sent, write)?;
+            if let Some(followed) = &mut followed {
+                followed.ended(answer.is_ok(), &addr, asked_at, waited);
+            }
             let lost = match answer {
                 // Another cluster did it, or nobody can tell (ruling M9-Q3).
                 Ok(_) if write && !self.0.servers.is_ours(&addr, until).await => {

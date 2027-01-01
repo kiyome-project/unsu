@@ -23,18 +23,12 @@ use unsu_server::{LARGE, Permit, RPC_GRPC};
 
 use crate::Client;
 use crate::cache::{Account, BYTES, Held};
+use crate::client::LEADS_ELSEWHERE;
+use crate::look::{ANSWER, LOOK, Look, Other};
 
-/// How often the server is asked whether it is there and whether it has a leader, and how long it may
-/// say nothing at all then: it is left after 40 s (`agent.md` §11.4). On a slow line the answer to a PING
-/// comes behind all that the server has sent before, so any byte is a sign of life.
-// rulings: M12-Q13, Q21
-const LOOK: Duration = Duration::from_secs(30);
-const ANSWER: Duration = Duration::from_secs(10);
 /// A message that has begun goes on within this time, as it holds its room.
 // ruling: M12-Q21
 const STALLED: Duration = Duration::from_secs(60);
-/// After so many answers in a row without a leader the server is out of contact.
-const LEADERLESS: usize = 2;
 
 /// The windows of a stream and of the connection (ruling M12-Q13).
 const STREAM_WINDOW: u32 = 1 << 20;
@@ -93,8 +87,6 @@ struct At {
     server: Option<String>,
     /// The connections with a stream, by their server. There are several only if one was full.
     all: HashMap<String, Weak<Conn>>,
-    /// Since when none has said that it has a leader, if a server was left: the next one can be without.
-    lost: Option<Instant>,
 }
 
 /// A connection. It ends with its last stream.
@@ -102,6 +94,7 @@ struct Conn {
     server: String,
     send: SendRequest<Bytes>,
     state: Arc<State>,
+    look: Arc<Look>,
 }
 
 #[derive(Default)]
@@ -229,7 +222,6 @@ impl Inner {
 
     /// The next stream goes to another server than `server`.
     fn leave(&self, server: &str) {
-        self.at().lost.get_or_insert_with(Instant::now);
         if self.next().is_some_and(|now| now == server) {
             let after = self.client.after(server);
             self.at().server = after;
@@ -252,7 +244,7 @@ impl Inner {
         }
         let mut failed = self.dialling.lock().await;
         // Whoever dialled before may have left the server or lost it.
-        let server = next()?;
+        let mut server = next()?;
         if let Some(conn) = self.open(&server) {
             return Ok(conn);
         }
@@ -261,9 +253,26 @@ impl Inner {
         {
             return Err(Lost::Elsewhere(why.clone()));
         }
-        let conn = match self.client.dial_to(&server, RPC_GRPC).await {
-            Ok(io) => self.start(&server, io).await,
-            Err(e) => Err(e.to_string()),
+        let mut look = self.client.look(&server);
+        let mut sight = look.seen().await;
+        if let Some(Other::Leads(other)) = sight.as_ref().map(|sight| &sight.other) {
+            server.clone_from(other);
+            self.at().server = Some(server.clone());
+            if let Some(conn) = self.open(&server) {
+                return Ok(conn);
+            }
+            look = self.client.look(&server);
+            sight = look.seen().await;
+        }
+        let is_known = sight.is_some_and(|sight| sight.out().is_none() || sight.is_told);
+        let conn = if is_known {
+            match self.client.dial_to(&server, RPC_GRPC).await {
+                Ok(io) => self.start(&server, io, look).await,
+                Err(e) => Err(e.to_string()),
+            }
+        } else {
+            // unsu text
+            Err("the server does not say how old its state is".to_owned())
         };
         match conn {
             Ok(conn) => Ok(conn),
@@ -277,7 +286,12 @@ impl Inner {
     }
 
     /// A connection to `server` over `io`, which runs.
-    async fn start(self: &Arc<Self>, server: &str, io: BoxIo) -> Result<Arc<Conn>, String> {
+    async fn start(
+        self: &Arc<Self>,
+        server: &str,
+        io: BoxIo,
+        look: Arc<Look>,
+    ) -> Result<Arc<Conn>, String> {
         let mut builder = Builder::new();
         builder
             .enable_push(false)
@@ -295,14 +309,16 @@ impl Inner {
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
+        let out = look.out();
         let state = Arc::new(State {
-            out_of_contact: watch::Sender::new(self.at().lost),
+            out_of_contact: watch::Sender::new(out),
             ..State::default()
         });
         let conn = Arc::new(Conn {
             server: server.to_owned(),
             send,
             state: Arc::clone(&state),
+            look: Arc::clone(&look),
         });
         let mut at = self.at();
         at.all.retain(|_, conn| conn.strong_count() > 0);
@@ -311,7 +327,7 @@ impl Inner {
         drop(at);
         let ping = io.ping_pong();
         let (inner, server) = (Arc::clone(self), server.to_owned());
-        tokio::spawn(async move { inner.keep(&server, io, (ping, &heard), &state).await });
+        tokio::spawn(async move { inner.keep(&server, io, (ping, &heard), &look, &state).await });
         Ok(conn)
     }
 
@@ -320,14 +336,26 @@ impl Inner {
         &self,
         server: &str,
         mut io: Connection<Heard, Bytes>,
-        life: (Option<PingPong>, &Mutex<Instant>),
+        (ping, heard): (Option<PingPong>, &Mutex<Instant>),
+        look: &Look,
         state: &State,
     ) {
+        let left = async {
+            tokio::select! {
+                // unsu texts
+                () = self.client.gone(server) => "the server is gone from the pool",
+                () = silence(ping, heard) => "no answer to a PING",
+                () = self.watch(look, state) => LEADS_ELSEWHERE,
+            }
+        };
         let ended = tokio::select! {
             ended = &mut io => ended.map_err(|e| e.to_string()),
-            // unsu texts
-            () = self.client.gone(server) => Err("the server is gone from the pool".to_owned()),
-            why = self.look(server, life, state) => {
+            why = left => {
+                // Nobody knows when it fell silent, or what the last look at it would have seen.
+                let good = look.good().map_or(last(heard), |good| good.min(last(heard)));
+                state.out_of_contact.send_modify(|out| {
+                    out.get_or_insert(good);
+                });
                 // Before the streams know that the connection ends.
                 let _ = state.ended.set(why);
                 Err(why.to_owned())
@@ -336,9 +364,6 @@ impl Inner {
         let _ = state.ended.set("the connection ended");
         if let Err(why) = ended {
             debug!(server, "the connection of the streams ended: {why}");
-            if let Some(out) = *state.out_of_contact.borrow() {
-                self.at().lost = Some(out);
-            }
             self.leave(server);
             return;
         }
@@ -349,73 +374,58 @@ impl Inner {
         }
     }
 
-    /// Asks the server at once and then every [`LOOK`], and says why it is left.
-    async fn look(
-        &self,
-        server: &str,
-        (ping, heard): (Option<PingPong>, &Mutex<Instant>),
-        state: &State,
-    ) -> &'static str {
-        let Some(mut ping) = ping else {
-            // Nobody else took it.
-            return "no PING";
-        };
-        let out = *state.out_of_contact.borrow();
-        let (mut good, mut without) = (out.unwrap_or_else(Instant::now), 0);
-        let mut other = server.to_owned();
-        let mut at = Instant::now();
-        // Kept from one look to the next, so that `Status.Leader` does not dial each time.
-        let mut _sessions = None;
+    /// Tells what the looks see, until another server has a leader and this one does not: streams go there.
+    async fn watch(&self, look: &Look, state: &State) {
+        let mut sights = look.sight.clone();
         loop {
-            sleep_until(at).await;
-            _sessions = Some(self.client.at(server));
-            let answer = async {
-                let mut answer = std::pin::pin!(ping.ping(Ping::opaque()));
-                let sent = Instant::now();
-                loop {
-                    let silent = last(heard).max(sent) + ANSWER;
-                    tokio::select! {
-                        answer = &mut answer => return answer.is_ok(),
-                        () = sleep_until(silent) => {}
-                    }
-                    if last(heard) + ANSWER <= Instant::now() {
-                        return false;
-                    }
-                }
-            };
-            let (answer, leads) = tokio::join!(answer, self.client.has_leader(server, ANSWER));
-            if !answer {
-                state.out_of_contact.send_modify(|out| {
-                    out.get_or_insert(good);
-                });
-                // unsu text
-                return "no answer to a PING";
-            }
-            if leads {
-                (good, without) = (at, 0);
-                server.clone_into(&mut other);
-                self.at().lost = None;
-                state
-                    .out_of_contact
-                    .send_if_modified(|out| out.take().is_some());
-            } else {
-                without += 1;
-            }
-            if without >= LEADERLESS {
-                let is_new = |out: &mut Option<Instant>| out.replace(good).is_none();
+            let sight = sights.borrow_and_update().clone();
+            if let Some(sight) = sight {
+                let out = sight.out();
+                let is_new = |was: &mut Option<Instant>| std::mem::replace(was, out) != out;
                 state.out_of_contact.send_if_modified(is_new);
-                // Another one is better only if it has a leader.
-                if let Some(next) = self.client.after(&other) {
-                    other = next;
-                    if other != server && self.client.has_leader(&other, ANSWER).await {
-                        self.at().server = Some(other);
-                        // unsu text
-                        return "the server knows no leader, and another one does";
-                    }
+                if let Other::Leads(other) = sight.other {
+                    self.at().server = Some(other);
+                    return;
                 }
             }
-            at += LOOK;
+            if sights.changed().await.is_err() {
+                // Not as long as `look` is there.
+                std::future::pending::<()>().await;
+            }
         }
+    }
+}
+
+/// Ends once the server has said nothing at all for [`ANSWER`] after a PING, one each [`LOOK`]
+/// (`agent.md` §11.4). On a slow line the answer comes behind all that the server has sent before, so any
+/// byte is a sign of life.
+// rulings: M12-Q13, Q21
+async fn silence(ping: Option<PingPong>, heard: &Mutex<Instant>) {
+    let Some(mut ping) = ping else {
+        // Nobody else took it.
+        return;
+    };
+    let mut at = Instant::now();
+    loop {
+        sleep_until(at).await;
+        let mut answer = std::pin::pin!(ping.ping(Ping::opaque()));
+        let sent = Instant::now();
+        loop {
+            let silent = last(heard).max(sent) + ANSWER;
+            tokio::select! {
+                answer = &mut answer => {
+                    if answer.is_err() {
+                        return;
+                    }
+                    break;
+                }
+                () = sleep_until(silent) => {}
+            }
+            if last(heard) + ANSWER <= Instant::now() {
+                return;
+            }
+        }
+        at += LOOK;
     }
 }
 
@@ -442,6 +452,16 @@ impl Reading {
     /// known at once. A silent server ends the stream.
     pub fn out_of_contact(&self) -> watch::Receiver<Option<Instant>> {
         self.conn.state.out_of_contact.subscribe()
+    }
+
+    /// The server it comes from.
+    pub fn server(&self) -> &str {
+        &self.conn.server
+    }
+
+    /// The server has told something new.
+    pub fn tells(&self) {
+        self.conn.look.again();
     }
 
     /// The next message. Whoever drops the future misses none.
@@ -585,6 +605,10 @@ pub(crate) mod tests {
     pub(crate) struct World {
         /// Those that know a leader.
         pub(crate) leaders: HashSet<String>,
+        /// When each last had one. It says nothing of a server that is not in it.
+        pub(crate) led: HashMap<String, Instant>,
+        /// How often each was looked at.
+        pub(crate) looks: HashMap<String, usize>,
         /// Nobody can connect to them, and connections break.
         pub(crate) down: HashSet<String>,
         /// They take connections and say nothing any more.
@@ -603,6 +627,8 @@ pub(crate) mod tests {
         pub(crate) calls: Vec<(http::request::Parts, Bytes)>,
         /// What `Health.ServiceNodes` answers for a service; without it nobody has one, at index 1.
         pub(crate) health: HashMap<String, IndexedCheckServiceNodes>,
+        /// Nobody may read a key.
+        pub(crate) denies_keys: bool,
         /// The text that it answers instead.
         pub(crate) refuses: Option<String>,
         /// The requests for it, and how many of them wait.
@@ -639,7 +665,12 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn with<T>(&self, change: impl FnOnce(&mut World) -> T) -> T {
-            let done = change(&mut self.world.lock().unwrap());
+            let mut world = self.world.lock().unwrap();
+            for led in world.leaders.clone() {
+                world.led.insert(led, Instant::now());
+            }
+            let done = change(&mut world);
+            drop(world);
             self.changed.send_replace(());
             done
         }
@@ -746,13 +777,38 @@ pub(crate) mod tests {
 
     impl Router for At {
         async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> Reply {
-            if method == "Health.ServiceNodes" {
-                return self.health(kiyome_codec::from_slice(&body).unwrap()).await;
-            }
-            assert_eq!(method, "Status.Leader");
-            let leads = self.1.with(|w| w.leaders.contains(&self.0));
-            let leader = if leads { "192.0.2.1:8300" } else { "" };
-            Ok(unsu_rpc::status_leader_reply(Some(leader)))
+            let servers = &self.1;
+            let reply = match &*method {
+                "Health.ServiceNodes" => {
+                    self.health(kiyome_codec::from_slice(&body).unwrap()).await
+                }
+                "KVS.Get" if servers.with(|w| w.denies_keys) => {
+                    Err("Permission denied: no key:read".to_owned().into())
+                }
+                "KVS.Get" => {
+                    let asked: unsu_structs::KeyRequest = kiyome_codec::from_slice(&body).unwrap();
+                    assert!(asked.allow_stale);
+                    Ok(servers.with(|w| {
+                        *w.looks.entry(self.0.clone()).or_default() += 1;
+                        let known = w.leaders.contains(&self.0);
+                        let contact = w.led.get(&self.0).map_or(0, |at| at.elapsed().as_nanos());
+                        let meta = unsu_structs::IndexedDirEntries {
+                            known_leader: known,
+                            last_contact: i64::try_from(contact).unwrap(),
+                            ..Default::default()
+                        };
+                        kiyome_codec::to_vec(&meta).unwrap()
+                    }))
+                }
+                "Status.Leader" => {
+                    let leads = servers.with(|w| w.leaders.contains(&self.0));
+                    let leader = if leads { "192.0.2.1:8300" } else { "" };
+                    Ok(unsu_rpc::status_leader_reply(Some(leader)))
+                }
+                other => panic!("{other}"),
+            };
+            servers.until(|w| !w.silent.contains(&self.0)).await;
+            reply
         }
     }
 
@@ -1260,7 +1316,8 @@ pub(crate) mod tests {
         let of_server = servers.clone();
         tokio::spawn(async move { of_server.serve("a", far).await });
         let streams = servers.streams(&["a"]);
-        let conn = streams.0.start("a", Box::new(near)).await.unwrap();
+        let look = streams.0.client.look("a");
+        let conn = streams.0.start("a", Box::new(near), look).await.unwrap();
         let mut all = Vec::new();
         for i in 0..8 {
             all.push(streams.subscribe(&named(&i.to_string())).await.unwrap());
@@ -1325,18 +1382,17 @@ pub(crate) mod tests {
         let since = |out: &watch::Receiver<Option<Instant>>| *out.borrow();
         tokio::time::sleep(S * 35).await;
         assert_eq!(since(&out), None);
-        // Neither has one: after two looks it says so, and stays.
+        // Neither has one: the next look says so, and since when, and it stays.
         let good = Instant::now();
         servers.with(|w| w.leaders.clear());
-        tokio::time::sleep(S * 30).await;
-        assert_eq!(since(&out), None);
-        tokio::time::sleep(S * 30).await;
+        tokio::time::sleep(S * 31).await;
         let at = since(&out).unwrap();
-        assert!(at <= good && good - at < S * 30);
+        assert_eq!(at, good);
         assert!(tokio::time::timeout(S * 300, reading.next()).await.is_err());
         assert_eq!(since(&out), Some(at));
         servers.with(|w| w.leaders.insert("a".into()));
-        tokio::time::sleep(S * 31).await;
+        // The next look sees one, and the one 5 s later too.
+        tokio::time::sleep(S * 36).await;
         assert_eq!(since(&out), None);
         // The other one has one.
         servers.with(|w| w.leaders = ["b".to_owned()].into());
@@ -1349,6 +1405,49 @@ pub(crate) mod tests {
         );
         first(&streams, "x").await.unwrap();
         assert_eq!(servers.with(|w| w.opened.clone()), ["a", "b"]);
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn who_may_not_read_keys_knows_who_has_a_leader() {
+        let servers = Servers::new(|_, respond| quiet(respond));
+        servers.with(|w| w.denies_keys = true);
+        let streams = servers.streams(&["a", "b"]);
+        let reading = first(&streams, "x").await.unwrap();
+        let out = reading.out_of_contact();
+        tokio::time::sleep(S * 35).await;
+        assert_eq!(*out.borrow(), None);
+        // Nobody says since when: it is since the last look that saw one.
+        let good = Instant::now();
+        servers.with(|w| w.leaders.clear());
+        tokio::time::sleep(S * 31).await;
+        let at = out.borrow().unwrap();
+        assert!(at <= good && good - at <= S * 30);
+        // And a new stream is not used, as its rows could be of any age.
+        drop(reading);
+        let lost = first(&servers.streams(&["a", "b"]), "x").await.err();
+        let Some(Lost::Elsewhere(why)) = lost else {
+            panic!("{lost:?}");
+        };
+        assert!(why.contains("how old"), "{why}");
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_bad_server_beside_a_good_one_is_no_old_loss() {
+        let client = Servers::new(|_, respond| quiet(respond)).client(&["a", "b"]);
+        let old = Instant::now();
+        tokio::time::sleep(S * 100).await;
+        client.looked(None);
+        let good = Instant::now();
+        tokio::time::sleep(S).await;
+        // Nobody has been lost since then.
+        client.looked(Some(old));
+        assert_eq!(client.lost(), Some(good));
+        client.looked(Some(Instant::now()));
+        assert_eq!(client.lost(), Some(good));
+        client.looked(None);
+        assert_eq!(client.lost(), None);
     }
 
     // req: CACHE-002 (ruling M12-Q13)
@@ -1388,7 +1487,7 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn who_waits_for_a_dial_shares_its_end() {
         let servers = Servers::new(|_, respond| quiet(respond));
-        let streams = servers.streams(&["nobody", "a"]);
+        let streams = servers.streams(&["nobody"]);
         let start = Instant::now();
         let all = (0..500).map(|_| {
             let streams = streams.clone();
@@ -1401,6 +1500,9 @@ pub(crate) mod tests {
         }
         assert!(start.elapsed() < S * 6, "{:?}", start.elapsed());
         assert_eq!(servers.with(|w| w.dials), 1);
+        // With another server, all wait for the first look and then go there.
+        let streams = servers.streams(&["nobody", "a"]);
+        let start = Instant::now();
         let all = (0..500).map(|_| {
             let streams = streams.clone();
             tokio::spawn(async move { first(&streams, "x").await.unwrap() })
@@ -1409,6 +1511,7 @@ pub(crate) mod tests {
         for one in all {
             one.await.unwrap();
         }
+        assert!(start.elapsed() < S * 6, "{:?}", start.elapsed());
         assert_eq!(servers.with(|w| w.opened.clone()), ["a"]);
     }
 
@@ -1595,7 +1698,11 @@ pub(crate) mod tests {
             });
             let rest = (0..200).flat_map(move |_| ids().map(|id| frame(DATA, id, data)));
             let (io, _task) = flood(2048, heads.chain(rest));
-            let _conn = streams.0.start("a", io).await.unwrap();
+            let _conn = streams
+                .0
+                .start("a", io, streams.0.client.look("a"))
+                .await
+                .unwrap();
             // Frames of one byte are read as they come; so many without any are an attack.
             let want = if data.is_empty() { 2048 } else { 0 };
             let (takes, lost) = read_all(&streams, want).await;
@@ -1625,7 +1732,11 @@ pub(crate) mod tests {
         });
         let (io, _task) = flood(16, heads.chain(rest));
         let streams = Servers::new(|_, _| {}).streams(&["a"]);
-        let _conn = streams.0.start("a", io).await.unwrap();
+        let _conn = streams
+            .0
+            .start("a", io, streams.0.client.look("a"))
+            .await
+            .unwrap();
         let mut all = Vec::new();
         for _ in 0..16 {
             all.push(streams.subscribe(&named("x")).await.unwrap());
@@ -1716,7 +1827,11 @@ pub(crate) mod tests {
             let more = (1..n).map(move |_| frame(CONTINUATION, 1, &header));
             let (io, task) = flood(1, begin.chain(more).chain([end]));
             let streams = Servers::new(|_, _| {}).streams(&["a"]);
-            let conn = streams.0.start("a", io).await.unwrap();
+            let conn = streams
+                .0
+                .start("a", io, streams.0.client.look("a"))
+                .await
+                .unwrap();
             let mut reading = streams.subscribe(&named("x")).await.unwrap();
             assert!(Arc::ptr_eq(&conn, &reading.conn));
             let lost = tokio::time::timeout(S * 5, reading.next()).await.unwrap();
