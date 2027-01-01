@@ -733,6 +733,10 @@ unsu does not need the memory for its unpacked snapshot, only the time to read i
 
 `zcat raft/snapshots/<number>.snap | wc -c` in the data directory gives the unpacked size; the file with the highest number is the last snapshot. On disk snapshots stay compressed, the last two of them.
 
+## The log file
+
+The directory of `log_file` should belong to the user of the agent alone: who else may write there can take the log away or put another file in its place.
+
 ## Changes to the config need a restart
 
 unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until all of these are true:

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kiyome_core::Clock;
+use nix::fcntl::OFlag;
 use tracing::{Level, error, warn};
 use unsu_api::os_text;
 use unsu_config::{LOG_FILE_MIN, LogFileKeys};
@@ -58,6 +59,31 @@ fn open(path: &str, mode: u32) -> io::Result<File> {
     // To append, so that a tool can cut the file off while it is written (`copytruncate`).
     let mut how = OpenOptions::new();
     how.append(true).create(true).mode(mode).open(path)
+}
+
+/// Opens `path` after the start, in place of a file of the mode `mode`, if there was one. Who may write to the
+/// directory can put a link there meanwhile, so none is followed: that of the start is resolved by now.
+fn open_again(path: &str, mode: Option<u32>) -> io::Result<File> {
+    let mut how = OpenOptions::new();
+    how.append(true);
+    let mode = mode.map(|m| m & 0o666);
+    let new = how
+        .clone()
+        .create_new(true)
+        .mode(mode.unwrap_or(MODE))
+        .open(path);
+    match (new, mode) {
+        (Ok(file), Some(mode)) => {
+            // The umask took some of it. Without them it is no less safe.
+            let _ = file.set_permissions(fs::Permissions::from_mode(mode));
+            Ok(file)
+        }
+        // Somebody else made it, who chose its mode.
+        (Err(e), _) if e.kind() == io::ErrorKind::AlreadyExists => {
+            how.custom_flags(OFlag::O_NOFOLLOW.bits()).open(path)
+        }
+        (new, _) => new,
+    }
 }
 
 /// What stands before and after the number in the path of a full file of the log `path`: the part from
@@ -235,15 +261,9 @@ impl LogFile {
                 at += 1;
             };
             fs::rename(&self.path, free)?;
-            if let Some(mode) = own.map(|m| m.mode() & 0o7777) {
-                // Who made the file chose who reads it.
-                let file = open(&self.path, mode)?;
-                // The umask took some of it. Without them it is no less safe.
-                let _ = file.set_permissions(fs::Permissions::from_mode(mode));
-                return Ok(file);
-            }
         }
-        open(&self.path, MODE)
+        // Who made the file chose who reads it.
+        open_again(&self.path, own.map(Metadata::mode))
     }
 
     /// Removes the oldest full files beyond those that stay.
@@ -536,6 +556,49 @@ mod tests {
         assert!(Path::new(&full(4)).exists() && !Path::new(&full(3)).exists());
     }
 
+    // req: AGT-001, SEC-004
+    #[test]
+    fn a_link_that_comes_later_is_not_followed() {
+        let f = Fixture::new();
+        fs::write(f.path("other"), "other").unwrap();
+        fs::set_permissions(f.path("other"), fs::Permissions::from_mode(0o600)).unwrap();
+        let link = |to: &str| std::os::unix::fs::symlink(to, f.path("a.log")).unwrap();
+        // As between the rename and the open of a turn.
+        for to in ["other", "nothing"] {
+            link(to);
+            for mode in [None, Some(0o666)] {
+                assert!(open_again(&f.path("a.log"), mode).is_err(), "{to}");
+            }
+            fs::remove_file(f.path("a.log")).unwrap();
+        }
+        // One that somebody put in the place of the file: the agent goes on, and counts.
+        let mut log = f.log("a.log", |_| {});
+        fs::remove_file(f.path("a.log")).unwrap();
+        link("other");
+        log.write(0, LINE);
+        let meta = fs::metadata(f.path("other")).unwrap();
+        assert_eq!(
+            (f.read("other").as_str(), meta.mode() & 0o7777),
+            ("other", 0o600)
+        );
+        assert!(!Path::new(&f.path("nothing")).exists());
+        fs::remove_file(f.path("a.log")).unwrap();
+        f.clock.advance(AGAIN);
+        log.write(0, LINE);
+        let text = f.read("a.log");
+        assert!(text.contains("lost=1\na line\n"), "{text}");
+        // A file is no link: it is used, with its mode.
+        fs::write(f.path("b.log"), LINE).unwrap();
+        fs::set_permissions(f.path("b.log"), fs::Permissions::from_mode(0o600)).unwrap();
+        let mut file = open_again(&f.path("b.log"), Some(0o666)).unwrap();
+        file.write_all(LINE).unwrap();
+        assert_eq!(f.read("b.log").as_bytes(), [LINE, LINE].concat());
+        assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o600);
+        // No more than reading and writing.
+        let file = open_again(&f.path("c.log"), Some(0o4777)).unwrap();
+        assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o666);
+    }
+
     // req: AGT-001
     #[test]
     fn a_link_stays_and_its_target_turns_over() {
@@ -668,7 +731,7 @@ mod tests {
 
         // A pipe takes a part of a line, as a disk with a little room does.
         let (mut read, write) = io::pipe().unwrap();
-        let flags = nix::fcntl::OFlag::O_NONBLOCK;
+        let flags = OFlag::O_NONBLOCK;
         nix::fcntl::fcntl(write.as_fd(), nix::fcntl::FcntlArg::F_SETFL(flags)).unwrap();
         log.open = Some(OwnedFd::from(write).into());
         let big = of(1 << 20);
