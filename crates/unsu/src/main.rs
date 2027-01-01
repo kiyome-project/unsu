@@ -2,6 +2,7 @@
 //! `docs/spec/03-architecture.md` section 2.
 
 mod agent;
+mod logfile;
 mod logging;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]

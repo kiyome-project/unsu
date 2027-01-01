@@ -130,6 +130,8 @@ pub struct Config {
     pub autopilot: Autopilot,
     /// `log_level` (§4).
     pub log_level: String,
+    /// `log_json`, `log_file` and `log_rotate_*` (§5.1).
+    pub log: LogFileKeys,
     /// `ui_config.enabled`, or the deprecated `ui` (§5.6).
     pub ui: bool,
     /// `acl.enabled` (§5.3); the server refuses to start with it (ruling M4c-Q75).
@@ -443,6 +445,54 @@ fn tls_defaults() -> Tls {
         verify_server_hostname: false,
         tls_min_version: "TLSv1_2".to_owned(),
     }
+}
+
+/// The least that a log file holds before it turns over (ruling M13-Q15).
+pub const LOG_FILE_MIN: i64 = 64 << 10;
+
+/// The form of the log and its file (agent-operations.md §12).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogFileKeys {
+    /// `log_json`.
+    pub json: bool,
+    /// `log_file`; empty for none.
+    pub file: String,
+    /// `log_rotate_bytes`; no limit at 0 and below.
+    pub rotate_bytes: i64,
+    /// `log_rotate_duration`; 0 for 24 h.
+    pub rotate_duration: Duration,
+    /// `log_rotate_max_files`: how many full files stay, all at 0 and none below.
+    pub rotate_max_files: i64,
+}
+
+/// The log keys; what unsu takes otherwise goes to `warnings`, as unsu texts.
+fn log(t: &Tree, warnings: &mut Vec<String>) -> Result<LogFileKeys, ConfigError> {
+    let keys = LogFileKeys {
+        json: t.bool("log_json").unwrap_or(false),
+        file: t.str("log_file").unwrap_or_default().to_owned(),
+        rotate_bytes: t.num("log_rotate_bytes", 0)?,
+        rotate_duration: t.dur_or("log_rotate_duration", Duration::ZERO)?,
+        rotate_max_files: t.num("log_rotate_max_files", 0)?,
+    };
+    // Without a file the others do nothing, and nothing is said of them.
+    if keys.file.is_empty() {
+        return Ok(keys);
+    }
+    // ruling: M13-Q15, both
+    if (1..LOG_FILE_MIN).contains(&keys.rotate_bytes) {
+        warnings.push(format!(
+            "log_rotate_bytes = {} counts as {LOG_FILE_MIN}, the least",
+            keys.rotate_bytes
+        ));
+    }
+    let time = t.str("log_rotate_duration").unwrap_or_default();
+    if parse_go_signed(time).is_ok_and(|n| n < 0) {
+        warnings.push(format!(
+            "log_rotate_duration = {} counts as 24h",
+            quote(time)
+        ));
+    }
+    Ok(keys)
 }
 
 /// `s` as a Go duration for `key`. A negative duration reads as zero:
@@ -1373,6 +1423,7 @@ pub(crate) fn build(
             )?,
         },
         log_level: t.str("log_level").unwrap_or("info").to_owned(),
+        log: log(&t, warnings)?,
         ui: t.bool("ui_config.enabled").unwrap_or(false) || ui_old.unwrap_or(false),
     })
 }

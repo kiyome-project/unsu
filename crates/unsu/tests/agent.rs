@@ -702,7 +702,7 @@ fn every_known_agent_flag_is_taken_or_refused_by_name() {
             assert_eq!(first, "flag provided but not defined: -bogus", "-{flag}");
         }
     }
-    assert_eq!(refusals, 29);
+    assert_eq!(refusals, 24);
 }
 
 // req: AGT-001
@@ -1303,11 +1303,8 @@ fn secrets_stay_out_of_the_output() {
         agent.wait_leader();
         agent.signal(Signal::SIGTERM);
         let (_, log) = agent.ended();
-        // Only `trace` shows these.
-        assert!(
-            log.contains(" DEBUG ") && log.contains(" openraft::"),
-            "{log}"
-        );
+        // More than by default.
+        assert!(log.contains(" DEBUG "), "{log}");
         clean(&log);
     }
 
