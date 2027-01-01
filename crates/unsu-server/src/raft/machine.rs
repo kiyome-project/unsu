@@ -33,6 +33,10 @@
 //!   entries and installs it runs in `spawn_blocking`, so reads go on with the
 //!   old state. The lock is held to put the new state in place. openraft applies
 //!   and installs one after the other, so no write is lost in between.
+//! - **Syncs.** The lock of the state is held while the staging and the group's file are synced, and
+//!   the lock of the files while a pair is published. So both are waited for off the workers only
+//!   ([`in_place`], `spawn_blocking`), and what the workers ask has no part in them:
+//!   [`Machine::applied`], [`Machine::group_entry_seen`] and [`Machine::reader`].
 
 // openraft's storage traits are async; the state store is synchronous.
 #![allow(clippy::unused_async_trait_impl)]
@@ -44,6 +48,7 @@ use std::io::{self, Seek as _, Write as _};
 use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 
 use kiyome_core::Clock;
@@ -64,6 +69,7 @@ use unsu_rpc::{BODY_MAX_DEPTH, BODY_MAX_STRUCTS, GROUP_LEN, group_hex};
 use unsu_state::INSERTING_NODE;
 
 use crate::group::GroupFile;
+use crate::offload::in_place;
 use crate::server::restore_limits;
 
 use super::{
@@ -235,15 +241,12 @@ pub enum MachineError {
 
 struct Inner {
     fsm: Fsm,
-    applied: Option<LogId<u128>>,
     membership: StoredMembership<u128, BasicNode>,
     base: u64,
     /// The number of the next snapshot pair.
     next: u64,
     /// The open staging of a user restore; its bytes are in [`STAGING`].
     staging: Option<Staging>,
-    /// See [`Machine::group_entry_seen`].
-    group_entry_seen: bool,
 }
 
 /// A user restore being staged (rulings M4c-Q91, Q104).
@@ -352,7 +355,14 @@ impl DecodeThread {
 /// module docs.
 #[derive(Clone)]
 pub struct Machine {
+    /// Held over syncs, so no worker waits for it while an entry other than a write applies or a
+    /// snapshot is installed.
     inner: Arc<Mutex<Inner>>,
+    /// The last applied log ID. Changes only while `inner` is held, so it belongs to the state
+    /// there; read alone it waits for no sync.
+    applied: Arc<Mutex<Option<LogId<u128>>>>,
+    /// See [`Machine::group_entry_seen`].
+    group_entry_seen: Arc<AtomicBool>,
     reader: unsu_state::Reader,
     dir: Arc<Path>,
     /// Held while pairs are published, read or removed.
@@ -440,7 +450,6 @@ impl Machine {
             reader: fsm.reader(),
             inner: Arc::new(Mutex::new(Inner {
                 fsm,
-                applied: None,
                 membership: StoredMembership::default(),
                 base: 0,
                 // A pair numbered u64::MAX refuses the open: no number is left after it.
@@ -449,8 +458,9 @@ impl Machine {
                     None => 1,
                 },
                 staging: None,
-                group_entry_seen: false,
             })),
+            applied: Arc::default(),
+            group_entry_seen: Arc::default(),
             dir: Arc::from(dir),
             files: Arc::default(),
             limits,
@@ -554,7 +564,7 @@ impl Machine {
     /// M4d-Q95). A user restore does not reset it.
     #[must_use]
     pub fn group_entry_seen(&self) -> bool {
-        lock(&self.inner).group_entry_seen
+        self.group_entry_seen.load(Ordering::SeqCst)
     }
 
     /// The limits of an install from the leader (ruling M4c-Q53): the apply ceiling, not this
@@ -580,7 +590,7 @@ impl Machine {
     /// The last applied log ID.
     #[must_use]
     pub fn applied(&self) -> Option<LogId<u128>> {
-        lock(&self.inner).applied
+        *lock(&self.applied)
     }
 
     /// The store's index.
@@ -589,7 +599,8 @@ impl Machine {
         self.reader.snapshot().index()
     }
 
-    /// What a log index is added to for its store index (M4c-Q36).
+    /// What a log index is added to for its store index (M4c-Q36). It can wait for a sync: not for
+    /// the workers.
     #[must_use]
     pub fn base(&self) -> u64 {
         lock(&self.inner).base
@@ -681,7 +692,7 @@ impl Machine {
         let (snap, meta) = {
             let inner = lock(&self.inner);
             let meta = Meta {
-                last_log_id: inner.applied,
+                last_log_id: self.applied(),
                 last_membership: inner.membership.clone(),
                 snapshot_id: String::new(),
             };
@@ -739,7 +750,8 @@ impl Machine {
         let _ = self.settled.subscribe().wait_for(|s| *s >= last).await;
     }
 
-    /// The open staging of a user restore, as its ID and length (ruling M4c-Q91).
+    /// The open staging of a user restore, as its ID and length (ruling M4c-Q91). It can wait for a
+    /// sync: not for the workers.
     #[must_use]
     pub fn staged(&self) -> Option<(u128, u64)> {
         lock(&self.inner).staging.as_ref().map(|s| (s.id, s.len))
@@ -771,7 +783,7 @@ impl Machine {
             let term = meta.last_log_id.map_or(0, |id| id.leader_id.term);
             inner.staging = Some(Staging { id, len, term });
         }
-        inner.applied = meta.last_log_id;
+        *lock(&self.applied) = meta.last_log_id;
         inner.membership = meta.last_membership.clone();
         inner.base = decoded.base;
         inner.draw()
@@ -859,6 +871,8 @@ impl Machine {
                         .open(&path)
                         .map_err(io)?;
                     f.write_all(&bytes).map_err(io)?;
+                    #[cfg(test)]
+                    tests::syncing(&path);
                     f.sync_all().map_err(io)?;
                     s.len = s.len.saturating_add(len);
                 }
@@ -878,7 +892,7 @@ impl Machine {
                 Applied::Error(format!("restore {id:032x} is not staged"))
             }
             EntryPayload::Normal(LogEntry::Group { id }) => {
-                inner.group_entry_seen = true;
+                self.group_entry_seen.store(true, Ordering::SeqCst);
                 if let Some(group) = &self.group {
                     take_group(group, id);
                 }
@@ -890,7 +904,7 @@ impl Machine {
             }
             EntryPayload::Blank => Applied::None,
         };
-        Ok(Step::Done(commit(inner, log_id, applied)))
+        Ok(Step::Done(self.commit(inner, log_id, applied)))
     }
 
     /// Decodes the staged archive off the apply path and outside the lock,
@@ -944,16 +958,23 @@ impl Machine {
         self.drop_staging(&mut inner).map_err(io)?;
         install(&mut inner, log_id.index, prepared)?;
         self.restores.send_replace(log_id.index);
-        Ok(commit(&mut inner, log_id, Applied::None))
+        Ok(self.commit(&inner, log_id, Applied::None))
+    }
+
+    /// Records `applied` as the answer at `log_id`, with the store index after it.
+    fn commit(&self, inner: &Inner, log_id: LogId<u128>, applied: Applied) -> Committed {
+        *lock(&self.applied) = Some(log_id);
+        // ruling: M4c-Q64: the store index after the apply.
+        let index = inner.fsm.snapshot().index();
+        Committed { applied, index }
     }
 
     /// Takes what a snapshot of now holds, under the lock.
     fn capture(&self) -> Result<Captured, MachineError> {
         let mut inner = lock(&self.inner);
         let n = inner.draw()?;
-        let (term, index) = inner
-            .applied
-            .map_or((0, 0), |id| (id.leader_id.term, id.index));
+        let applied = self.applied();
+        let (term, index) = applied.map_or((0, 0), |id| (id.leader_id.term, id.index));
         let staged = inner.staging.as_ref().map(|s| (s.id, s.len));
         // ruling: M4c-Q104: opened under the lock that captures `(id, len)`; later
         // appends and drops do not reach the copy.
@@ -962,7 +983,7 @@ impl Machine {
             .transpose()?;
         let suffix = staged.map_or_else(String::new, |(id, len)| format!("-{id:032x}-{len}"));
         let meta = Meta {
-            last_log_id: inner.applied,
+            last_log_id: applied,
             last_membership: inner.membership.clone(),
             snapshot_id: format!("{}-{term}-{index}-{n}{suffix}", inner.base),
         };
@@ -1372,14 +1393,6 @@ fn take_group(group: &GroupFile, id: [u8; GROUP_LEN]) {
     }
 }
 
-/// Records `applied` as the answer at `log_id`, with the store index after it.
-fn commit(inner: &mut Inner, log_id: LogId<u128>, applied: Applied) -> Committed {
-    inner.applied = Some(log_id);
-    // ruling: M4c-Q64: the store index after the apply.
-    let index = inner.fsm.snapshot().index();
-    Committed { applied, index }
-}
-
 /// Installs a user restore applied at log index `r` (ruling M4c-Q36).
 fn install(inner: &mut Inner, r: u64, prepared: PreparedRestore) -> Result<(), String> {
     let at_least = prepared.meta().index.saturating_add(1).saturating_sub(r);
@@ -1609,6 +1622,8 @@ fn write_synced(
         .mode(0o600)
         .open(to)?;
     write(&mut file)?;
+    #[cfg(test)]
+    tests::syncing(to);
     Ok(file.sync_all()?)
 }
 
@@ -1728,7 +1743,7 @@ impl RaftStateMachine<TypeConfig> for Machine {
         &mut self,
     ) -> Result<(Option<LogId<u128>>, StoredMembership<u128, BasicNode>), StorageError<u128>> {
         let inner = lock(&self.inner);
-        Ok((inner.applied, inner.membership.clone()))
+        Ok((self.applied(), inner.membership.clone()))
     }
 
     async fn apply<I>(&mut self, entries: I) -> Result<Vec<Committed>, StorageError<u128>>
@@ -1739,9 +1754,13 @@ impl RaftStateMachine<TypeConfig> for Machine {
         let mut out = Vec::new();
         for entry in entries {
             let log_id = entry.log_id;
-            let step = match self.halt.get() {
-                Some(reason) => Err(reason.to_owned()),
-                None => self.step(&mut lock(&self.inner), log_id, entry.payload),
+            let step = if let Some(reason) = self.halt.get() {
+                Err(reason.to_owned())
+            } else {
+                let write = matches!(entry.payload, EntryPayload::Normal(LogEntry::Fsm { .. }));
+                let step = || self.step(&mut lock(&self.inner), log_id, entry.payload);
+                // The others sync files, or remove them.
+                if write { step() } else { in_place(step) }
             };
             let committed = match step {
                 Ok(Step::Done(committed)) => Ok(committed),
@@ -1799,18 +1818,18 @@ impl RaftStateMachine<TypeConfig> for Machine {
             .map_err(|e| halt("refused", e))?;
         let (archive, stage) = split(decoded.staged, &data);
         let stage = decoded.staged.map(|_| stage);
-        let n = self
-            .load(meta, decoded, stage)
-            .map_err(|e| halt("refused", e))?;
+        let n = in_place(|| self.load(meta, decoded, stage)).map_err(|e| halt("refused", e))?;
         #[cfg(test)]
         tokio::time::sleep(tests::install_delay()).await;
         let write = |ext, bytes: &[u8]| {
             write_synced(&tmp(&path(&self.dir, n, ext)), |f| Ok(f.write_all(bytes)?))
         };
-        write("snap", archive)
-            .and_then(|()| stage.map_or(Ok(()), |stage| write("stage", stage)))
-            .and_then(|()| self.publish(n, meta))
-            .map_err(|e| halt("failed", e))
+        in_place(|| {
+            write("snap", archive)?;
+            stage.map_or(Ok(()), |stage| write("stage", stage))?;
+            self.publish(n, meta)
+        })
+        .map_err(|e| halt("failed", e))
     }
 
     async fn get_current_snapshot(
@@ -1833,7 +1852,8 @@ pub(crate) mod tests {
 
     use std::cell::Cell;
     use std::io::Read as _;
-    use std::time::Duration;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use std::time::{Duration, Instant};
 
     use kiyome_raft::openraft::CommittedLeaderId;
     use kiyome_testkit::FakeClock;
@@ -1941,6 +1961,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn sync_dir_result(dir: &Path) -> io::Result<()> {
+        syncing(dir);
         if SYNC_DIR_FAILS
             .with(Cell::get)
             .is_some_and(|name| dir.join(name).exists())
@@ -1953,6 +1974,147 @@ pub(crate) mod tests {
     /// Makes syncing a directory that holds `name` fail on this thread, until `None`.
     pub(crate) fn set_sync_dir_fails(name: Option<&'static str>) {
         SYNC_DIR_FAILS.with(|c| c.set(name));
+    }
+
+    /// Slow syncs of the files below `dir`: each waits until the ticker of [`beside_syncs`] has
+    /// gone on, and is `stuck` if it does not.
+    struct Syncs {
+        dir: PathBuf,
+        ticks: AtomicUsize,
+        /// What the ticker read last: the applied index, and whether the group ID is stored.
+        now: Mutex<(Option<u64>, bool)>,
+        /// The name of each synced file, with what the ticker read during its sync.
+        done: Mutex<Vec<(String, Option<u64>, bool)>>,
+        stuck: Mutex<Vec<PathBuf>>,
+    }
+
+    static SYNCS: Mutex<Vec<Arc<Syncs>>> = Mutex::new(Vec::new());
+
+    /// Called before `file` is synced.
+    pub(crate) fn syncing(file: &Path) {
+        let found = lock(&SYNCS)
+            .iter()
+            .find(|s| file.starts_with(&s.dir))
+            .cloned();
+        let Some(s) = found else { return };
+        let (from, began) = (s.ticks.load(SeqCst), Instant::now());
+        // The first tick may have begun before the sync.
+        while s.ticks.load(SeqCst) < from + 2 {
+            if began.elapsed() > Duration::from_secs(5) {
+                lock(&s.stuck).push(file.to_owned());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (applied, stored) = *lock(&s.now);
+        let name = file.file_name().unwrap().to_str().unwrap().to_owned();
+        lock(&s.done).push((name, applied, stored));
+    }
+
+    /// Runs `work` in a task, and beside it one that sleeps and reads what the workers read of `m`
+    /// and `group`. Gives the syncs below `dir`; fails if one held that task up.
+    async fn beside_syncs(
+        dir: &Path,
+        m: &Machine,
+        group: &GroupFile,
+        work: impl Future<Output = ()> + Send + 'static,
+    ) -> Vec<(String, Option<u64>, bool)> {
+        let syncs = Arc::new(Syncs {
+            dir: dir.to_owned(),
+            ticks: AtomicUsize::new(0),
+            now: Mutex::default(),
+            done: Mutex::default(),
+            stuck: Mutex::default(),
+        });
+        lock(&SYNCS).push(Arc::clone(&syncs));
+        let (s, m, group) = (Arc::clone(&syncs), m.clone(), group.clone());
+        let ticker = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                let _ = m.group_entry_seen();
+                *lock(&s.now) = (m.applied().map(|id| id.index), group.stored());
+                s.ticks.fetch_add(1, SeqCst);
+            }
+        });
+        tokio::spawn(work).await.unwrap();
+        ticker.abort();
+        lock(&SYNCS).retain(|s| !Arc::ptr_eq(s, &syncs));
+        assert_eq!(*lock(&syncs.stuck), Vec::<PathBuf>::new());
+        std::mem::take(&mut *lock(&syncs.done))
+    }
+
+    // req: ARC-3, RFT-004, FSM-2
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn the_workers_go_on_during_each_sync() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a_dir, b_dir) = (tmp.path().join("a"), tmp.path().join("b"));
+        let raft_dir = tmp.path().join("raft");
+        fs::create_dir(&raft_dir).unwrap();
+        let group = GroupFile::open(&raft_dir).unwrap();
+        let a = applied_to(&a_dir, 2).await.with_group(group.clone());
+        let entry = |index, entry| Entry {
+            log_id: LogId::new(CommittedLeaderId::new(1, 1), index),
+            payload: EntryPayload::Normal(entry),
+        };
+        let part = |offset| LogEntry::RestorePart {
+            id: 7,
+            offset,
+            bytes: b"part".to_vec(),
+        };
+        let entries = vec![
+            entry(3, LogEntry::Group { id: [1; 16] }),
+            entry(4, part(0)),
+            entry(5, part(4)),
+        ];
+        let mut m = a.clone();
+        let done = beside_syncs(tmp.path(), &a, &group, async move {
+            for entry in entries {
+                m.apply(vec![entry]).await.unwrap();
+                // Back to the worker, which `in_place` has left: each has to leave it by itself.
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        // None counts as applied, and the ID not as stored, before its sync has ended.
+        let sync = |name: &str, applied, stored| (name.to_owned(), Some(applied), stored);
+        let expected = [
+            sync("raft", 2, false),
+            sync(STAGING, 3, true),
+            sync(STAGING, 4, true),
+        ];
+        assert_eq!(done, expected);
+        assert_eq!(a.applied().map(|id| id.index), Some(5));
+
+        let sent = a.clone().build_snapshot().await.unwrap();
+        let b = applied_to(&b_dir, 2).await;
+        let mut m = b.clone();
+        let done = beside_syncs(tmp.path(), &b, &group, async move {
+            // As above, between the staging and the pair.
+            set_install_delay(Duration::from_millis(1));
+            m.install_snapshot(&sent.meta, sent.snapshot).await.unwrap();
+        })
+        .await;
+        let file = |ext| format!("{:020}.{ext}.tmp", 1);
+        let expected = [
+            sync(STAGING, 2, true),
+            sync(&file("snap"), 5, true),
+            sync(&file("stage"), 5, true),
+            sync(&file("json"), 5, true),
+            sync("b", 5, true),
+        ];
+        assert_eq!(done, expected);
+        assert_eq!(b.staged(), Some((7, 8)));
+
+        // As an append or a snapshot of the leader names the group.
+        fs::remove_file(raft_dir.join("group")).unwrap();
+        let group = GroupFile::open(&raft_dir).unwrap();
+        let named = group.clone();
+        let done = beside_syncs(tmp.path(), &b, &group, async move {
+            assert!(named.keep([1; 16]));
+        })
+        .await;
+        assert_eq!(done, [sync("raft", 5, false)]);
+        assert!(group.stored());
     }
 
     /// Makes each `Restore` apply on this thread wait `d` after its decode.
@@ -2502,7 +2664,8 @@ pub(crate) mod tests {
                 reached = at.recv() => reached.unwrap(),
             }
             // Nobody holds the lock while the decode waits.
-            assert_eq!(m.inner.try_lock().unwrap().applied, applied);
+            drop(m.inner.try_lock().unwrap());
+            assert_eq!(m.applied(), applied);
             assert!(!m.reader().snapshot().kv_entries().any(|e| e.key == "new"));
             go.send(()).unwrap();
         }
