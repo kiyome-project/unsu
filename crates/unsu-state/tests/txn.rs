@@ -469,7 +469,7 @@ fn a_check_finds_its_service_by_name() {
     const NO_ID: Option<&str> = Some("unknown service ID \"s1\" for check ID \"c\"");
     const NO_SERVICE: Option<&str> = Some("Missing service registration");
     const NO_NODE: Option<&str> = Some("Missing node registration");
-    // What is there before, the order of the operations (`n`ode, `s`ervice, `c`heck, `d`elete of
+    // What is there before, the order of the operations (n: node, s: service, c: check, d: delete of
     // the service), the check's `ServiceID` and `ServiceName`, its refusal, and the stored name.
     let rows = [
         ("ns", "c", "s1", "", None, "web"),
