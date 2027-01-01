@@ -18,6 +18,7 @@ use crate::global::Env;
 use crate::info::Info;
 use crate::inspect::Inspect;
 use crate::io::{Exit, Io, Stop};
+use crate::keyring::Keyring;
 use crate::kv;
 use crate::lock::Lock;
 use crate::members::Members;
@@ -112,7 +113,11 @@ const TREE: &[Entry] = &[
     waits("intention", CONNECT),
     ("join", "Let an agent join a cluster", leaf::<Join>()),
     ("keygen", "Make a key for the gossip", leaf::<Keygen>()),
-    waits("keyring", CLIENTS),
+    (
+        "keyring",
+        "Show the gossip keys of all nodes, and change them",
+        leaf::<Keyring>(),
+    ),
     (
         "kv",
         "Read and write keys",

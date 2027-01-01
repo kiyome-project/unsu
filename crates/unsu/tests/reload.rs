@@ -277,6 +277,77 @@ fn sighup_route_and_command_are_one() {
     assert_eq!(rig.services(), ["a", "b", "reload-argument"]);
 }
 
+// req: ARC-6, SEC-002, SEC-004 (agent-operations.md §8; rulings M13-Q1, Q19)
+#[test]
+fn a_reload_keeps_the_keyring() {
+    const MARK: &str = "unsu-test-key-not-a-secret-0000";
+    const RING: &str = "/v1/operator/keyring";
+    let key = |n: u8| format!("{}=", secrets::base64(format!("{MARK}{n}").as_bytes()));
+    let encrypt = |n: u8| format!("encrypt = \"{}\"", key(n));
+    let rig = Rig::start(&[("a.hcl", &encrypt(1))], &["-log-level=trace"]);
+    let change = |method: &str, n: u8| {
+        let body = json!({ "Key": key(n) }).to_string();
+        rig.send(method, RING, &body)
+    };
+    for (method, n) in [("POST", 2), ("PUT", 2), ("DELETE", 1)] {
+        assert_eq!(change(method, n), (200, String::new()), "{method}");
+    }
+    let is_rotated = || {
+        let rings = rig.get(RING);
+        for ring in rings.as_array().unwrap() {
+            assert_eq!(ring["Keys"], json!({ key(2): 1 }));
+            assert_eq!(ring["PrimaryKeys"], json!({ key(2): 1 }));
+        }
+        let serf = rig.dir.path().join("data/serf");
+        for file in ["local.keyring", "remote.keyring"] {
+            let text = fs::read_to_string(serf.join(file)).unwrap();
+            let kept: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(kept, json!([key(2)]), "{file}");
+        }
+        rings
+    };
+    assert_eq!(is_rotated().as_array().unwrap().len(), 2);
+    // With the key that is gone, with another one, and without one.
+    for config in [encrypt(1), encrypt(3), String::new()] {
+        rig.write("a.hcl", &config);
+        assert_eq!(rig.reload(), (200, String::new()));
+        is_rotated();
+    }
+    wait_until("the warning", BOUND, || {
+        rig.agent.has("need a restart: encrypt")
+    });
+    // Nor does one that is refused after the change.
+    assert_eq!(change("POST", 3), (200, String::new()));
+    rig.write("a.hcl", "no_such_key = 1");
+    assert_eq!(rig.reload().0, 500);
+    assert_eq!(change("DELETE", 3), (200, String::new()));
+    is_rotated();
+    let mut list = Command::new(assert_cmd::cargo::cargo_bin("unsu"));
+    let addr = rig.agent.http_addr();
+    list.env_clear().env("CONSUL_HTTP_ADDR", addr);
+    let out = list.args(["keyring", "-list"]).output().unwrap();
+    let want = format!(
+        "==> Gathering installed encryption keys...\n\nWAN:\n  {0} [1/1]\n\ndc1 (LAN):\n  {0} [1/1]\n",
+        key(2)
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), want);
+    assert!(out.status.success());
+    // No text has a key, also of what fails.
+    for (method, n) in [("PUT", 3), ("DELETE", 2)] {
+        let (status, why) = change(method, n);
+        assert_eq!(status, 500);
+        assert_eq!(secrets::leak(&why, &[MARK]), None);
+    }
+    let bad = json!({ "Key": format!("{}!", key(3)) }).to_string();
+    let (status, why) = rig.send("POST", RING, &bad);
+    assert!(
+        status == 500 && why.contains("illegal base64 data"),
+        "{why}"
+    );
+    assert_eq!(secrets::leak(&why, &[MARK]), None);
+    assert_eq!(secrets::leak(&rig.agent.log(), &[MARK]), None);
+}
+
 // req: ARC-6, SEC-001 (ruling M13-Q13)
 #[test]
 fn a_reload_opens_no_scripts() {
