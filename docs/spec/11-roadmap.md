@@ -82,7 +82,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 
 ## Phase 5 — Hardening & GA
 - Performance NFRs, chaos/linearizability suites, security review/pentest, fuzzing campaign, docs site, packaging. Windows and macOS client agents (no transparent proxy).
-- A rate for new subscriptions of one address, and refusals of them that end no connection when the message of the call comes late ([operating](../operating.md): `too many refused calls`).
+- A rate for new subscriptions of one address, and refusals of them that end no connection when the message of the call comes late ([operating](../operating.md): `its client asked too much`).
 - **Exit (1.0 GA):** 100 % of MUST requirements traced to passing tests. NFR-1…8 met. No open P0/P1 issues. External security audit closed.
 
 ## Tracking the baseline

@@ -82,7 +82,7 @@ pub(crate) struct Subscribers {
     of_one: Rare,
     all: Rare,
     late: Rare,
-    /// And for a connection that ended for its refusals.
+    /// And for a connection that ended because its client asked too much.
     pub(crate) ended: Rare,
 }
 

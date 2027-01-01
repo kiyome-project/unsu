@@ -261,15 +261,16 @@ async fn serve(
                 };
             }
             Ok(Some(Err(e))) => {
-                // `h2` counts the calls whose message comes more than 5 s after their refusal, for as
-                // long as the connection is there: a bound for hostile clients, which takes the
-                // subscriptions along (ruling M10-Q27).
+                // `h2` counts the calls whose message comes more than 5 s after their refusal (or
+                // after 8192 further refusals), for as long as the connection is there: a bound for
+                // hostile clients, which takes the subscriptions along (ruling M10-Q27). It gives the
+                // same reason for many cancelled calls and many small DATA frames.
                 if e.is_library()
                     && e.reason() == Some(Reason::ENHANCE_YOUR_CALM)
                     && let Some(left_out) = server.0.subscribers.ended.due()
                 {
                     // unsu text
-                    tracing::warn!(%peer, left_out, "a connection was ended, with all of its subscriptions, for too many refused calls: {e}");
+                    tracing::warn!(%peer, left_out, "a connection was ended, with all of its subscriptions, as its client asked too much: {e}");
                 }
                 tracing::debug!("gRPC connection from {peer}: {e}");
                 break;
@@ -954,7 +955,7 @@ mod tests {
     #[test]
     fn a_connection_that_http2_ends_for_its_refusals_is_in_the_log() {
         // ruling: M10-Q27
-        const ENDED: &str = "too many refused calls";
+        const ENDED: &str = "its client asked too much";
         let logs = support::capture::Logs::default();
         let seen = logs.clone();
         let test = async move |server: Server| {
