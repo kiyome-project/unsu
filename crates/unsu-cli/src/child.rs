@@ -11,6 +11,7 @@
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{fs, process};
@@ -32,9 +33,20 @@ pub(crate) const GRACE: Duration = Duration::from_secs(5);
 /// Between two looks whether anybody is left.
 const LOOK: Duration = Duration::from_millis(50);
 /// The most to wait until all have stopped before the first signal. Whoever has not stopped by then can start
-/// another process that nobody finds, and that goes on without the lock. The price: a program that hangs in
-/// the kernel, and so never stops, delays the end by this much.
+/// another process that nobody finds, and that goes on without the lock. On a busy host it took 3 s, mostly
+/// as the whole host stood still. The price: a program that hangs in the kernel, and so never stops, delays
+/// the end by this much.
 const STOP: Duration = Duration::from_secs(5);
+/// For so many looks one that blocks SIGTERM counts as one that has not stopped, or for [`EARLY_MOST`], but
+/// then for [`LEAST`] at least: a host can stand still for longer. The others lose this time of [`GRACE`]. It goes on in every second look, so it
+/// has some 0.25 s, and less if it waits for a processor. Only the first thread is asked. Many programs block
+/// SIGTERM in all their workers for good, and some in all threads and wait for it: these cost all the looks.
+/// If another thread than the first starts a program, a free one takes the SIGTERM at once. shortcut: who
+/// blocks SIGTERM for longer, and then starts a program in a group of its own, leaves it behind; if that
+/// matters, put the child into a cgroup.
+const EARLY: u32 = 100;
+const EARLY_MOST: Duration = Duration::from_secs(1);
+const LEAST: u32 = 20;
 
 /// What to run for `words` (cli.md §6.5.7): with a shell they are joined by blanks for it. `None` if
 /// there is nothing to run.
@@ -53,24 +65,40 @@ struct Process {
     parent: i32,
     group: i32,
     is_stopped: bool,
+    /// In the kernel, as one is that has started another until that runs a program.
+    is_waiting: bool,
+    /// It has run no program yet.
+    is_new: bool,
 }
 
 impl Process {
     fn read(id: i32) -> Option<Self> {
         // `ID (NAME) STATE PARENT GROUP …`, and a NAME can hold anything.
-        let stat = fs::read(format!("/proc/{id}/stat")).ok()?;
-        let stat = String::from_utf8_lossy(&stat);
-        let mut fields = stat.rsplit(") ").next()?.split(' ');
-        let state = fields.next()?;
-        if matches!(state, "Z" | "X") {
-            return None;
-        }
+        let stat = |path: &Path| {
+            let stat = fs::read(path.join("stat")).ok()?;
+            let stat = String::from_utf8_lossy(&stat);
+            Some(stat.rsplit(") ").next()?.to_owned())
+        };
+        let is_alive = |stat: &String| !stat.starts_with(['Z', 'X']);
+        let path = PathBuf::from(format!("/proc/{id}"));
+        let all = stat(&path)?;
+        let state = if is_alive(&all) {
+            all.clone()
+        } else {
+            // The first thread can end before the others.
+            let threads = fs::read_dir(path.join("task")).ok()?.flatten();
+            threads.filter_map(|t| stat(&t.path())).find(is_alive)?
+        };
+        let mut fields = all.split(' ').skip(1);
         Some(Self {
             id,
-            is_stopped: matches!(state, "T" | "t"),
+            is_stopped: state.starts_with(['T', 't']),
+            is_waiting: state.starts_with('D'),
             parent: fields.next()?.parse().ok()?,
             group: fields.next()?.parse().ok()?,
-            start: fields.nth(16)?.parse().ok()?,
+            // PF_FORKNOEXEC
+            is_new: fields.nth(3)?.parse::<u32>().ok()? & 0x40 != 0,
+            start: fields.nth(12)?.parse().ok()?,
         })
     }
 
@@ -78,6 +106,43 @@ impl Process {
         let names = fs::read_dir("/proc").into_iter().flatten().flatten();
         let ids = names.filter_map(|e| e.file_name().to_str()?.parse().ok());
         ids.filter_map(Self::read).collect()
+    }
+}
+
+/// What a stop does next.
+#[derive(Debug, PartialEq)]
+enum Step {
+    /// Nobody can start another.
+    Quiet,
+    Stop,
+    /// Lets these go on for a moment, and nobody else: who works on does so without the lock, or is in the
+    /// next start when this one is done.
+    Wake(Vec<i32>),
+}
+
+impl Step {
+    fn of(
+        found: &[Process],
+        is_of_another_user: impl Fn(i32) -> bool,
+        blocks_sigterm: impl Fn(i32) -> bool,
+    ) -> Self {
+        let is_ready = |p: &Process| p.is_stopped && !blocks_sigterm(p.id);
+        if found
+            .iter()
+            .all(|p| is_ready(p) || is_of_another_user(p.id))
+        {
+            return Self::Quiet;
+        }
+        let is_held = |p: &Process| p.is_stopped || p.is_waiting || is_of_another_user(p.id);
+        if !found.iter().all(is_held) {
+            return Self::Stop;
+        }
+        // One that waits in the kernel for its new program stops only when that goes on. A worker that runs
+        // no program of its own looks the same, and goes on in slices if its parent hangs in the kernel.
+        let is_awaited =
+            |p: &Process| p.is_new && found.iter().any(|o| o.is_waiting && o.id == p.parent);
+        let needs = |p: &&Process| p.is_stopped && (blocks_sigterm(p.id) || is_awaited(p));
+        Self::Wake(found.iter().filter(needs).map(|p| p.id).collect())
     }
 }
 
@@ -142,7 +207,8 @@ impl Tree {
     /// Sends `signals` to all of them, also to those that are stopped, when all have stopped or after
     /// `limit`.
     async fn send(&mut self, signals: &[Signal], limit: Duration) {
-        self.stop(limit).await;
+        let is_term = signals.contains(&Signal::SIGTERM);
+        self.stop(limit, is_term).await;
         for signal in signals {
             self.signal(*signal);
         }
@@ -152,19 +218,42 @@ impl Tree {
     /// Stops all of them. Else one that ends by a signal could have started another since the last look,
     /// and nobody would know whose that is. On a busy host it takes a while until a process stops; one
     /// that hangs in the kernel does not.
-    async fn stop(&mut self, limit: Duration) {
+    ///
+    /// A shell blocks its signals while it starts a program. Stopped there, it would start the program after
+    /// SIGCONT and only then end by the SIGTERM (`is_term`), and nobody would know the new one. So it has to
+    /// finish the start first.
+    async fn stop(&mut self, limit: Duration, is_term: bool) {
         let began = Instant::now();
         let mut was_quiet = false;
+        let mut looks = 0;
         loop {
             self.look();
-            let mut found = self.found.iter();
-            let is_quiet = found.all(|p| p.is_stopped || is_of_another_user(p.id));
+            looks += 1;
+            let is_over = began.elapsed() >= limit;
+            let is_early = is_term
+                && looks
+                    <= if began.elapsed() >= EARLY_MOST {
+                        LEAST
+                    } else {
+                        EARLY
+                    };
+            let step = Step::of(&self.found, is_of_another_user, |id| {
+                is_early && blocks_sigterm(id)
+            });
+            let is_quiet = step == Step::Quiet;
             // What was started before the last one stopped can be missing in the first such look.
-            if is_quiet && was_quiet || began.elapsed() >= limit {
+            if is_quiet && was_quiet || is_over && !is_early {
                 return;
             }
             was_quiet = is_quiet;
-            self.signal(Signal::SIGSTOP);
+            if let Step::Wake(ids) = step {
+                for id in ids {
+                    // It may have ended.
+                    let _ = kill(Pid::from_raw(id), Signal::SIGCONT);
+                }
+            } else {
+                self.signal(Signal::SIGSTOP);
+            }
             sleep(Duration::from_millis(5)).await;
         }
     }
@@ -198,6 +287,14 @@ impl Tree {
             }
         }
     }
+}
+
+/// Whether SIGTERM would have to wait (`proc_pid_status(5)`).
+fn blocks_sigterm(id: i32) -> bool {
+    let status = fs::read_to_string(format!("/proc/{id}/status")).unwrap_or_default();
+    let mask = status.lines().find_map(|l| l.strip_prefix("SigBlk:"));
+    let mask = mask.and_then(|m| u64::from_str_radix(m.trim(), 16).ok());
+    mask.is_some_and(|m| m & (1 << (Signal::SIGTERM as u32 - 1)) != 0)
 }
 
 fn is_of_another_user(id: i32) -> bool {
@@ -421,6 +518,8 @@ impl Run for Guard {
                 parent: 0,
                 group: 0,
                 is_stopped: false,
+                is_waiting: false,
+                is_new: false,
             })
         }));
         if !told.ends_with(ENDING) {
@@ -443,7 +542,6 @@ impl Run for Guard {
 mod tests {
     use std::fs;
     use std::os::unix::process::ExitStatusExt as _;
-    use std::path::Path;
 
     use super::*;
 
@@ -656,10 +754,112 @@ mod tests {
             std::thread::sleep(LOOK);
         }
         let began = tokio::time::Instant::now();
-        child.tree.stop(STOP).await;
+        child.tree.stop(STOP, true).await;
         assert!(!began.elapsed().is_zero(), "it looked once");
         child.tree.signal(Signal::SIGKILL);
         child.wait().await.expect("its end");
+    }
+
+    // req: LOCK-001: nobody works on without the lock because another one has to finish a start.
+    #[test]
+    fn whom_a_stop_wakes() {
+        // The state; `n` for one that has run no program yet, `b` for one that blocks SIGTERM, `o` for one
+        // of another user; the parent. Their IDs are 1, 2 and so on.
+        for (all, want) in [
+            (&[][..], Step::Quiet),
+            (&[("T", 0), ("T", 1)], Step::Quiet),
+            (&[("T", 0), ("S", 1)], Step::Stop),
+            // Out of reach
+            (&[("T", 0), ("So", 1)], Step::Quiet),
+            (&[("T", 0), ("Do", 1)], Step::Quiet),
+            (&[("T", 0), ("Tbo", 1)], Step::Quiet),
+            (&[("Tb", 0), ("So", 1), ("T", 0)], Step::Wake(vec![1])),
+            // All are stopped first.
+            (&[("Tb", 0), ("S", 0)], Step::Stop),
+            (&[("Sb", 0), ("T", 0)], Step::Stop),
+            (&[("Tb", 0), ("T", 0), ("Tb", 2)], Step::Wake(vec![1, 3])),
+            // The new one of one that waits for it, and not that of another
+            (
+                &[("D", 0), ("Tn", 1), ("T", 0), ("Tn", 3)],
+                Step::Wake(vec![2]),
+            ),
+            (&[("D", 0), ("Tnb", 1)], Step::Wake(vec![2])),
+            (&[("D", 0), ("Sn", 1)], Step::Stop),
+            // One that hangs in the kernel, and what it has started before, and others
+            (&[("D", 0), ("T", 1), ("T", 0)], Step::Wake(vec![])),
+            (&[("D", 0), ("T", 1), ("S", 0)], Step::Stop),
+            (&[("D", 0), ("Tb", 0), ("T", 0)], Step::Wake(vec![2])),
+        ] {
+            let is = |id: i32, what: char| {
+                let at = usize::try_from(id - 1).expect("an index");
+                all.get(at).is_some_and(|(p, _)| p.contains(what))
+            };
+            let found: Vec<_> = (1..)
+                .zip(all)
+                .map(|(id, (_, parent))| Process {
+                    id,
+                    start: 0,
+                    parent: *parent,
+                    group: 1,
+                    is_stopped: is(id, 'T'),
+                    is_waiting: is(id, 'D'),
+                    is_new: is(id, 'n'),
+                })
+                .collect();
+            let step = Step::of(&found, |id| is(id, 'o'), |id| is(id, 'b'));
+            assert_eq!(step, want, "{all:?}");
+        }
+    }
+
+    // req: LOCK-001: the same with a real one that hangs, before SIGTERM and before SIGKILL.
+    #[tokio::test]
+    async fn nobody_works_on_beside_one_that_hangs() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let log = dir.path().join("log");
+        // CLONE_VFORK: it waits in the kernel until the new one runs a program.
+        let script = format!(
+            "perl -e 'syscall({}, 0x4000 | 17, 0, 0, 0, 0); sleep 1000' & exec perl -e \
+             '$| = 1; while (1) {{ print 1; select(undef, undef, undef, 0.001) }}' > {}",
+            nix::libc::SYS_clone,
+            log.display()
+        );
+        let mut watched = watched();
+        let mut child = sh(&mut watched, &script);
+        let size = || fs::metadata(&log).map_or(0, |m| m.len());
+        while size() == 0 || !child.tree.found.iter().any(|p| p.is_waiting) {
+            sleep(LOOK).await;
+            child.tree.look();
+        }
+        for is_term in [true, false] {
+            let before = size();
+            child.tree.stop(STOP / 10, is_term).await;
+            let more = size() - before;
+            assert!(more < 50, "{more} {is_term}");
+        }
+        child.tree.signal(Signal::SIGKILL);
+        child.wait().await.expect("its end");
+    }
+
+    // req: LOCK-001: the first thread of a program can end before the others.
+    #[tokio::test]
+    async fn one_without_its_first_thread_is_found() {
+        let script = format!(
+            "exec perl -e 'use threads; threads->create(sub {{ sleep 1000 }}); syscall({}, 0)'",
+            nix::libc::SYS_exit
+        );
+        let mut watched = watched();
+        let mut child = sh(&mut watched, &script);
+        let stat = format!("/proc/{}/stat", child.pid);
+        while !fs::read_to_string(&stat).is_ok_and(|s| s.contains(") Z ")) {
+            sleep(LOOK).await;
+        }
+        assert!(child.tree.look());
+        let ended = child
+            .end(Signal::SIGTERM, sleep(GRACE))
+            .await
+            .expect("its end");
+        assert!(!ended.is_killed);
+        assert_eq!(ended.left, [0; 0]);
     }
 
     // req: LOCK-001: only for one that gets no signal is there no wait until it stops.
