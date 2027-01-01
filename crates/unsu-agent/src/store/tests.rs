@@ -551,14 +551,23 @@ async fn a_store_that_stops_does_so_before_or_after_its_commit() {
 
 // req: AGT-003
 #[test]
-fn ten_thousand_services_load_in_a_moment() {
+fn ten_times_the_services_load_in_some_ten_times_the_time() {
+    // With a step for each pair of them it would be a hundred times. Neither of the two is measured
+    // alone, as the host can have other work.
+    let times = || loads_in(10_000).as_secs_f64() / loads_in(1_000).as_secs_f64();
+    let times: Vec<_> = std::iter::repeat_with(times).take(3).collect();
+    assert!(times.iter().any(|t| *t < 30.0), "{times:?}");
+}
+
+/// How long a store with `count` services, each with a check, takes to load.
+fn loads_in(count: usize) -> Duration {
     let dir = TempDir::new().unwrap();
     let store = RedbStore::open(dir.path()).unwrap();
     let mut l = Local::default();
     put(&mut l, service("", "service", &["check"])).unwrap();
     let (first, of_first) = (l.service("service").unwrap(), l.check("check").unwrap());
     let mut all = Change::default();
-    for i in 0..10_000 {
+    for i in 0..count {
         let (mut s, mut c) = (first.clone(), of_first.clone());
         s.service.id = format!("service-{i}");
         c.id = format!("check-{i}");
@@ -571,14 +580,8 @@ fn ten_thousand_services_load_in_a_moment() {
     let start = Instant::now();
     let l = load(&dir, at(0)).unwrap();
     let took = start.elapsed();
-    assert_eq!((l.services().count(), l.checks().count()), (10_000, 10_000));
-    // Below a second, but not in a debug build and beside other tests.
-    let most = if cfg!(debug_assertions) { 20 } else { 1 };
-    assert!(took < Duration::from_secs(most), "{took:?}");
-    println!(
-        "{took:?}, {} bytes",
-        fs::metadata(path(&dir)).unwrap().len()
-    );
+    assert_eq!((l.services().count(), l.checks().count()), (count, count));
+    took
 }
 
 /// A store whose commits are on the disk and fail all the same, while `fails`.
