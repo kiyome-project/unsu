@@ -1,11 +1,15 @@
-//! What the API asks of this process: to leave the cluster and end, and its log.
+//! What the API asks of this process: to leave the cluster and end, to reload, and its log.
 
 use std::pin::Pin;
+use std::sync::Arc;
 
 use tokio::sync::watch;
+use tracing::{error, info};
+use unsu_cli::io::printable;
 use unsu_http::{Feed, Operate, Refused};
 
-use crate::logging::{self, Busy, Form, Log};
+use crate::logging::{self, Busy, Form};
+use crate::reload::{Reload, Turns};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -19,14 +23,26 @@ enum Stage {
 /// The process, for the API and for what runs the agent.
 #[derive(Clone)]
 pub(crate) struct Process {
-    log: Log,
+    reload: Arc<Reload>,
+    turns: Arc<Turns>,
     stage: watch::Sender<Stage>,
 }
 
 impl Process {
-    pub(crate) fn new(log: Log) -> Self {
-        let stage = watch::Sender::new(Stage::Runs);
-        Self { log, stage }
+    pub(crate) fn new(reload: Reload) -> Self {
+        Self {
+            reload: Arc::new(reload),
+            turns: Arc::default(),
+            stage: watch::Sender::new(Stage::Runs),
+        }
+    }
+
+    fn runs(&self) -> Result<(), String> {
+        if *self.stage.borrow() == Stage::Runs {
+            return Ok(());
+        }
+        // unsu text
+        Err("unsu: the agent leaves its cluster, so nothing is reloaded".to_owned())
     }
 
     async fn reaches(&self, stage: Stage) {
@@ -57,10 +73,34 @@ impl Operate for Process {
         Box::pin(self.reaches(Stage::Left))
     }
 
+    // ruling: M13-Q3
+    fn reload(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>> {
+        let process = self.clone();
+        Box::pin(async {
+            self.runs()?;
+            let run = || async move {
+                // It can have waited for another one.
+                process.runs()?;
+                // unsu texts
+                info!("reloading the config");
+                let done = process.reload.run().await;
+                match &done {
+                    Ok(()) => info!("the config is reloaded"),
+                    Err(why) => error!(
+                        "the reload failed, and nothing has changed: {}",
+                        printable(why)
+                    ),
+                }
+                done
+            };
+            self.turns.ask(run).await
+        })
+    }
+
     fn monitor(&self, level: &str, json: bool) -> Result<Box<dyn Feed>, Refused> {
         let level = logging::level(level).map_err(|_| Refused::Level)?;
         let form = if json { Form::Json } else { Form::Text };
-        let lines = self.log.monitor(level, form);
+        let lines = self.reload.log.monitor(level, form);
         Ok(Box::new(lines.map_err(|Busy| Refused::Busy)?))
     }
 }

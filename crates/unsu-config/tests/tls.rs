@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use common::server_hcl;
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
-use rustls::ProtocolVersion;
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::version::{TLS12, TLS13};
+use rustls::{ClientConfig, HandshakeKind, ProtocolVersion, ServerConfig};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use unsu_config::{Config, RpcTls, checks_tls, https_tls, load, no_own_certificate, rpc_tls};
@@ -192,7 +192,7 @@ async fn tls_loads_rcgen_material() {
         tls.server_name,
         ServerName::try_from("server.dc1.consul").unwrap()
     );
-    assert!(tls.verify_incoming && tls.verify_server_hostname);
+    assert!(tls.verify_incoming() && tls.verify_server_hostname);
     assert!(format!("{tls:?}").contains("server.dc1.consul"));
 
     // The pair's own client config presents the certificate and is accepted.
@@ -207,7 +207,7 @@ async fn tls_loads_rcgen_material() {
     let open = rpc_tls(&config(&pki.block("defaults", &pki.path("key.pem"), "")))
         .unwrap()
         .unwrap();
-    assert!(!open.verify_incoming);
+    assert!(!open.verify_incoming());
     handshake(&open, anonymous).await.unwrap();
 }
 
@@ -334,8 +334,8 @@ async fn ca_file_takes_precedence_over_ca_path() {
             server: Arc::clone(&b_tls.server),
             client: Arc::clone(&tls.client),
             server_name: tls.server_name.clone(),
-            verify_incoming: false,
             verify_server_hostname: false,
+            keys: tls.keys.clone(),
         };
         let e = handshake(&to_b, Arc::clone(&tls.client)).await.unwrap_err();
         assert!(e.starts_with("client:"), "{e}");
@@ -385,8 +385,8 @@ async fn tls_versions_follow_tls_min_version() {
         server: Arc::clone(&server12),
         client: Arc::clone(&client.client),
         server_name: client.server_name.clone(),
-        verify_incoming: false,
         verify_server_hostname: false,
+        keys: client.keys.clone(),
     };
     assert_eq!(
         handshake(&as12(&both), Arc::clone(&both.client)).await,
@@ -498,7 +498,7 @@ fn internal_rpc_inherits_defaults() {
             "\n  internal_rpc {\n    verify_incoming = true\n  }\n}",
         );
     let tls = rpc_tls(&config(&hcl)).unwrap().unwrap();
-    assert!(tls.verify_incoming && tls.verify_server_hostname);
+    assert!(tls.verify_incoming() && tls.verify_server_hostname);
 
     // Only `internal_rpc` material counts for RPC TLS: no cert there or in
     // `defaults` means no TLS.
@@ -520,7 +520,7 @@ async fn verify_server_hostname_asks_for_client_certificates() {
     )))
     .unwrap()
     .unwrap();
-    assert!(!tls.verify_incoming && tls.verify_server_hostname);
+    assert!(!tls.verify_incoming() && tls.verify_server_hostname);
 
     let (server_io, client_io) = tokio::io::duplex(64 << 10);
     let accept = TlsAcceptor::from(Arc::clone(&tls.server)).accept(server_io);
@@ -627,12 +627,14 @@ fn https(hcl: &str) -> Config {
 
 /// The HTTPS config of `c` as a [`RpcTls`], for [`handshake`].
 fn https_pair(c: &Config, pki: &Pki) -> RpcTls {
+    let keys = pki.block("internal_rpc", &pki.path("key.pem"), "");
     RpcTls {
         server: https_tls(c).unwrap().unwrap(),
         client: pki.client(Some(pki), &[&TLS13, &TLS12]),
         server_name: ServerName::try_from("server.dc1.consul").unwrap(),
-        verify_incoming: false,
         verify_server_hostname: false,
+        // Not used by the two above.
+        keys: rpc_tls(&config(&keys)).unwrap().unwrap().keys,
     }
 }
 
@@ -915,4 +917,118 @@ fn checks_use_the_agents_tls_only_with_their_key() {
     assert_eq!(of(true, &[path]), Ok((1, false)));
     let none = dir.path().join("README");
     assert!(of(true, &[("ca_file", &none), path]).is_err());
+}
+
+/// The RPC TLS of a server with the files of `pki`.
+fn rpc(pki: &Pki, extra: &str) -> RpcTls {
+    let hcl = pki.block("internal_rpc", &pki.path("key.pem"), extra);
+    rpc_tls(&config(&hcl)).unwrap().unwrap()
+}
+
+// req: SEC-001
+// ruling: M13-Q13
+#[tokio::test]
+async fn the_next_handshake_has_the_new_certificate() {
+    let (a, b) = (Pki::new(), Pki::new());
+    for versions in [&[&TLS12], &[&TLS13]] {
+        let tls = rpc(&a, "    verify_incoming = true");
+        // As the listener and the dialler hold them: taken once, at the start.
+        let held = tls.clone();
+        let (of_a, of_b) = (a.client(Some(&a), versions), b.client(Some(&b), versions));
+        handshake(&held, Arc::clone(&of_a)).await.unwrap();
+        handshake(&held, Arc::clone(&of_b)).await.unwrap_err();
+        tls.replace(&rpc(&b, "    verify_incoming = true"));
+        handshake(&held, of_b).await.unwrap();
+        handshake(&held, of_a).await.unwrap_err();
+        // The other direction: a peer with the files of `b`, asked with the client of `held`.
+        let peer = rpc(&b, "    verify_incoming = true");
+        handshake(&peer, Arc::clone(&held.client)).await.unwrap();
+        let before = rpc(&a, "    verify_incoming = true");
+        let refused = handshake(&before, Arc::clone(&held.client)).await;
+        refused.unwrap_err();
+    }
+}
+
+// req: SEC-001
+// ruling: M13-Q13
+#[tokio::test]
+async fn verify_incoming_counts_for_new_connections() {
+    let pki = Pki::new();
+    for versions in [&[&TLS12], &[&TLS13]] {
+        let tls = rpc(&pki, "");
+        // One client, which would keep a session: none gets it in afterwards.
+        let client = pki.client(None, versions);
+        for _ in 0..2 {
+            handshake(&tls, Arc::clone(&client)).await.unwrap();
+        }
+        tls.replace(&rpc(&pki, "    verify_incoming = true"));
+        assert!(tls.verify_incoming());
+        handshake(&tls, Arc::clone(&client)).await.unwrap_err();
+        tls.replace(&rpc(&pki, ""));
+        handshake(&tls, client).await.unwrap();
+    }
+}
+
+/// One connection with a byte each way, so that a ticket sent after the handshake arrives.
+/// How each side began it: server, client.
+async fn kinds(server: &Arc<ServerConfig>, client: &Arc<ClientConfig>) -> [HandshakeKind; 2] {
+    let (server_io, client_io) = tokio::io::duplex(64 << 10);
+    let accept = TlsAcceptor::from(Arc::clone(server)).accept(server_io);
+    let name = ServerName::try_from("server.dc1.consul").unwrap();
+    let connect = TlsConnector::from(Arc::clone(client)).connect(name, client_io);
+    let (server, client) = tokio::join!(accept, connect);
+    let (mut server, mut client) = (server.unwrap(), client.unwrap());
+    server.write_all(b"x").await.unwrap();
+    client.read_u8().await.unwrap();
+    client.write_all(b"x").await.unwrap();
+    server.read_u8().await.unwrap();
+    [
+        server.get_ref().1.handshake_kind().unwrap(),
+        client.get_ref().1.handshake_kind().unwrap(),
+    ]
+}
+
+// req: SEC-001
+// ruling: M13-Q20
+#[tokio::test]
+async fn no_session_goes_on_so_a_new_ca_counts_for_everyone() {
+    let (a, b) = (Pki::new(), Pki::new());
+    for versions in [&[&TLS12], &[&TLS13]] {
+        let verify = "    verify_incoming = true";
+        let tls = rpc(&a, verify);
+        // Peers that keep and give sessions, as rustls does by itself.
+        let client = a.client(Some(&a), versions);
+        let peer = https_pair(&https(&a.block("https", &a.path("key.pem"), "")), &a);
+        for _ in 0..2 {
+            for (server, client) in [(&tls.server, &client), (&peer.server, &tls.client)] {
+                let kinds = kinds(server, client).await;
+                assert_eq!(kinds, [HandshakeKind::Full; 2], "{versions:?}");
+            }
+        }
+        // That peer does give sessions: without this the lines above would say nothing.
+        kinds(&peer.server, &client).await;
+        let again = kinds(&peer.server, &client).await;
+        assert_eq!(again, [HandshakeKind::Resumed; 2], "{versions:?}");
+
+        tls.replace(&rpc(&b, verify));
+        handshake(&tls, client).await.unwrap_err();
+        handshake(&peer, Arc::clone(&tls.client)).await.unwrap_err();
+    }
+}
+
+// req: SEC-001
+// ruling: M13-Q13
+#[tokio::test]
+async fn a_connection_lives_through_it() {
+    let (a, b) = (Pki::new(), Pki::new());
+    let tls = rpc(&a, "");
+    let (server_io, client_io) = tokio::io::duplex(64 << 10);
+    let accept = TlsAcceptor::from(Arc::clone(&tls.server)).accept(server_io);
+    let connect = TlsConnector::from(a.client(None, &[&TLS13]));
+    let connect = connect.connect(tls.server_name.clone(), client_io);
+    let (server, client) = tokio::join!(accept, connect);
+    let (mut server, mut client) = (server.unwrap(), client.unwrap());
+    tls.replace(&rpc(&b, "    verify_incoming = true"));
+    client.write_all(b"x").await.unwrap();
+    assert_eq!(server.read_u8().await.unwrap(), b'x');
 }

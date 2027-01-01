@@ -173,6 +173,9 @@ const ALL: [MessageType; 44] = [
 /// before, which then gets the new number in [`MessageType::since`]. A server tells it to the others,
 /// and the leader writes no entry of a newer type while one of them has a lower number (ruling
 /// M13-Q16a): with [`IGNORE_UNKNOWN_FLAG`] that one would skip it, and have another state for good.
+///
+/// **A new field or operation in a type that is there needs a new number as well**, and a gate that asks
+/// for it: an older server would make something else of that entry. No test sees that.
 pub const LOG_VERSION: u32 = 1;
 
 impl MessageType {

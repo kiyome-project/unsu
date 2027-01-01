@@ -241,6 +241,14 @@ impl Recursion {
         })
     }
 
+    /// With the places of `old`, whose clients may still wait.
+    pub(crate) fn beside(self, old: &Self) -> Self {
+        Self {
+            places: old.places.clone(),
+            ..self
+        }
+    }
+
     /// Whether the recursors are asked for `client` (ruling: REC-Q13).
     pub(crate) fn serves(&self, client: IpAddr) -> bool {
         self.is_open || is_inner(client)

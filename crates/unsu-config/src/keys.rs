@@ -32,13 +32,13 @@ pub(crate) enum Ty {
 }
 
 /// A known key: its dotted path, its type and whether it has an effect in unsu.
-struct Key(&'static str, Ty, bool);
+pub(crate) struct Key(pub(crate) &'static str, pub(crate) Ty, pub(crate) bool);
 
 const U: bool = true;
 const I: bool = false;
 
 #[rustfmt::skip]
-const KEYS: &[Key] = &[
+pub(crate) const KEYS: &[Key] = &[
     // §4: keys of the reference and capture configs
     Key("datacenter", Ty::Str, U),
     Key("data_dir", Ty::Str, U),
@@ -295,6 +295,8 @@ const KEYS: &[Key] = &[
     Key("raft_logstore.wal.segment_size_mb", Ty::Int, I),
     Key("session_ttl_min", Ty::Dur, U),
     Key("check_update_interval", Ty::Dur, U),
+    Key("check_output_max_size", Ty::Int, U),
+    Key("discard_check_output", Ty::Bool, U),
     Key("reconnect_timeout", Ty::Dur, U),
     Key("reconnect_timeout_wan", Ty::Dur, U),
     Key("serf_lan", Ty::Str, U),

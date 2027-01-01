@@ -381,7 +381,8 @@ const STOPPED: &str = "stopped by a signal";
 
 /// Waits for SIGINT, SIGTERM or SIGHUP. From this call on they do not end the process.
 pub(crate) fn signalled() -> io::Result<impl Future<Output = ()>> {
-    let mut signals = Signals::of(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP])?;
+    // `nohup` ignores the last; a shell ignores SIGINT for what a script starts with `&`, which is no wish.
+    let mut signals = Signals::of(&[Signal::SIGINT, Signal::SIGTERM], &[Signal::SIGHUP])?;
     Ok(async move {
         signals.next().await;
     })

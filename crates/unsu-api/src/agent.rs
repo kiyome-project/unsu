@@ -189,6 +189,15 @@ impl Client {
         answer.await?.empty().await
     }
 
+    /// Has the agent read its config files again.
+    ///
+    /// # Errors
+    /// Any of [`Error`]; look at [`Error::may_have_been_done`].
+    pub async fn agent_reload(&self) -> Result<(), Error> {
+        let answer = self.put("/v1/agent/reload", Vec::new(), Body::None);
+        answer.await?.empty().await
+    }
+
     /// Takes the failed member `node` for one that left, with `wan` in the WAN pool only; with `prune` it
     /// goes from the list of the members too.
     ///

@@ -1,4 +1,4 @@
-//! `unsu force-leave`, `join`, `keygen`, `leave` and `maint` (agent-operations.md §2).
+//! `unsu force-leave`, `join`, `keygen`, `leave`, `maint` and `reload` (agent-operations.md §2).
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -220,6 +220,30 @@ impl Run for Leave {
         let left = client.agent_leave().await;
         left.map_err(|e| Stop::write("Error leaving", &e))?;
         io.written("Graceful leave complete", DONE);
+        Ok(Exit::Ok)
+    }
+}
+
+#[derive(clap::Args)]
+#[command(
+    after_help = "The agent reads its config files again, as after a SIGHUP. Services, checks, certificates and a \
+                  few settings change; what needs a restart is named in its log. With an error in the files \
+                  nothing changes."
+)]
+pub(crate) struct Reload {
+    #[command(flatten)]
+    short: Short,
+    /// They change nothing (agent-operations.md §2).
+    #[arg(hide = true)]
+    _arguments: Vec<OsString>,
+}
+
+impl Run for Reload {
+    async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
+        let client = self.short.client(env, io)?;
+        let done = client.agent_reload().await;
+        done.map_err(|e| Stop::write("Error reloading", &e))?;
+        io.written("Configuration reload triggered", DONE);
         Ok(Exit::Ok)
     }
 }

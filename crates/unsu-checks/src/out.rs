@@ -151,6 +151,15 @@ mod tests {
         tail.finish()
     }
 
+    // req: CHK-001 (agent-operations.md §14, ruling M13-Q18)
+    #[test]
+    fn a_large_limit_takes_no_memory() {
+        let mut tail = Tail::new(1 << 20);
+        assert_eq!(tail.kept.capacity(), 0);
+        tail.push(b"short");
+        assert!(tail.kept.capacity() < 100, "{}", tail.kept.capacity());
+    }
+
     // req: CHK-001 (checks.md §3.2, ruling M11-Q13)
     #[test]
     fn the_last_bytes_of_an_output() {

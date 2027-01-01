@@ -24,6 +24,12 @@ pub trait Operate: Send + Sync {
     /// then stops, with the answer to this.
     fn leave(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 
+    /// Reads the config again and puts it into effect, all of it or nothing (rulings M13-Q1, Q3).
+    ///
+    /// # Errors
+    /// Why nothing has changed, for whoever asked.
+    fn reload(&self) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>>;
+
     /// What is logged from now on at `level`, one line after the other, as text or `json`.
     ///
     /// # Errors

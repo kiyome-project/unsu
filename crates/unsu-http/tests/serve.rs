@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +17,10 @@ use support::wait_until;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
-use unsu_config::https_tls;
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::{ClientConfig, ServerConfig};
+use tokio_rustls::{TlsConnector, client::TlsStream};
+use unsu_config::{Config, Live, https_tls};
 use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{Gossip, Server, ServerOptions};
 use unsu_state::KvRead as _;
@@ -26,6 +30,9 @@ struct Running {
     server: Server,
     http: HttpServer,
     addr: SocketAddr,
+    /// What is in effect of the config and of the TLS of HTTPS.
+    live: Live<Config>,
+    tls: Option<Live<ServerConfig>>,
     _dir: tempfile::TempDir,
 }
 
@@ -51,13 +58,20 @@ async fn start_with(https: i32, hcl: &str, on: &str) -> Running {
     let server = Server::start(TokioNet, rpc, opts, env).await.unwrap();
     let tcp = TcpListener::bind(on).await.unwrap();
     let addr = ([127, 0, 0, 1], tcp.local_addr().unwrap().port()).into();
-    let tls = https_tls(&config).unwrap();
-    let api = Api::new(server.clone(), config, Gossip::default());
-    let http = HttpServer::start(vec![Listener { tcp, tls }], api);
+    let tls = https_tls(&config).unwrap().map(Live::from);
+    let live = Live::from(config);
+    let api = Api::new(server.clone(), live.clone(), Gossip::default());
+    let listener = Listener {
+        tcp,
+        tls: tls.clone(),
+    };
+    let http = HttpServer::start(vec![listener], api);
     Running {
         server,
         http,
         addr,
+        live,
+        tls,
         _dir: dir,
     }
 }
@@ -559,4 +573,115 @@ async fn a_restore_refused_before_its_body_closes() {
         assert!(got.contains("\r\nConnection: close\r\n"), "{got}");
         assert!(got.ends_with(&format!("\r\n\r\n{text}")), "{got}");
     }
+}
+
+// req: API-001, ARC-6
+// ruling: M13-Q13
+#[tokio::test]
+async fn the_limit_counts_connections_that_are_there() {
+    let s = start("127.0.0.1:0").await;
+    let limit = |n: u32| {
+        let mut config = (*s.live.now()).clone();
+        config.limits.http_max_conns_per_client = n;
+        s.live.set(config);
+    };
+    let ask = "GET /v1/status/leader HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let (mut one, mut two) = (send(s.addr, ask).await, send(s.addr, ask).await);
+    answer(&mut one).await;
+    answer(&mut two).await;
+    limit(1);
+    let refusal = read(&mut TcpStream::connect(s.addr).await.unwrap()).await;
+    assert!(refusal.starts_with("HTTP/1.1 429 "), "{refusal}");
+    // Those that are there stay.
+    for io in [&mut one, &mut two] {
+        io.write_all(ask.as_bytes()).await.unwrap();
+        answer(io).await;
+    }
+    limit(3);
+    let mut three = send(s.addr, ask).await;
+    let (head, _) = answer(&mut three).await;
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    let refusal = read(&mut TcpStream::connect(s.addr).await.unwrap()).await;
+    assert!(refusal.starts_with("HTTP/1.1 429 "), "{refusal}");
+}
+
+/// A connection over which a request was answered.
+async fn over_https(to: SocketAddr, client: Arc<ClientConfig>) -> io::Result<TlsStream<TcpStream>> {
+    let name = ServerName::try_from("server.dc1.consul").unwrap();
+    let tcp = TcpStream::connect(to).await?;
+    let mut io = TlsConnector::from(client).connect(name, tcp).await?;
+    ask_https(&mut io).await.map(|()| io)
+}
+
+async fn ask_https(io: &mut TlsStream<TcpStream>) -> io::Result<()> {
+    let ask = b"GET /v1/agent/self HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    io.write_all(ask).await?;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(io.read_u8().await?);
+    }
+    let head = String::from_utf8(head).unwrap();
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: "));
+    let mut body = vec![0; length.unwrap().parse().unwrap()];
+    io.read_exact(&mut body).await.map(drop)
+}
+
+// req: AGT-001, WIRE-006, SEC-001
+// ruling: M13-Q13
+#[tokio::test]
+async fn https_has_the_new_certificate() {
+    let (old, new) = (support::Pki::new(), support::Pki::new());
+    let hcl = |pki: &support::Pki, more: &str| pki.hcl(more).replace("internal_rpc", "https");
+    let s = start_with(8501, &hcl(&old, ""), "127.0.0.1:0").await;
+    let dir = tempfile::tempdir().unwrap();
+    let replace = |more: &str| {
+        let hcl = format!("ports {{ https = 8501 }}\n{}", hcl(&new, more));
+        let config = support::config(dir.path(), "", &hcl);
+        let tls = s.tls.as_ref().unwrap();
+        tls.set(https_tls(&config).unwrap().unwrap());
+    };
+    let mut first = over_https(s.addr, old.stranger()).await.unwrap();
+    replace("");
+    over_https(s.addr, old.stranger()).await.unwrap_err();
+    let client = new.stranger();
+    let mut second = over_https(s.addr, Arc::clone(&client)).await.unwrap();
+    replace("verify_incoming = true");
+    // Its session of before does not let it in.
+    over_https(s.addr, client).await.unwrap_err();
+    over_https(s.addr, new.client("client.dc1.consul"))
+        .await
+        .unwrap();
+    // Those that are there keep their rights.
+    ask_https(&mut first).await.unwrap();
+    ask_https(&mut second).await.unwrap();
+}
+
+// req: AGT-001
+// ruling: M13-Q4
+#[tokio::test]
+async fn self_shows_what_is_in_effect() {
+    let s = start("127.0.0.1:0").await;
+    let dir = tempfile::tempdir().unwrap();
+    let new = support::config(
+        dir.path(),
+        "",
+        "log_level = \"debug\"\nnode_name = \"other\"\ndns_config { node_ttl = \"7s\" }",
+    );
+    let shown = async || {
+        let ask = "GET /v1/agent/self HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        let all = read(&mut send(s.addr, ask).await).await;
+        let body = all.split_once("\r\n\r\n").unwrap().1;
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        let debug = &body["DebugConfig"];
+        ["NodeName", "DNSNodeTTL"].map(|k| debug[k].as_str().unwrap().to_owned())
+    };
+    let [name, ttl] = shown().await;
+    assert_eq!(ttl, "0s");
+    let (now, kept) = s.live.now().reloaded(&new);
+    assert!(kept.contains(&"node_name"), "{kept:?}");
+    s.live.set(now);
+    assert_eq!(shown().await, [name, "7s".to_owned()]);
 }

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use clap::ArgMatches;
 use clap::error::ErrorKind;
 
-use crate::agent_ops::{ForceLeave, Join, Keygen, Leave, Maint};
+use crate::agent_ops::{ForceLeave, Join, Keygen, Leave, Maint, Reload};
 use crate::catalog;
 use crate::child::Guard;
 use crate::debug::Debug;
@@ -233,7 +233,11 @@ const TREE: &[Entry] = &[
         ]),
     ),
     waits("peering", PEERING),
-    waits("reload", CLIENTS),
+    (
+        "reload",
+        "Have an agent read its config files again",
+        leaf::<Reload>(),
+    ),
     waits("resource", RECORDING),
     (
         "rtt",

@@ -9,7 +9,9 @@ use imbl::{OrdMap, OrdSet};
 use indexmap::IndexMap;
 use kiyome_core::Clock;
 use sha2::{Digest as _, Sha256};
-use unsu_checks::{Counter, Critical, Event, Plan, Probe, State, Status, Tls, Ttl, Update};
+use unsu_checks::{
+    Counter, Critical, Event, OUTPUT_MAX, Plan, Probe, State, Status, Tls, Ttl, Update,
+};
 use unsu_config::{CheckDefinition, Config, Definition, Secret};
 use unsu_rpc::BODY_MAX_ELEMENTS;
 use unsu_server::{NAME_MAX, TEXT_MAX, check_service, fill_service, short};
@@ -29,8 +31,15 @@ use crate::plan::{Own, Remote};
 /// a sync reads stays below the largest reply (ruling M9-Q11).
 pub const SIZE_MAX: usize = 32 << 20;
 
-/// The most bytes of an output that are kept (`agent.md` §4.3).
-const OUTPUT_MAX: usize = 4096;
+/// The most bytes of an output that are kept (`agent.md` §4.3; agent-operations.md §14).
+#[derive(Clone, Copy)]
+pub(crate) struct OutputMax(pub(crate) usize);
+
+impl Default for OutputMax {
+    fn default() -> Self {
+        Self(OUTPUT_MAX)
+    }
+}
 
 /// What a check takes in memory besides its texts, which is more than the names of its keys in the catalog, and
 /// one with a plan on top (measured; ruling M11-Q17).
@@ -416,6 +425,8 @@ pub(crate) struct Reaped {
 pub struct Local {
     /// The [`fold`]ed name of the node of this agent.
     pub(crate) own: String,
+    /// Of a beat; that of a run is its runner's.
+    pub(crate) output_max: OutputMax,
     services: OrdMap<String, Arc<Service>>,
     checks: OrdMap<String, Arc<Check>>,
     /// When the TTL checks run out, the next first.
@@ -881,9 +892,14 @@ impl Local {
             return Err(Refusal::Failed(text));
         };
         let mut output = output.to_owned();
-        if output.len() > OUTPUT_MAX {
+        // agent-operations.md §14: the smaller number counts.
+        let most = match usize::try_from(old.def.output_max_size) {
+            Ok(own) if own > 0 => own.min(self.output_max.0),
+            _ => self.output_max.0,
+        };
+        if output.len() > most {
             // agent.md §4.3
-            let (all, cut) = (output.len(), output.floor_char_boundary(OUTPUT_MAX));
+            let (all, cut) = (output.len(), output.floor_char_boundary(most));
             output.truncate(cut);
             output = format!("{output} ... (captured {cut} of {all} bytes)");
         }
@@ -1622,6 +1638,8 @@ impl Local {
         })
     }
 }
+
+mod reload;
 
 /// Refuses a registration that brings the size to `size` when `most` is allowed.
 fn fits(size: usize, most: usize) -> Result<(), Refusal> {

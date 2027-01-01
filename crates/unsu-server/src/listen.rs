@@ -89,9 +89,8 @@ pub(crate) fn listener_config(
         // rpc.md §8.1: 5 s by default.
         handshake_timeout: c.limits.rpc_handshake_timeout,
         tls: tls.map(|t| Arc::clone(&t.server)),
-        // rpc.md §8.1: with verify_incoming every plain byte the table does not allow is refused.
-        // Read from the config too, so options built by hand fail closed.
-        require_tls: c.tls.internal_rpc.verify_incoming || tls.is_some_and(|t| t.verify_incoming),
+        // It is fixed once for all; [`Serving::takes`] has what a reload can change.
+        require_tls: false,
         max_conns_per_ip,
         // The system does not refuse this; 1024 is its usual limit.
         max_conns: Some(all_conns(unsu_sys::open_files().unwrap_or(1024))),
@@ -109,8 +108,8 @@ pub(crate) fn listener_config(
 /// is the first accept error; the others are DEBUG lines, as a Go leader comes back every 2.5 s and
 /// an accept that fails is tried again every second. A connection above the limit of all is a WARN
 /// once a minute, and so is a client that is refused, as for want of a certificate (ruling M8-Q29);
-/// not one that sends nothing, which can be a health check.
-pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
+/// not one that sends nothing, which can be a health check. `refused` counts those.
+pub(crate) fn log_reports(refused: Rare) -> impl Fn(Report<Route>) {
     const GO_RAFT: [&str; 4] = [
         GO_RAFT_REASON_0X01,
         GO_RAFT_REASON_0X09,
@@ -120,7 +119,6 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
     let warned = AtomicBool::new(false);
     let failed = AtomicBool::new(false);
     let full = Rare::default();
-    let refused = Rare::default();
     move |report| match (&report.closed, report.peer) {
         (Some(Closed::Accept(e)), _) if !failed.swap(true, Ordering::Relaxed) => {
             // unsu text
@@ -155,13 +153,16 @@ pub(crate) fn log_reports() -> impl Fn(Report<Route>) {
             Some(peer),
         ) => {
             tracing::debug!(?report, "RPC connection");
-            if let Some(left_out) = refused.due() {
-                let reason = closed.to_string();
-                // unsu text
-                tracing::warn!(%peer, left_out, reason = ?logged(&reason), "refused a client on the RPC port");
-            }
+            warn_refused(&refused, peer, &closed.to_string());
         }
         _ => tracing::debug!(?report, "RPC connection"),
+    }
+}
+
+fn warn_refused(refused: &Rare, peer: SocketAddr, reason: &str) {
+    if let Some(left_out) = refused.due() {
+        // unsu text
+        tracing::warn!(%peer, left_out, reason = ?logged(reason), "refused a client on the RPC port");
     }
 }
 
@@ -188,6 +189,11 @@ pub(crate) struct Serving {
     /// The name a Raft peer's certificate must carry, and whether it is checked (rpc.md §8.3).
     name: ServerName<'static>,
     verify_server_hostname: bool,
+    tls: Option<RpcTls>,
+    /// `verify_incoming` of the config, for a server without TLS: options built by hand fail closed.
+    verify_incoming: bool,
+    /// As [`log_reports`] has it.
+    refused: Rare,
     /// How long a `0x55` connection may take for its length prefix.
     prefix_deadline: Duration,
     /// How long a `0x55` connection may stay open after its length prefix.
@@ -203,6 +209,7 @@ impl Serving {
         raft_budget: Arc<Semaphore>,
         c: &Config,
         tls: Option<&RpcTls>,
+        refused: Rare,
     ) -> Self {
         Self {
             server,
@@ -220,6 +227,9 @@ impl Serving {
             // From the config too: without TLS, `authorize_server_conn` then refuses.
             verify_server_hostname: c.tls.internal_rpc.verify_server_hostname
                 || tls.is_some_and(|t| t.verify_server_hostname),
+            tls: tls.cloned(),
+            verify_incoming: c.tls.internal_rpc.verify_incoming,
+            refused,
             // ruling: M4c-Q48 (amended): the length prefix within limits.rpc_handshake_timeout
             // (rpc.md §8.1, 5 s).
             prefix_deadline: c.limits.rpc_handshake_timeout,
@@ -230,10 +240,23 @@ impl Serving {
             write_deadline: c.limits.rpc_client_timeout,
         }
     }
+
+    /// Whether `conn` may speak: with `verify_incoming` a plain one may not (rpc.md §8.1), as of its
+    /// beginning.
+    fn takes(&self, conn: &Conn<Route>) -> bool {
+        let verifies = |t: &RpcTls| t.verify_incoming();
+        let needs_tls = self.tls.as_ref().map_or(self.verify_incoming, verifies);
+        conn.tls.is_some() || !needs_tls
+    }
 }
 
 impl Handler<Route> for Serving {
     async fn handle(&self, conn: Conn<Route>) {
+        if !self.takes(&conn) {
+            // unsu text
+            let reason = "TLS is required, as verify_incoming is on";
+            return warn_refused(&self.refused, conn.peer, reason);
+        }
         match conn.route {
             Route::Rpc => {
                 let mut cfg = session_config(Arc::clone(&self.budget), self.write_deadline);

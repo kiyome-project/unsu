@@ -15,6 +15,7 @@ kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
 nix.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["signal"] }
@@ -46,8 +47,8 @@ kiyome-xtask.workspace = true
 nix = { workspace = true, features = ["signal"] }
 predicates.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
-rustls.workspace = true
 serde.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tokio-util.workspace = true
 unsu-rpc.workspace = true
 unsu-structs.workspace = true

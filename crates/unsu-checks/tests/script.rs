@@ -113,6 +113,33 @@ async fn ends_and_outputs() {
     assert_eq!(run(&runner, &nul).await.0, Status::Critical);
 }
 
+// req: CHK-001 (agent-operations.md §14)
+#[tokio::test]
+async fn the_table_of_outputs() {
+    let _one = alone();
+    let runner = local().output_max(8000);
+    let of = |most: u32| {
+        let text = "seq -w 0 2499"; // 2500 lines of 5 bytes
+        let args = json!(["/bin/sh", "-c", text]);
+        plan(&json!({"ScriptArgs": args, "Interval": "1h", "OutputMaxSize": most}))
+    };
+    let all: Vec<_> = (0..2500).map(|n| format!("{n:04}\n")).collect();
+    let all = all.concat();
+    for (own, kept) in [(10, 10), (5000, 5000), (9000, 8000), (0, 8000)] {
+        let end = &all[all.len() - kept..];
+        let want = format!("Captured {kept} of 12500 bytes\n...\n{end}");
+        let got = run(&runner, &of(own)).await;
+        assert_eq!(got, (Status::Passing, want), "{own}");
+    }
+    runner.discard(true);
+    assert_eq!(run(&runner, &of(0)).await, (Status::Passing, String::new()));
+    let fails = run(&runner, &script("echo why; exit 2", 2 * S)).await;
+    assert_eq!(fails, (Status::Critical, String::new()));
+    runner.discard(false);
+    let says = run(&runner, &script("echo why", 2 * S)).await;
+    assert_eq!(says, (Status::Passing, "why\n".to_owned()));
+}
+
 // req: CHK-001 (checks.md §6.1)
 #[tokio::test]
 async fn the_process_is_the_recorded_one() {

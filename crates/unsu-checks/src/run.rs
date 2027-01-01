@@ -2,7 +2,8 @@
 
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -13,7 +14,9 @@ use tracing::{error, warn};
 use crate::docker::Docker;
 use crate::script::Scripts;
 use crate::tls::Connector;
-use crate::{Net, Plan, Probe, State, Status, TlsFiles, grpc, h2ping, http, script, tcp, udp};
+use crate::{
+    Net, OUTPUT_MAX, Plan, Probe, State, Status, TlsFiles, grpc, h2ping, http, script, tcp, udp,
+};
 
 /// The most programs and Docker runs at once (ruling M11-Q13).
 const PROGRAMS: usize = 64;
@@ -37,9 +40,14 @@ pub trait Runs: Send + Sync {
 /// M11-Q10).
 pub struct Runner {
     net: Arc<dyn Net>,
-    tls: Connector,
+    /// Each run takes the one of its beginning.
+    tls: RwLock<Arc<Connector>>,
     docker: Docker,
     scripts: Scripts,
+    /// The most bytes of an output that are kept.
+    output_max: usize,
+    /// Whether none is kept.
+    discards: AtomicBool,
     /// Whether the agent stops. Each run of a program has a receiver until its group has ended.
     stops: watch::Sender<bool>,
 }
@@ -54,9 +62,11 @@ impl Runner {
         let host = std::env::var("DOCKER_HOST").unwrap_or_default();
         Ok(Self {
             net,
-            tls,
+            tls: RwLock::new(Arc::new(tls)),
             docker: Docker::new(&host),
             scripts: Scripts::default(),
+            output_max: OUTPUT_MAX,
+            discards: AtomicBool::new(false),
             stops: watch::Sender::new(false),
         })
     }
@@ -66,6 +76,32 @@ impl Runner {
     pub fn docker_host(mut self, host: &str) -> Self {
         self.docker = Docker::new(host);
         self
+    }
+
+    /// Keeps so many bytes of an output at most, instead of [`OUTPUT_MAX`]; those of Docker checks stay as they
+    /// are (`checks.md` §7).
+    #[must_use]
+    pub fn output_max(mut self, bytes: usize) -> Self {
+        self.output_max = bytes;
+        self
+    }
+
+    /// Whether the runs from now on have no output, but for their status (agent-operations.md §14).
+    pub fn discard(&self, all: bool) {
+        self.discards.store(all, Ordering::Relaxed);
+    }
+
+    /// The most bytes of an output of `plan`: the smaller number counts (agent-operations.md §14).
+    fn most(&self, plan: &Plan) -> usize {
+        match plan.output_max {
+            0 => self.output_max,
+            own => own.min(self.output_max),
+        }
+    }
+
+    /// Uses `tls` for each run from now on (ruling M13-Q13).
+    pub fn replace_tls(&self, tls: Connector) {
+        *self.tls.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(tls);
     }
 
     /// Kills the groups of all scripts that run, and waits at most 1 s for their end; none starts after it.
@@ -90,22 +126,25 @@ impl Runs for Runner {
     fn run<'a>(&'a self, plan: &'a Plan) -> Pin<Box<dyn Future<Output = State> + Send + 'a>> {
         let net = &*self.net;
         let deadline = Instant::now() + plan.timeout;
-        let tls = &self.tls;
-        match &plan.probe {
-            Probe::Http { .. } => Box::pin(http::run(net, tls, plan, deadline)),
+        let tls = Arc::clone(&self.tls.read().unwrap_or_else(PoisonError::into_inner));
+        let most = self.most(plan);
+        let run: Pin<Box<dyn Future<Output = State> + Send + 'a>> = match &plan.probe {
+            Probe::Http { .. } => {
+                Box::pin(async move { http::run(net, &tls, plan, most, deadline).await })
+            }
             Probe::Tcp { addr, tls: how } => {
-                Box::pin(tcp::run(net, tls, addr, how.as_ref(), deadline))
+                Box::pin(async move { tcp::run(net, &tls, addr, how.as_ref(), deadline).await })
             }
             Probe::Udp { addr } => Box::pin(udp::run(net, addr, deadline)),
             Probe::Grpc { addr, tls: how } => {
-                Box::pin(grpc::run(net, tls, addr, how.as_ref(), deadline))
+                Box::pin(async move { grpc::run(net, &tls, addr, how.as_ref(), deadline).await })
             }
             Probe::H2Ping { addr, tls: how } => {
-                Box::pin(h2ping::run(net, tls, addr, how.as_ref(), deadline))
+                Box::pin(async move { h2ping::run(net, &tls, addr, how.as_ref(), deadline).await })
             }
             Probe::Script { args } => Box::pin(async move {
                 let (scripts, stops) = (self.scripts.clone(), self.stops.subscribe());
-                let run = script::run(scripts, args.clone(), plan.clone(), deadline, stops);
+                let run = script::run(scripts, args.clone(), (plan.timeout, most), deadline, stops);
                 // A task of its own: it holds the program to its timeout, and hears that the agent stops, also
                 // if nobody polls this.
                 let ended = AbortOnDropHandle::new(tokio::spawn(run)).await;
@@ -131,7 +170,16 @@ impl Runs for Runner {
                     }
                 })
             }
+        };
+        if !self.discards.load(Ordering::Relaxed) {
+            return run;
         }
+        Box::pin(async move {
+            State {
+                output: String::new(),
+                ..run.await
+            }
+        })
     }
 }
 

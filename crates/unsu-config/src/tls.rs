@@ -6,18 +6,29 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{ResolvesClientCert, Resumption, WebPkiServerVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
-use rustls::server::{ResolvesServerCertUsingSni, WebPkiClientVerifier};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::server::{
+    ClientHello, NoServerSessionStorage, ResolvesServerCert, WebPkiClientVerifier,
+};
+use rustls::sign::CertifiedKey;
 use rustls::version::{TLS12, TLS13};
-use rustls::{ClientConfig, RootCertStore, ServerConfig, SupportedProtocolVersion};
+use rustls::{
+    ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore, ServerConfig,
+    SignatureScheme, SupportedProtocolVersion,
+};
 
 use crate::config::{Config, Tls, check_tls_min_version};
 use crate::error::ConfigError;
+use crate::live::Live;
 use crate::{dir_files, read_bytes, refuse};
 
-/// The server and client TLS configs of the RPC port.
+/// The server and client TLS configs of the RPC port. Clones share what [`RpcTls::replace`] changes.
+#[derive(Clone)]
 pub struct RpcTls {
     /// Accepts `0x03` connections; requires a client certificate when
     /// `verify_incoming` is set, and asks for one (verifying it when sent)
@@ -28,17 +39,31 @@ pub struct RpcTls {
     pub client: Arc<ClientConfig>,
     /// `server.<datacenter>.<domain without the trailing dot>` (M4c-Q22).
     pub server_name: ServerName<'static>,
-    /// `tls.internal_rpc.verify_incoming`.
-    pub verify_incoming: bool,
     /// `tls.internal_rpc.verify_server_hostname`.
     pub verify_server_hostname: bool,
+    /// What `server` and `client` use.
+    pub keys: Live<RpcKeys>,
+}
+
+impl RpcTls {
+    /// `tls.internal_rpc.verify_incoming`.
+    #[must_use]
+    pub fn verify_incoming(&self) -> bool {
+        self.keys.now().verify_incoming
+    }
+
+    /// Takes the certificate with its key, the CAs and `verify_incoming` of `new` for each handshake
+    /// from now on (ruling M13-Q13). Connections that are there stay as they are.
+    pub fn replace(&self, new: &Self) {
+        self.keys.set(new.keys.now());
+    }
 }
 
 impl fmt::Debug for RpcTls {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RpcTls")
             .field("server_name", &self.server_name)
-            .field("verify_incoming", &self.verify_incoming)
+            .field("verify_incoming", &self.verify_incoming())
             .field("verify_server_hostname", &self.verify_server_hostname)
             .finish_non_exhaustive()
     }
@@ -48,12 +73,20 @@ impl fmt::Debug for RpcTls {
 /// (ruling M9-Q4).
 #[must_use]
 pub fn no_own_certificate(c: &Config) -> bool {
-    let t = &c.tls.internal_rpc;
-    !c.server
+    shows_none(c.server, &c.tls.internal_rpc)
+}
+
+fn shows_none(server: bool, t: &Tls) -> bool {
+    !server
         && t.verify_outgoing
         && !t.verify_incoming
         && t.cert_file.is_none()
         && t.key_file.is_none()
+}
+
+/// Whether [`rpc_tls`] gives one for an agent with `t` as its `tls.internal_rpc`.
+pub(crate) fn has_rpc_tls(server: bool, t: &Tls) -> bool {
+    (t.cert_file.is_some() && t.key_file.is_some()) || shows_none(server, t)
 }
 
 /// The RPC TLS configs of `c`, or `None` unless `tls.internal_rpc` (with
@@ -78,30 +111,68 @@ pub fn rpc_tls(c: &Config) -> Result<Option<RpcTls>, ConfigError> {
     };
     // ruling: M4c-Q22. A Raft peer's certificate name is checked (rpc.md §8.3), so it is
     // asked for and verified when sent; a client without one is still accepted.
-    let server = m.server(t.verify_incoming, t.verify_server_hostname)?;
-    let client = ClientConfig::builder_with_provider(m.provider)
-        .with_protocol_versions(m.versions)
-        .map_err(|e| m.pair.invalid(&e))?
-        .with_root_certificates(m.roots)
-        .with_client_auth_cert(m.chain, m.key)
-        .map_err(|e| m.pair.invalid(&e))?;
-    named(c, server, client).map(Some)
+    let clients = m.clients(t.verify_incoming, t.verify_server_hostname)?;
+    let own = CertifiedKey::from_der(m.chain, m.key, &m.provider);
+    let own = own.map_err(|e| m.pair.invalid(&e))?;
+    let servers = WebPkiServerVerifier::builder_with_provider(m.roots, Arc::clone(&m.provider));
+    let servers = servers.build().map_err(|e| m.pair.invalid(&e))?;
+    let invalid = |e: rustls::Error| m.pair.invalid(&e);
+    with_keys(
+        c,
+        m.provider,
+        m.versions,
+        Some(own),
+        clients,
+        servers,
+        invalid,
+    )
+    .map(Some)
 }
 
-/// `server` and `client` with what `c` says beside.
-fn named(c: &Config, server: ServerConfig, client: ClientConfig) -> Result<RpcTls, ConfigError> {
+/// The RPC TLS configs of `c` that use the keys given here until they are replaced.
+fn with_keys(
+    c: &Config,
+    provider: Arc<CryptoProvider>,
+    versions: &[&'static SupportedProtocolVersion],
+    own: Option<CertifiedKey>,
+    clients: Arc<dyn ClientCertVerifier>,
+    servers: Arc<dyn ServerCertVerifier>,
+    invalid: impl Fn(rustls::Error) -> ConfigError,
+) -> Result<RpcTls, ConfigError> {
     let name = format!("server.{}.{}", c.datacenter, c.domain.trim_end_matches('.'));
     let server_name = ServerName::try_from(name.as_str())
         // unsu text
         .map_err(|_| ConfigError::Invalid(format!("RPC server name {name} is not a DNS name")))?
         .to_owned();
     let t = &c.tls.internal_rpc;
+    let keys = Live::from(RpcKeys {
+        own: own.map(Arc::new),
+        clients,
+        servers,
+        verify_incoming: t.verify_incoming,
+    });
+    let current = Arc::new(Current(keys.clone()));
+    let mut server = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(versions)
+        .map_err(&invalid)?
+        .with_client_cert_verifier(Arc::clone(&current) as _)
+        .with_cert_resolver(Arc::clone(&current) as _);
+    // ruling: M13-Q20: a session that goes on shows no certificate, so new CAs would not count for it.
+    server.session_storage = Arc::new(NoServerSessionStorage {});
+    server.send_tls13_tickets = 0;
+    let mut client = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(versions)
+        .map_err(&invalid)?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::clone(&current) as _)
+        .with_client_cert_resolver(current);
+    client.resumption = Resumption::disabled();
     Ok(RpcTls {
         server: Arc::new(server),
         client: Arc::new(client),
         server_name,
-        verify_incoming: t.verify_incoming,
         verify_server_hostname: t.verify_server_hostname,
+        keys,
     })
 }
 
@@ -110,20 +181,137 @@ fn without_certificate(c: &Config) -> Result<RpcTls, ConfigError> {
     const BLOCK: &str = "tls.internal_rpc";
     let t = &c.tls.internal_rpc;
     let versions = versions(BLOCK, t)?;
-    let roots = roots(BLOCK, t, "verify_outgoing")?;
-    let invalid = |e: rustls::Error| ConfigError::Invalid(format!("{BLOCK}: {e}")); // unsu text
+    let roots = Arc::new(roots(BLOCK, t, "verify_outgoing")?);
+    let invalid = |e: &dyn fmt::Display| ConfigError::Invalid(format!("{BLOCK}: {e}")); // unsu text
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let client = ClientConfig::builder_with_provider(Arc::clone(&provider))
-        .with_protocol_versions(versions)
-        .map_err(invalid)?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let server = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(versions)
-        .map_err(invalid)?
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(ResolvesServerCertUsingSni::new()));
-    named(c, server, client)
+    let servers = WebPkiServerVerifier::builder_with_provider(roots, Arc::clone(&provider));
+    let servers = servers.build().map_err(|e| invalid(&e))?;
+    let clients = WebPkiClientVerifier::no_client_auth();
+    with_keys(c, provider, versions, None, clients, servers, |e| {
+        invalid(&e)
+    })
+}
+
+/// What a reload replaces in the TLS of the RPC port.
+pub struct RpcKeys {
+    /// `None` with [`no_own_certificate`].
+    own: Option<Arc<CertifiedKey>>,
+    clients: Arc<dyn ClientCertVerifier>,
+    servers: Arc<dyn ServerCertVerifier>,
+    verify_incoming: bool,
+}
+
+/// Asks for the keys of now at each step of a handshake, as kiyome-rpc takes the configs only once. A
+/// handshake across a replacement ends by the old or the new ones, or not at all.
+struct Current(Live<RpcKeys>);
+
+impl fmt::Debug for Current {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the keys of the RPC port")
+    }
+}
+
+impl ResolvesServerCert for Current {
+    fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        self.0.now().own.clone()
+    }
+}
+
+impl ResolvesClientCert for Current {
+    fn resolve(&self, _: &[&[u8]], _: &[SignatureScheme]) -> Option<Arc<CertifiedKey>> {
+        self.0.now().own.clone()
+    }
+
+    fn has_certs(&self) -> bool {
+        self.0.now().own.is_some()
+    }
+}
+
+impl ClientCertVerifier for Current {
+    fn offer_client_auth(&self) -> bool {
+        self.0.now().clients.offer_client_auth()
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        self.0.now().clients.client_auth_mandatory()
+    }
+
+    /// None: a client then shows the certificate it has (RFC 5246 §7.4.4, RFC 8446 §4.2.4).
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        now: UnixTime,
+    ) -> Result<ClientCertVerified, rustls::Error> {
+        let clients = &self.0.now().clients;
+        clients.verify_client_cert(end_entity, intermediates, now)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let clients = &self.0.now().clients;
+        clients.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let clients = &self.0.now().clients;
+        clients.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.now().clients.supported_verify_schemes()
+    }
+}
+
+impl ServerCertVerifier for Current {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let servers = &self.0.now().servers;
+        servers.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let servers = &self.0.now().servers;
+        servers.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let servers = &self.0.now().servers;
+        servers.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.now().servers.supported_verify_schemes()
+    }
 }
 
 /// The TLS config of the HTTPS listeners of `c`, or `None` when `ports.https` is 0 or below
@@ -141,7 +329,13 @@ pub fn https_tls(c: &Config) -> Result<Option<Arc<ServerConfig>>, ConfigError> {
     let Some(m) = material("tls.https", t, ca_for)? else {
         return Err(no_https_pair());
     };
-    let mut server = m.server(t.verify_incoming, false)?;
+    let clients = m.clients(t.verify_incoming, false)?;
+    let mut server = ServerConfig::builder_with_provider(m.provider)
+        .with_protocol_versions(m.versions)
+        .map_err(|e| m.pair.invalid(&e))?
+        .with_client_cert_verifier(clients)
+        .with_single_cert(m.chain, m.key)
+        .map_err(|e| m.pair.invalid(&e))?;
     server.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Some(Arc::new(server)))
 }
@@ -229,10 +423,14 @@ impl Pair<'_> {
 }
 
 impl Material<'_> {
-    /// A server that demands a client certificate of the CA when `required`, and takes a client
-    /// without one, but verifies one that is sent, when only `asked`.
-    fn server(&self, required: bool, asked: bool) -> Result<ServerConfig, ConfigError> {
-        let verifier = if required || asked {
+    /// Demands a client certificate of the CA when `required`, and takes a client without one, but
+    /// verifies one that is sent, when only `asked`.
+    fn clients(
+        &self,
+        required: bool,
+        asked: bool,
+    ) -> Result<Arc<dyn ClientCertVerifier>, ConfigError> {
+        Ok(if required || asked {
             let client_certs = WebPkiClientVerifier::builder_with_provider(
                 Arc::clone(&self.roots),
                 Arc::clone(&self.provider),
@@ -245,13 +443,7 @@ impl Material<'_> {
             client_certs.build().map_err(|e| self.pair.invalid(&e))?
         } else {
             WebPkiClientVerifier::no_client_auth()
-        };
-        ServerConfig::builder_with_provider(Arc::clone(&self.provider))
-            .with_protocol_versions(self.versions)
-            .map_err(|e| self.pair.invalid(&e))?
-            .with_client_cert_verifier(verifier)
-            .with_single_cert(self.chain.clone(), self.key.clone_key())
-            .map_err(|e| self.pair.invalid(&e))
+        })
     }
 }
 

@@ -79,7 +79,7 @@ const MOST: u64 = 512 << 20;
 const SPARE: u64 = 64 << 20;
 /// The most bytes of one answer, or of one interval of the metrics (unsu value).
 const PAGE: usize = 64 << 20;
-/// The most [`weight`] of them (unsu value): that of the members of some 30 000 nodes, and at most some 400 MB of
+/// The most [`weight`] of them (unsu value): that of the members of some 25 000 nodes, and at most some 400 MB of
 /// memory.
 const VALUES: u64 = 2_000_000;
 /// The longest line of the log (unsu value).

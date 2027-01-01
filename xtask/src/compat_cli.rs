@@ -31,7 +31,7 @@ struct Args {
 }
 
 /// `unsu WORD -h` for the commands of later phases (rulings M7-Q6 and Q36). Whoever builds one takes it out.
-const WAITING: [&str; 15] = [
+const WAITING: [&str; 14] = [
     "acl",
     "config",
     "connect",
@@ -42,7 +42,6 @@ const WAITING: [&str; 15] = [
     "login",
     "logout",
     "peering",
-    "reload",
     "resource",
     "tls",
     "troubleshoot",

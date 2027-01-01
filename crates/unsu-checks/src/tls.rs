@@ -30,7 +30,7 @@ pub struct TlsFiles {
 }
 
 /// Makes connections with TLS.
-pub(crate) struct Connector {
+pub struct Connector {
     config: ClientConfig,
     /// Without the agent's own certificate.
     without: ClientConfig,
@@ -39,7 +39,10 @@ pub(crate) struct Connector {
 
 impl Connector {
     /// Reads the certificates of the system, if there are no others.
-    pub(crate) fn new(files: TlsFiles) -> io::Result<Self> {
+    ///
+    /// # Errors
+    /// A CA, a certificate or a key that is none.
+    pub fn new(files: TlsFiles) -> io::Result<Self> {
         let mut roots = RootCertStore::empty();
         if files.ca.is_empty() {
             let found = rustls_native_certs::load_native_certs();

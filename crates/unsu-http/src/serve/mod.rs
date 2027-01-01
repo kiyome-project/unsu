@@ -47,6 +47,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt as _;
 use tracing::{debug, warn};
+use unsu_config::Live;
 use unsu_server::{Conns, Full, Rare};
 
 use self::timed::{Exchange, Timed};
@@ -96,7 +97,8 @@ pub struct Listener {
     pub tcp: TcpListener,
     /// Set for HTTPS. Its ALPN names must be `http/1.1` alone, as `unsu_config::https_tls` has
     /// them: nothing else is spoken here (ruling M5-Q14).
-    pub tls: Option<Arc<rustls::ServerConfig>>,
+    /// Each connection takes the one of its beginning.
+    pub tls: Option<Live<rustls::ServerConfig>>,
 }
 
 /// The running listeners. Without [`HttpServer::shutdown`] they run on.
@@ -112,8 +114,9 @@ impl HttpServer {
     /// Outside of a tokio runtime.
     #[must_use]
     pub fn start(listeners: Vec<Listener>, api: Api) -> Self {
+        let live = api.live.clone();
         let limits = ConnLimits {
-            per_client: api.config.limits.http_max_conns_per_client,
+            per_client: Arc::new(move || live.now().limits.http_max_conns_per_client),
             // The system does not refuse this; 1024 is its usual limit.
             all: all_conns(unsu_sys::open_files().unwrap_or(1024)),
             handshake: api.config.limits.https_handshake_timeout,
@@ -137,10 +140,10 @@ impl HttpServer {
 }
 
 /// What the config says about connections.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct ConnLimits {
-    /// The connections of one client; 0 is no limit.
-    pub per_client: u32,
+    /// The connections of one client; 0 is no limit. Asked for each new one.
+    pub per_client: Arc<dyn Fn() -> u32 + Send + Sync>,
     /// The connections of all clients.
     pub all: u64,
     /// The time for the TLS handshake.
@@ -205,8 +208,10 @@ impl Accepting {
             let Ok(conn) = prepare(&tcp, client) else {
                 continue;
             };
-            let limits = self.limits;
-            let taken = self.conns.take(client.ip(), limits.per_client, limits.all);
+            let limits = &self.limits;
+            let taken = self
+                .conns
+                .take(client.ip(), (limits.per_client)(), limits.all);
             let place = match taken {
                 Ok(place) => place,
                 Err(full) => {
@@ -228,7 +233,7 @@ impl Accepting {
             };
             let served = serve_conn(
                 tcp,
-                listener.tls.clone(),
+                listener.tls.as_ref().map(Live::now),
                 conn,
                 self.app.clone(),
                 limits.handshake,
@@ -416,6 +421,7 @@ mod tests {
     use tokio_rustls::rustls::server::WebPkiClientVerifier;
     use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
     use tokio_util::sync::CancellationToken;
+    use unsu_config::Live;
 
     use super::{
         ConnLimits, HttpServer, Listener, NoDeadline, all_conns, prepare, serve_conn, start_with,
@@ -670,13 +676,13 @@ mod tests {
         for tls in tls {
             let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
             addrs.push(tcp.local_addr().unwrap());
-            let tls = tls.clone();
+            let tls = tls.clone().map(Live::from);
             listeners.push(Listener { tcp, tls });
         }
         let stopping = CancellationToken::new();
         let (app, waiting) = app(&stopping);
         let limits = ConnLimits {
-            per_client,
+            per_client: Arc::new(move || per_client),
             all,
             handshake: 5 * S,
         };
@@ -1021,7 +1027,7 @@ mod tests {
         let tcp = TcpListener::from_std(OwnedFd::from(tcp).into()).unwrap();
         let log = logged(async {
             let limits = ConnLimits {
-                per_client: 0,
+                per_client: Arc::new(|| 0),
                 all: u64::MAX,
                 handshake: S,
             };

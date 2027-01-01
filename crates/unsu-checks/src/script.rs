@@ -17,7 +17,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use tracing::error;
 
 use crate::out::{Tail, captured, short, system, time, timed_out};
-use crate::{Plan, State, Status};
+use crate::{State, Status};
 
 /// How long a killed process may take to end: one that waits for a disk does not hear a signal.
 const END: Duration = Duration::from_millis(500);
@@ -132,7 +132,7 @@ impl Drop for Watched {
 pub(crate) async fn run(
     scripts: Scripts,
     args: Vec<String>,
-    plan: Plan,
+    (most_time, most_bytes): (Duration, usize),
     deadline: Instant,
     mut stops: watch::Receiver<bool>,
 ) -> State {
@@ -143,10 +143,10 @@ pub(crate) async fn run(
     if args.first().is_none_or(String::is_empty) {
         return critical("exec: no command".to_owned());
     }
-    let mut tail = Tail::new(plan.output_max);
-    let key = (args, plan.timeout);
+    let mut tail = Tail::new(most_bytes);
+    let key = (args, most_time);
     if scripts.has_left(&key) {
-        let late = timed_out(plan.timeout, tail);
+        let late = timed_out(most_time, tail);
         // unsu text, as for Docker
         return critical(format!(
             "{late} (the program of an earlier run has not ended)"
@@ -159,7 +159,7 @@ pub(crate) async fn run(
     };
     // It is never closed.
     let Ok(Ok(place)) = place else {
-        let time = time(plan.timeout);
+        let time = time(most_time);
         // unsu text
         let why = format!(
             "Timed out ({time}) waiting to start: {PROGRAMS} programs of checks run or hang"
@@ -182,7 +182,7 @@ pub(crate) async fn run(
         Ok(Ok(Some(started))) => started,
         Ok(Err(why)) => return critical(why),
         Ok(Ok(None)) if *stops.borrow() => return critical(STOPS.to_owned()),
-        Ok(Ok(None)) | Err(_) => return critical(timed_out(plan.timeout, tail)),
+        Ok(Ok(None)) | Err(_) => return critical(timed_out(most_time, tail)),
     };
     let work = timeout_at(deadline, async {
         let mut part = vec![0; 8 << 10];
@@ -211,7 +211,7 @@ pub(crate) async fn run(
     let _ = timeout(END, group.end()).await;
     critical(match ended {
         None => STOPS.to_owned(),
-        Some(_) => timed_out(plan.timeout, tail),
+        Some(_) => timed_out(most_time, tail),
     })
 }
 
@@ -297,7 +297,7 @@ mod tests {
     use tokio::task::JoinSet;
 
     use super::*;
-    use crate::Probe;
+    use crate::OUTPUT_MAX;
 
     const S: Duration = Duration::from_secs(1);
 
@@ -332,10 +332,9 @@ mod tests {
         stops: &watch::Sender<bool>,
     ) -> impl Future<Output = State> + Send + 'static {
         let args = vec!["true".to_owned(), name.to_owned()];
-        let probe = Probe::Script { args: args.clone() };
-        let plan = Plan::new(probe, S, timeout, 0);
         let deadline = Instant::now() + timeout;
-        run(scripts.clone(), args, plan, deadline, stops.subscribe())
+        let most = (timeout, OUTPUT_MAX);
+        run(scripts.clone(), args, most, deadline, stops.subscribe())
     }
 
     async fn all_are_free(scripts: &Scripts) {

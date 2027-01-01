@@ -15,7 +15,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 use tokio::time::Instant;
-use unsu_checks::{Plan, Status, TlsFiles};
+use unsu_checks::{Connector, Plan, Status, TlsFiles};
 
 const MS: Duration = Duration::from_millis(1);
 
@@ -439,6 +439,14 @@ async fn the_last_4096_bytes() {
         let net = Fake::always(vec![answer("200 OK", body, "")]);
         let plan = definition("http://h/", &json!({"OutputMaxSize": max}));
         let (_, output) = run(&runner(&net), &plan).await;
+        assert_eq!(output, format!("HTTP GET http://h/: 200 OK Output: {want}"));
+    }
+    // agent-operations.md §14
+    for (max, kept) in [(0, 8000), (9000, 8000), (5000, 5000)] {
+        let net = Fake::always(vec![answer("200 OK", &long, "")]);
+        let plan = definition("http://h/", &json!({"OutputMaxSize": max}));
+        let (_, output) = run(&runner(&net).output_max(8000), &plan).await;
+        let want = &long[16000 - kept..];
         assert_eq!(output, format!("HTTP GET http://h/: 200 OK Output: {want}"));
     }
 }
@@ -922,7 +930,9 @@ async fn tls_is_the_recorded_one() {
         ("== agent ca", pki.files(false)),
     ] {
         let net = target(&pki);
-        let runner = runner_with(&net, files);
+        // ruling: M13-Q13: another agent's until a reload.
+        let runner = runner_with(&net, Pki::new("10.0.0.9").files(true));
+        runner.replace_tls(Connector::new(files).unwrap());
         let rows = http_rows("c1tls-1.txt", agent);
         assert_eq!(rows.len(), 4);
         let seen = recorded_tls(agent);

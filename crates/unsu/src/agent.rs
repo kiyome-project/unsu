@@ -22,16 +22,18 @@ use tempfile::TempDir;
 use tokio::net::{TcpListener, TcpSocket, UdpSocket};
 use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 use unsu_agent::{Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream};
-use unsu_checks::{Places, Runner, SOCKETS, System, TlsFiles};
+use unsu_checks::{Places, Runner, Runs, SOCKETS, System, TlsFiles};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
-use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_config::{
+    Config, ConfigError, Flags, Format, Live, Loaded, RpcTls, Secret, Source, Sources, load,
+};
 use unsu_dns::{Dns, DnsServer};
-use unsu_http::{Api, HttpServer, Listener};
+use unsu_http::{Api, HttpServer, Listener, Operate as _};
 use unsu_server::{
     Bootstrap, Gossip, GossipOptions, GossipSockets, NodeOptions, ServerNode, StartError,
     start_warnings,
@@ -41,6 +43,7 @@ use unsu_telemetry::metrics;
 use crate::logfile::LogFile;
 use crate::logging::{self, Form, Log};
 use crate::operate::Process;
+use crate::reload::Reload;
 
 /// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
 /// (unsu value).
@@ -56,7 +59,6 @@ const PLACES: u64 = 1024;
 /// The agent flags of `fixtures/cli/golden/help-agent.stdout` that unsu does not have.
 const UNSUPPORTED: &[&str] = &[
     "auto-reload-config",
-    "check_output_max_size",
     "default-query-time",
     "disable-host-node-id",
     "grpc-port",
@@ -235,6 +237,9 @@ pub(crate) struct Args {
     /// How many full log files stay; 0, the default, for all, and none below 0
     #[arg(long, value_name = "N")]
     log_rotate_max_files: Option<i64>,
+    /// The most bytes of the output of a check that are kept; 4096 by default
+    #[arg(long = "check_output_max_size", value_name = "BYTES")]
+    check_output_max_size: Option<i64>,
 }
 
 impl Args {
@@ -294,6 +299,7 @@ impl Args {
                 log_rotate_bytes: self.log_rotate_bytes,
                 log_rotate_duration: self.log_rotate_duration,
                 log_rotate_max_files: self.log_rotate_max_files,
+                check_output_max_size: self.check_output_max_size,
             },
         }
     }
@@ -335,12 +341,13 @@ fn signals() -> io::Result<mpsc::Receiver<Signal>> {
     Ok(rx)
 }
 
-/// The next signal that ends the agent. Without its handler a SIGHUP would, too.
-async fn ending(signals: &mut mpsc::Receiver<Signal>) -> Signal {
+/// The next signal that ends the agent. A SIGHUP goes to `reloads`, which keeps one until somebody looks.
+async fn ending(signals: &mut mpsc::Receiver<Signal>, reloads: &Notify) -> Signal {
     loop {
         match signals.recv().await {
             Some(Signal::Hangup) => {
-                warn!("SIGHUP: unsu cannot reload its config yet, nothing changes");
+                info!("caught SIGHUP");
+                reloads.notify_one();
             }
             Some(s) => return s,
             None => std::future::pending().await,
@@ -426,6 +433,7 @@ async fn serve(
 ) -> ExitCode {
     let runner = Arc::clone(runner);
     let (rt, is_dev) = (Handle::current(), dev.is_some());
+    let reloads = Arc::new(Notify::new());
     let (starting, cut_short) = oneshot::channel::<()>();
     // On a thread of its own: it reads the log and the snapshot in synchronous calls, and with one
     // CPU no signal would arrive meanwhile (ruling M4d-Q106).
@@ -439,7 +447,7 @@ async fn serve(
     });
     let agent = tokio::select! {
         agent = &mut start => agent,
-        s = ending(&mut signals) => {
+        s = ending(&mut signals, &reloads) => {
             warn!(signal = ?s, "ending during the start");
             drop(starting);
             // Every write of a start is crash-safe, so only `-dev`, which removes them, waits.
@@ -450,7 +458,7 @@ async fn serve(
         }
     };
     match agent {
-        Ok(Some(agent)) => agent.run_until(signals).await,
+        Ok(Some(agent)) => agent.run_until(signals, reloads).await,
         // The reason is on stderr; a panic's too.
         Ok(None) | Err(_) => ExitCode::FAILURE,
     }
@@ -464,14 +472,13 @@ async fn start(
     log: Log,
     runner: &RunnerSlot,
 ) -> Option<Agent> {
-    let ready = configure(&sources, dev).and_then(|loaded| {
+    let ready = configure(&sources, dev.clone()).and_then(|loaded| {
         let env = Env::system().map_err(|e| e.to_string())?;
         begin(&log, &loaded.config, &env)?;
         Ok((loaded, env))
     });
-    drop(sources);
     let (loaded, env) = ready.map_err(|why| log.say(refused(&why))).ok()?;
-    let agent = Agent::start(loaded, env, runner, log.clone()).await;
+    let agent = Agent::start(loaded, env, runner, log.clone(), (sources, dev)).await;
     agent
         .map_err(|e| error!("the agent does not start: {e}"))
         .ok()
@@ -493,7 +500,7 @@ fn begin(log: &Log, config: &Config, env: &Env) -> Result<(), String> {
 ///
 /// # Errors
 /// Why the agent cannot run with it.
-fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> {
+pub(crate) fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> {
     let mut loaded = load(sources).map_err(|e| e.refusal())?;
     let config = &mut loaded.config;
     let private = unsu_sys::private_ipv4()
@@ -514,7 +521,7 @@ fn configure(sources: &Sources, dev: Option<PathBuf>) -> Result<Loaded, String> 
 }
 
 /// Logs what the operator should know of a config, never a value of an ignored key.
-fn report(loaded: &Loaded) {
+pub(crate) fn report(loaded: &Loaded) {
     for warning in loaded
         .warnings
         .iter()
@@ -757,14 +764,14 @@ impl Node {
 }
 
 /// What [`Node`] starts with.
-enum Options {
+pub(crate) enum Options {
     /// With the address of the RPC port.
     Server(Box<NodeOptions>, SocketAddr),
     Client(Box<ClientOptions>),
 }
 
 impl Options {
-    fn from_config(config: &Arc<Config>, env: &Env) -> anyhow::Result<Self> {
+    pub(crate) fn from_config(config: &Arc<Config>, env: &Env) -> anyhow::Result<Self> {
         let (cfg, ids) = (Arc::clone(config), &**env.ids());
         let named = |e| named(e, config.data_dir.as_deref());
         if !config.server {
@@ -777,6 +784,13 @@ impl Options {
         }
         let rpc = at("server", config.bind_addr, config.ports.server)?;
         Ok(Self::Server(Box::new(opts), rpc))
+    }
+
+    pub(crate) fn rpc_tls(&self) -> Option<&RpcTls> {
+        match self {
+            Self::Server(opts, _) => opts.server.tls.as_ref(),
+            Self::Client(opts) => opts.identity.tls.as_ref(),
+        }
     }
 
     fn gossip(&self) -> &GossipOptions {
@@ -820,15 +834,21 @@ impl Options {
     }
 }
 
-/// What runs the checks, with the TLS that `config` gives them; `slot` has it, too.
-fn runs(config: &Config, slot: &RunnerSlot) -> anyhow::Result<Arc<Runner>> {
+/// The TLS that `config` gives the checks.
+pub(crate) fn checks_files(config: &Config) -> Result<TlsFiles, ConfigError> {
     let tls = unsu_config::checks_tls(config)?;
-    let tls = TlsFiles {
+    Ok(TlsFiles {
         ca: tls.ca,
         own: tls.own,
-    };
-    let runner = Runner::new(Arc::new(System::default()), tls);
-    let runner = Arc::new(runner.context("tls.defaults, for checks")?);
+    })
+}
+
+/// What runs the checks of an agent with `config`; `slot` has it, too.
+fn runs(config: &Config, slot: &RunnerSlot) -> anyhow::Result<Arc<Runner>> {
+    let runner = Runner::new(Arc::new(System::default()), checks_files(config)?);
+    let runner = runner.context("tls.defaults, for checks")?;
+    let runner = Arc::new(runner.output_max(config.check_output_max_size));
+    runner.discard(config.discard_check_output);
     Ok(Arc::clone(slot.get_or_init(|| runner)))
 }
 
@@ -862,12 +882,15 @@ pub(crate) struct Agent {
 
 impl Agent {
     /// Listens on the ports of the node, the API and DNS, then starts all three. An error leaves
-    /// nothing running but what `runner` has, which is there as soon as a check can run.
+    /// nothing running but what `runner` has, which is there as soon as a check can run. `sources` is what
+    /// `loaded` was read from, and `dev` the directory of `-dev`, for a reload.
+    #[expect(clippy::too_many_lines, reason = "one step after the other")]
     pub(crate) async fn start(
         loaded: Loaded,
         env: Env,
         runner: &RunnerSlot,
         log: Log,
+        (sources, dev): (Sources, Option<PathBuf>),
     ) -> anyhow::Result<Self> {
         report(&loaded);
         // Each client connection holds a file, and Raft and gossip need some, too.
@@ -877,7 +900,7 @@ impl Agent {
         let (config, definitions) = (Arc::new(loaded.config), loaded.definitions);
         let dir = config.data_dir.as_deref();
         // Before anything is written or a port is bound.
-        let tls = unsu_config::https_tls(&config)?;
+        let tls = unsu_config::https_tls(&config)?.map(Live::from);
         let checks = runs(&config, runner)?;
         Dns::check(&config)?;
         // The start of the services says the warnings.
@@ -897,6 +920,7 @@ impl Agent {
             dns_udp.push(listen_dns(addr, v6_only).await?);
         }
         let (id, advertise, rpc) = opts.identity();
+        let rpc_tls = opts.rpc_tls().cloned();
         let own = Own::new(&config, id);
         let node = Box::pin(opts.start(sockets, env.clone())).await?;
         let node = node.map_err(|e| named(e, dir))?;
@@ -907,7 +931,7 @@ impl Agent {
             definitions,
             about,
             node.gossip(),
-            (checks, places()),
+            (Arc::clone(&checks) as Arc<dyn Runs>, places()),
             env.clone(),
         );
         let own = match own.await {
@@ -940,17 +964,34 @@ impl Agent {
             );
         });
         let plain = http.into_iter().map(|tcp| Listener { tcp, tls: None });
-        let secure = https.into_iter().map(|tcp| Listener {
+        let of_https = tls.clone();
+        let secure = https.into_iter().map(move |tcp| Listener {
             tcp,
-            tls: tls.clone(),
+            tls: of_https.clone(),
         });
-        let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
+        let live = Live::from(Arc::clone(&config));
+        let api = Api::new(node.upstream(), live.clone(), node.gossip());
         let cache = Cache::new(node.upstream(), Arc::clone(&config), env.clone());
-        let (process, clock) = (Process::new(log), Arc::clone(env.clock()));
+        let dns = Dns::new(node.upstream(), Arc::clone(&config), env.clone())?;
+        let dns = dns.with_cache(cache.clone());
+        let clock = Arc::clone(env.clock());
+        let process = Process::new(Reload {
+            sources,
+            dev,
+            node_id: id,
+            env,
+            config: live,
+            own: own.clone(),
+            rpc: rpc_tls,
+            https: tls,
+            dns: dns.clone(),
+            checks,
+            log,
+            reader: Arc::new(Semaphore::new(1)),
+        });
         let api = api.with_operate(Arc::new(process.clone()));
         let api = api.with_own(own.clone()).with_cache(cache.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
-        let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?.with_cache(cache.clone());
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);
         let measuring = tokio::spawn(measure(node.gossip(), clock));
         Ok(Self {
@@ -968,15 +1009,27 @@ impl Agent {
 
     /// Runs until a signal, a leave over HTTP or [`Node::fatal`] ends the agent, then stops the API, DNS and the
     /// node; its exit code (config.md §9.9; ruling M4d-Q106). A second signal cuts the stop short.
-    pub(crate) async fn run_until(self, mut signals: mpsc::Receiver<Signal>) -> ExitCode {
+    pub(crate) async fn run_until(
+        self,
+        mut signals: mpsc::Receiver<Signal>,
+        reloads: Arc<Notify>,
+    ) -> ExitCode {
         // Only now: the ID of a refused start can be wrong or freshly drawn, and the refusals send
         // the operator to this line for the right one (ruling M4d-Q104). And a signal before this
         // ends the start without a leave, whatever the config says.
         (self.started)();
         let kind = kind(&self.config);
         let mut fatal = self.node.fatal();
+        let (process, hangups) = (self.process.clone(), Arc::clone(&reloads));
+        let hangups = tokio::spawn(async move {
+            loop {
+                hangups.notified().await;
+                // The log has what came of it.
+                let _ = process.reload().await;
+            }
+        });
         let (leave, asked) = tokio::select! {
-            s = ending(&mut signals) => {
+            s = ending(&mut signals, &reloads) => {
                 let leave = leaves(&self.config, s);
                 info!(signal = ?s, leaving = if leave { "yes" } else { "no" }, "stopping");
                 (leave, false)
@@ -987,6 +1040,7 @@ impl Agent {
             }
             _ = fatal.wait_for(Option::is_some) => (false, false),
         };
+        hangups.abort();
         // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
         // The node ends no blocked read. The services before the node, which removes them if it leaves.
         let stop = async {
@@ -1006,7 +1060,7 @@ impl Agent {
         };
         tokio::select! {
             () = stop => {}
-            s = ending(&mut signals) => {
+            s = ending(&mut signals, &reloads) => {
                 warn!(signal = ?s, "ending at once, before the {kind} has stopped");
                 return ExitCode::FAILURE;
             }
@@ -1350,6 +1404,13 @@ mod tests {
                 "3",
             ),
             (
+                "check_output_max_size",
+                "9000",
+                &[],
+                |c| c.check_output_max_size.to_string(),
+                "9000",
+            ),
+            (
                 "recursor",
                 "192.0.2.4",
                 &[],
@@ -1645,12 +1706,14 @@ mod tests {
             ];
             let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
             args.extend(["-dev", "-hcl", hcl]);
-            let loaded = configure(&sources(&args), Some(dir.to_owned())).unwrap();
+            let (sources, dir) = (sources(&args), Some(dir.to_owned()));
+            let loaded = configure(&sources, dir.clone()).unwrap();
             match Agent::start(
                 loaded,
                 Env::system().unwrap(),
                 &RunnerSlot::default(),
                 Log::new(io::sink()).unwrap(),
+                (sources, dir),
             )
             .await
             {
@@ -1685,6 +1748,21 @@ mod tests {
         agent.node.shutdown(false).await;
     }
 
+    // req: ARC-6 (ruling M13-Q3)
+    #[tokio::test]
+    async fn sighup_during_the_start_is_kept() {
+        let (tx, mut rx) = mpsc::channel(3);
+        for s in [Signal::Hangup, Signal::Hangup, Signal::Terminate] {
+            tx.send(s).await.unwrap();
+        }
+        let reloads = Notify::new();
+        assert_eq!(ending(&mut rx, &reloads).await, Signal::Terminate);
+        // One reload for all that came before anybody could do it.
+        reloads.notified().await;
+        let more = tokio::time::timeout(Duration::from_millis(50), reloads.notified());
+        more.await.unwrap_err();
+    }
+
     // req: RFT-004, FSM-2
     #[tokio::test(flavor = "multi_thread")]
     async fn halted_agent_exits_1() {
@@ -1714,7 +1792,7 @@ mod tests {
             };
             assert_eq!(closed(), [false; 2]);
             let (tx, rx) = mpsc::channel(1);
-            let ended = tokio::spawn(agent.run_until(rx));
+            let ended = tokio::spawn(agent.run_until(rx, Arc::default()));
             if leaving {
                 let begun = async {
                     while steps.lock().unwrap().is_empty() {

@@ -99,7 +99,7 @@ fn failed(problem: String) -> Response {
 
 // ruling: M5-Q82
 async fn own((State(api), ..): Args) -> Result<Response, Response> {
-    let config = &*api.config;
+    let config = &*api.live.now();
     let mut charge = Charge::new(0)?;
     let (pools, permit) = api.gossip.own().await;
     charge.permit = permit;

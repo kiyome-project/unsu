@@ -9,7 +9,7 @@ use serde_json::{Map as Object, Value, json};
 use unsu_structs::go::quote;
 use unsu_structs::{CheckType, ServiceDefinition};
 
-use crate::config::parse_duration;
+use crate::config::{CHECK_OUTPUT, parse_duration};
 use crate::error::ConfigError;
 use crate::keys::{self, Report, Ty, check_type};
 use crate::tree::{self, Map, Node};
@@ -318,8 +318,8 @@ fn token(path: &str, node: &mut Node) -> Result<String, ConfigError> {
     })
 }
 
-/// Turns the durations of `check` into nanoseconds, as its type has them, and gives H2PING its TLS,
-/// unless the file turns it off (checks.md §5.4).
+/// Turns the durations of `check` into nanoseconds, as its type has them, and gives it what
+/// one of a file has: a most for its output, and H2PING its TLS, unless the file turns it off (checks.md §5.4).
 fn as_typed(path: &str, check: &mut Value) -> Result<(), ConfigError> {
     let durations = CHECK.iter().filter(|f| matches!(f.1, Of(Dur)));
     for Field(name, _) in durations {
@@ -328,6 +328,11 @@ fn as_typed(path: &str, check: &mut Value) -> Result<(), ConfigError> {
             let time = parse_duration(&format!("{path}.{name}"), text)?;
             *value = i64::try_from(time.as_nanos()).unwrap_or(i64::MAX).into();
         }
+    }
+    if let Value::Object(check) = check {
+        // agent-operations.md §14: 0 is the number of the agent, none is not.
+        let own = check.entry("OutputMaxSize");
+        own.or_insert_with(|| CHECK_OUTPUT.into());
     }
     if let Value::Object(check) = check
         && check.get("H2PING").is_some_and(|ping| ping != "")

@@ -12,6 +12,7 @@ mod error;
 mod flags;
 mod hcl1;
 mod keys;
+mod live;
 mod merge;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
@@ -34,17 +35,18 @@ use crate::tree::Map;
 pub use advertise::resolve_advertise;
 pub use checks::check_acls;
 pub use config::{
-    Addresses, Autopilot, Cidr, Config, Dns, HttpConfig, LOG_FILE_MIN, Limits, LogFileKeys,
-    Performance, Ports, RECURSION_TIME, RESTORE_DECODED_CEILING, RESTORE_MAX_BYTES_CEILING,
-    RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RecursorStrategy, Soa, Telemetry, Tls,
-    TlsKeys,
+    Addresses, Autopilot, CHECK_OUTPUT_CEILING, Cidr, Config, Dns, HttpConfig, LOG_FILE_MIN,
+    Limits, LogFileKeys, Performance, Ports, RECURSION_TIME, RESTORE_DECODED_CEILING,
+    RESTORE_MAX_BYTES_CEILING, RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES,
+    RecursorStrategy, Soa, Telemetry, Tls, TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;
+pub use live::Live;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
 pub use services::{CheckDefinition, Definition, InFile, Services, services};
-pub use tls::{ChecksTls, RpcTls, checks_tls, https_tls, no_own_certificate, rpc_tls};
+pub use tls::{ChecksTls, RpcKeys, RpcTls, checks_tls, https_tls, no_own_certificate, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints
 /// only the length of an `-hcl` fragment, which may hold `encrypt` (SEC-004).

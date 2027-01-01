@@ -590,8 +590,14 @@ fn a_signal_ends_a_save_without_a_trace() {
             open.push(stream);
         }
     });
-    for signal in [Signal::SIGINT, Signal::SIGTERM] {
-        let mut cmd = sh(&addr, "exec \"$0\" snapshot save \"$1\"", &file);
+    for (before, signal) in [
+        ("", Signal::SIGINT),
+        ("", Signal::SIGTERM),
+        // As of a shell script with `&`.
+        ("trap '' INT;", Signal::SIGINT),
+    ] {
+        let script = format!("{before} exec \"$0\" snapshot save \"$1\"");
+        let mut cmd = sh(&addr, &script, &file);
         let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
         let child = child.unwrap();
         let part = tmp.path().join("a.snap.unverified");

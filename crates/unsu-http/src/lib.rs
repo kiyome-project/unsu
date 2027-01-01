@@ -35,7 +35,7 @@ use serde::de::DeserializeOwned;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt as _;
 use unsu_agent::{Ask, Cache, Health, Hit, Upstream};
-use unsu_config::Config;
+use unsu_config::{Config, Live};
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, RawReply, TOO_MANY_VALUES};
 use unsu_structs::{IndexedCheckServiceNodes, ServiceSpecificRequest};
 
@@ -47,7 +47,10 @@ pub struct Api {
     agent: Upstream,
     own: Option<unsu_agent::Agent>,
     cache: Option<Cache>,
+    /// As it was at the start, for what a reload does not change.
     config: Arc<Config>,
+    /// What is in effect.
+    live: Live<Config>,
     gossip: Gossip,
     operate: Option<Arc<dyn Operate>>,
     stopping: CancellationToken,
@@ -56,12 +59,18 @@ pub struct Api {
 impl Api {
     /// The API of `agent`, which runs with `config`, and of its `gossip` pools.
     #[must_use]
-    pub fn new(agent: impl Into<Upstream>, config: Arc<Config>, gossip: Gossip) -> Self {
+    pub fn new(
+        agent: impl Into<Upstream>,
+        config: impl Into<Live<Config>>,
+        gossip: Gossip,
+    ) -> Self {
+        let live = config.into();
         Self {
             agent: agent.into(),
             own: None,
             cache: None,
-            config,
+            config: live.now(),
+            live,
             gossip,
             operate: None,
             stopping: CancellationToken::new(),
@@ -615,6 +624,7 @@ mod tests {
                 "/v1/agent/join/{*rest}",
                 "/v1/agent/leave",
                 "/v1/agent/members",
+                "/v1/agent/reload",
                 "/v1/agent/self",
                 "/v1/internal/service-virtual-ip",
                 "/v1/kv/{*rest}",

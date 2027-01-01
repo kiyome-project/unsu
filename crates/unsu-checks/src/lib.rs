@@ -26,5 +26,5 @@ pub use plan::{OUTPUT_MAX, Plan, Probe, Tls};
 pub use run::{Answer, End, Fixed, Ran};
 pub use run::{Place, Places, Runner, Runs};
 pub use state::{State, Status, Update};
-pub use tls::TlsFiles;
+pub use tls::{Connector, TlsFiles};
 pub use ttl::{Event, Ttl};

@@ -499,7 +499,6 @@ impl Log {
     }
 
     /// Changes the level of stderr and the file.
-    #[cfg_attr(not(test), expect(dead_code, reason = "M13 Task 11: the reload"))]
     pub(crate) fn set_level(&self, level: LevelFilter) {
         self.0.write().level = level;
         // `tracing` asks once for each place in the code whether it has somebody who reads it.

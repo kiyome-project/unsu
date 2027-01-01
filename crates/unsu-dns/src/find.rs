@@ -16,7 +16,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 use unsu_agent::{Ask, Cache, Control, Failed, Hit, Upstream};
-use unsu_config::Config;
+use unsu_config::{Config, Live};
 use unsu_rpc::{FORWARDED, Request};
 use unsu_server::{Permit, Rare, RawReply, Server, with_places};
 use unsu_state::{Reader, Snapshot, Table, TableIndexFor as _};
@@ -52,26 +52,30 @@ pub(crate) const NAMES_EVERY: Duration = Duration::from_secs(1);
 /// M6-Q20); or the server's text.
 type Looked = Result<(Found, Permit), String>;
 
+type KeptNodes = [std::sync::Mutex<Option<Shared<Arc<Nodes>>>>; 2];
+
 /// Answers queries from an agent. Clones share it.
 #[derive(Clone)]
-pub struct Dns(Arc<Inner>);
+pub struct Dns(Live<Inner>);
 
+/// Clones share all that is no setting.
+#[derive(Clone)]
 struct Inner {
     agent: Upstream,
     cache: OnceLock<Cache>,
     config: Arc<Config>,
-    zone: Zone,
+    zone: Arc<Zone>,
     env: Env,
-    names: Names,
+    names: Arc<Names>,
     /// What a client agent has in place of `names`: the nodes, as the leader and as any server has
     /// them, and what it asks about other addresses and about names that a server lacks.
-    nodes: [std::sync::Mutex<Option<Shared<Arc<Nodes>>>>; 2],
+    nodes: Arc<KeptNodes>,
     /// The last ones of any server.
-    last_nodes: std::sync::Mutex<Option<Arc<Nodes>>>,
+    last_nodes: Arc<std::sync::Mutex<Option<Arc<Nodes>>>>,
     /// The places for the two lists of nodes, if they are large: a lookup of others that has none
     /// must not be without a list.
     lists: Arc<Semaphore>,
-    questions: Questions,
+    questions: Arc<Questions>,
     failed: Rare,
     /// The places for long work, of UDP and of TCP.
     long: [Arc<Semaphore>; 2],
@@ -93,18 +97,18 @@ impl Dns {
         config: Arc<Config>,
         env: Env,
     ) -> Result<Self, BadDomain> {
-        Ok(Self(Arc::new(Inner {
+        Ok(Self(Live::from(Inner {
             agent: agent.into(),
             cache: OnceLock::new(),
-            zone: zone(&config)?,
+            zone: zone(&config)?.into(),
             recursion: Recursion::new(&config, env.clone()).map(Arc::new),
             config,
             env,
-            names: Names::default(),
-            nodes: Default::default(),
-            last_nodes: std::sync::Mutex::default(),
+            names: Arc::default(),
+            nodes: Arc::default(),
+            last_nodes: Arc::default(),
             lists: Arc::new(Semaphore::new(2)),
-            questions: Questions::default(),
+            questions: Arc::default(),
             failed: Rare::default(),
             long: [(); 2].map(|()| Arc::new(Semaphore::new(LONG_LOOKUPS))),
         })))
@@ -114,8 +118,23 @@ impl Dns {
     #[must_use]
     pub fn with_cache(self, cache: Cache) -> Self {
         // The first counts; nobody gives two.
-        let _ = self.0.cache.set(cache);
+        let _ = self.0.now().cache.set(cache);
         self
+    }
+
+    /// Answers from now on by the `dns_config` and the recursors of `config` (ruling: M13-Q13).
+    pub fn replace(&self, config: Arc<Config>) {
+        let old = self.0.now();
+        let recursion = Recursion::new(&config, old.env.clone());
+        let recursion = recursion.map(|new| match &old.recursion {
+            Some(old) => new.beside(old),
+            None => new,
+        });
+        self.0.set(Inner {
+            recursion: recursion.map(Arc::new),
+            config,
+            ..(*old).clone()
+        });
     }
 
     /// Whether [`Dns::new`] takes `config`, before there is a server.
@@ -141,7 +160,9 @@ impl Dns {
         tcp: bool,
         place: impl Send,
     ) -> (Option<Vec<u8>>, bool) {
-        let recursion = self.0.recursion.as_ref();
+        // What a reload changes meanwhile is for the next packet.
+        let inner = self.0.now();
+        let recursion = inner.recursion.as_ref();
         let recursion = recursion.filter(|r| r.serves(client.ip()));
         let asked = match read(packet, tcp) {
             Read::Asked(asked) => asked,
@@ -151,13 +172,13 @@ impl Dns {
         };
         // A name of unsu's own goes to nobody else, there or not (dns.md §19), nor for DS, which
         // Consul passes on (§19.1; ruling: REC-Q2).
-        let is_ours = self.0.zone.of(&asked.query.name).is_some();
+        let is_ours = inner.zone.of(&asked.query.name).is_some();
         let outgoing = recursion.filter(|_| !is_ours);
         let outgoing = outgoing.and_then(|r| Some((r, Question::of(&asked)?)));
-        let (dns, env) = (&self.0.config.dns, &self.0.env);
+        let (dns, env) = (&inner.config.dns, &inner.env);
         let with = Answering {
             dns,
-            zone: &self.0.zone,
+            zone: &inner.zone,
             serial: u32::try_from(env.clock().now().as_second()).unwrap_or_default(),
             rng: &**env.rng(),
         };
@@ -171,7 +192,7 @@ impl Dns {
         let reply = |found| {
             let of_node = matches!(found, Found::Node(_));
             let m = answer(&asked, found, &with);
-            let hosts = follows.map(|_| self.0.hosts(&m)).unwrap_or_default();
+            let hosts = follows.map(|_| inner.hosts(&m)).unwrap_or_default();
             if let (Some(recursion), false) = (follows, hosts.is_empty()) {
                 let ttl = m.answers.first().filter(|_| !of_node).map(|r| r.ttl);
                 return Next::Follow(recursion, Box::new(m), hosts, ttl);
@@ -180,7 +201,7 @@ impl Dns {
         };
         // Its type is left out of the caller's, which else grows past what the compiler looks through.
         let work: Pin<Box<dyn Future<Output = Next<'_>> + Send + '_>> = Box::pin(async {
-            let (found, permit) = self.0.find(&asked, client).await;
+            let (found, permit) = inner.find(&asked, client).await;
             match &outgoing {
                 Some(outgoing) if matches!(found, Found::Outside | Found::Nothing) => {
                     Next::Relay(outgoing)
@@ -188,20 +209,20 @@ impl Dns {
                 _ => permit.run(|| reply(found)),
             }
         });
-        let [of_udp, of_tcp] = &self.0.long;
+        let [of_udp, of_tcp] = &inner.long;
         let places = Arc::clone(if tcp { of_tcp } else { of_udp });
         let (recursion, question) = match with_places(places, work).await {
             Some(Next::Done(reply)) => return (reply, false),
             Some(Next::Follow(recursion, mut m, hosts, ttl)) => {
                 drop(place);
-                let follow = self.follow(recursion, &mut m, &asked, hosts, ttl, client.ip());
+                let follow = inner.follow(recursion, &mut m, &asked, hosts, ttl, client.ip());
                 Box::pin(follow).await;
                 return (bytes(*m), false);
             }
             Some(Next::Relay(outgoing)) => outgoing,
             None => {
                 // unsu text
-                let failed = self.0.failed(&asked, "too many lookups with long work");
+                let failed = inner.failed(&asked, "too many lookups with long work");
                 return (bytes(answer(&asked, failed, &with)), true);
             }
         };
@@ -210,7 +231,7 @@ impl Dns {
         match Box::pin(recursion.ask(question, client.ip())).await {
             Ok(answer) => (Some(relay(&asked, &answer)), false),
             Err(why) => {
-                self.0.log_no_place(&asked, why);
+                inner.log_no_place(&asked, why);
                 // dns.md §19: without AA, unlike a lookup that fails.
                 let mut m = answer(&asked, Found::Outside, &with);
                 m.metadata.response_code = ResponseCode::ServFail;
@@ -218,7 +239,9 @@ impl Dns {
             }
         }
     }
+}
 
+impl Inner {
     /// Puts what the recursors know of `hosts` into `m` (dns.md §19.4): after a CNAME, or beside SRV,
     /// with the TTL `ttl` unless they keep their own. One that they do not know stands alone (§19).
     async fn follow(
@@ -245,12 +268,12 @@ impl Dns {
             });
         }
         let is_srv = asked.query.query_type == RecordType::SRV;
-        let compress = !self.0.config.dns.disable_compression;
+        let compress = !self.config.dns.disable_compression;
         while let Some(chain) = chains.join_next().await {
             let (mut chain, mut is_cut) = match chain {
                 Ok(Ok(chain)) => chain,
                 Ok(Err(why)) => {
-                    self.0.log_no_place(asked, why);
+                    self.log_no_place(asked, why);
                     continue;
                 }
                 Err(_) => continue,
@@ -659,7 +682,7 @@ impl Inner {
                 .unwrap_or_else(PoisonError::into_inner)
         };
         let nodes = {
-            let [of_leader, of_any] = &self.nodes;
+            let [of_leader, of_any] = &*self.nodes;
             let kept = if stale { of_any } else { of_leader };
             let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
             let now = kept.as_ref().filter(|nodes| nodes.is_kept()).cloned();
@@ -1108,7 +1131,7 @@ mod tests {
                 let Read::Asked(asked) = read(&m.to_vec().unwrap(), true) else {
                     panic!("{name}");
                 };
-                let (found, permit) = dns.0.find(&asked, client()).await;
+                let (found, permit) = dns.0.now().find(&asked, client()).await;
                 assert!(!matches!(found, Found::Nothing | Found::Failed), "{name}");
                 assert_eq!(permit.is_long(), is_long, "{name}");
             }
