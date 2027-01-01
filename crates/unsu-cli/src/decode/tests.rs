@@ -222,6 +222,39 @@ fn decode_hides_what_a_check_sends() {
     }
 }
 
+// req: CLI-001, SEC-004 (ruling M13-Q11a)
+#[test]
+fn a_secret_is_known_by_its_name_in_any_form() {
+    const MARK: &str = "test-mark-5e1f";
+    let names = "private_key_pem,privateKeyPem,tls_key_pem,client_key,encryption_key,gossip_key,\
+                 hmac_key,token_value,db_pass,pass,pwd,DB_PWD,api.key,api key,X-Vault-Tokens,\
+                 MY SECRET (old),redis/password:1,wifi-psk";
+    let pem = format!("-----BEGIN PRIVATE KEY-----\n{MARK}\n-----END PRIVATE KEY-----\n");
+    let mut meta: serde_json::Map<String, Value> = names
+        .split(',')
+        .map(|name| (name.to_owned(), json!(MARK)))
+        .collect();
+    let count = meta.len();
+    meta.insert("plain".to_owned(), json!(pem));
+    meta.insert("envoy".to_owned(), json!(json!({"tls": pem}).to_string()));
+    let shown = json!({"compass_rose": "a", "passing": "b", "monkey": "c", "key": "d"});
+    meta.extend(shown.as_object().expect("an object").clone());
+    let data = json!({"Node": "n", "NodeMeta": meta, "Check": {"Definition": {
+        "ScriptArgs": ["sh", pem]}}});
+    let (exit, out, err) = decoded(&snapshot(&[(0, raw(&data))]));
+    assert_eq!((exit, &*err), (Exit::Ok, ""));
+    assert!(!out.contains(MARK), "{out}");
+    let line: Value = serde_json::from_str(out.lines().nth(1).expect("a line")).expect("JSON");
+    let got = line["Data"]["NodeMeta"].as_object().expect("an object");
+    let hidden = got.values().filter(|v| *v == "hidden").count();
+    assert_eq!(hidden, count + 2, "{out}");
+    for (name, value) in shown.as_object().expect("an object") {
+        assert_eq!(got[name], *value, "{name}");
+    }
+    let args = &line["Data"]["Check"]["Definition"]["ScriptArgs"];
+    assert_eq!(*args, json!(["sh", "hidden"]));
+}
+
 // req: CLI-001, SEC-004 (ruling M13-Q11a): the codec and serde quote what they do not take.
 #[test]
 fn an_error_of_decode_quotes_nothing() {
@@ -319,6 +352,31 @@ fn decode_reads_a_large_archive_in_little_memory() {
     assert_eq!(lines.0, count + 1);
     let more = peak() - before;
     assert!(more < 16 * 1024, "{more} KiB");
+}
+
+// req: CLI-001 (M13 plan, "What a small input can cost"): a file of some 40 KB with 10 million values took 6.5 GiB.
+#[test]
+fn a_small_file_of_many_values_is_refused() {
+    const MAPS: u32 = 10_000_000;
+    // `{"Config": {"x": [{"a": null}, ...]}}`
+    let mut record = b"\x81\xa6Config\x81\xa1x\xdd".to_vec();
+    record.extend(MAPS.to_be_bytes());
+    record.resize(record.len() + 4 * MAPS as usize, 0);
+    for map in record[15..].as_chunks_mut().0 {
+        *map = *b"\x81\xa1a\xc0";
+    }
+    let size = record.len();
+    let file = snapshot(&[(15, record)]);
+    assert!(file.len() < 100_000, "{}", file.len());
+    let before = peak();
+    let (exit, _, err) = decoded(&file);
+    assert_eq!(exit, Exit::Error);
+    let why = "failed to decode msg type ConnectCAConfig, error too large to decode\n";
+    assert!(err.ends_with(why), "{err}");
+    // The record is held, in a buffer of up to twice its size, and what was decoded up to the limit.
+    let more = peak().saturating_sub(before);
+    println!("{more} KiB for a record of {size} bytes");
+    assert!(more < 512 * 1024, "{more} KiB");
 }
 
 /// Counts lines.

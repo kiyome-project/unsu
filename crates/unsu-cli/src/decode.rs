@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::fmt::Write as _;
 
-use kiyome_codec::from_slice_partial;
+use kiyome_codec::{Options, from_slice_partial_with};
 use kiyome_snapshot::Record;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -26,14 +26,18 @@ use crate::snapshot::{one_file, open, read};
                   are the headers and the body of a check, and what follows the `?` of a URL, all of \
                   one with an `@`, and a text from the first URL in it on. In free maps, such as the \
                   metadata or the config of a proxy or a CA, only what has the name of a secret is \
-                  hidden, and the arguments of a script are shown as they are. KV entries, sessions \
-                  and prepared queries come without what is in them, as with Consul; `inspect` shows \
+                  hidden, and the arguments of a script are shown as they are. So a secret in the path \
+                  of a URL, in `user:password@tcp(host)/db` or in a text without a URL is shown: read \
+                  the output before you pass it on. KV entries, sessions and prepared queries come without what is in them, as with Consul; `inspect` shows \
                   the names of keys. Of a type that unsu does not know only the size is shown."
 )]
 pub(crate) struct Decode {
     #[arg(value_name = "FILE")]
     arguments: Vec<OsString>,
 }
+
+/// The most values of a record (unsu value): each takes up to some 700 bytes here, and one byte in the file.
+const VALUES: u64 = 1_000_000;
 
 /// Why it ends early.
 enum End {
@@ -139,38 +143,55 @@ fn data(record: Record<'_>) -> Result<String, Fault> {
 /// The value of `record`, which is a `T`.
 fn of<T: DeserializeOwned + Serialize>(record: Record<'_>) -> Result<Value, Fault> {
     let wrong = |why: &str| Fault::Other(undecoded(Some(record.kind), why));
-    let (value, _) = from_slice_partial::<T>(record.raw).map_err(|e| wrong(structure(&e)))?;
+    let mut limits = Options::default();
+    limits.max_elements = Some(VALUES);
+    let (value, _) =
+        from_slice_partial_with::<T>(record.raw, limits).map_err(|e| wrong(structure(&e)))?;
     // unsu text
     serde_json::to_value(&value).map_err(|_| wrong("it is no JSON"))
 }
 
-/// The ends of the names that hold a secret, in small letters and without `_`, `-` and an `s` at the end.
+/// What makes a name one of a secret wherever it stands in it, and [`ENDS`] at its end; see
+/// [`is_secret`]. To hide too much does no harm.
 // ruling: M13-Q11, M13-Q11a
-const SECRETS: [&str; 16] = [
+const WORDS: [&str; 20] = [
     "token",
     "secret",
-    "secretid",
-    "secretkey",
-    "accesskey",
-    "apikey",
     "password",
     "passwd",
     "passphrase",
-    "privatekey",
-    "signingkey",
     "credential",
     "authorization",
     "cookie",
     "jwt",
     "bearer",
+    "accesskey",
+    "apikey",
+    "clientkey",
+    "encryptionkey",
+    "gossipkey",
+    "hmackey",
+    "privatekey",
+    "serverkey",
+    "signingkey",
+    "tlskey",
 ];
+/// Too short to stand anywhere.
+const ENDS: [&str; 4] = ["pass", "pwd", "pw", "psk"];
 
 /// Whether all below `name` is hidden. The headers and the body of a check can hold a token under any
 /// name; `Data` is a part of a write that was too large for one entry of the log.
 fn is_secret(name: &str) -> bool {
-    let plain = name.to_lowercase().replace(['_', '-'], "");
-    let plain = plain.strip_suffix('s').unwrap_or(&plain);
-    matches!(name, "Header" | "Body" | "Data") || SECRETS.iter().any(|s| plain.ends_with(s))
+    let plain = name.chars().filter(|c| c.is_alphanumeric());
+    let plain = plain.collect::<String>().to_lowercase();
+    matches!(name, "Header" | "Body" | "Data")
+        || WORDS.iter().any(|w| plain.contains(w))
+        || ENDS.iter().any(|w| plain.ends_with(w))
+}
+
+/// Whether `text` holds a private key as PEM, also within another form such as JSON.
+fn has_key(text: &str) -> bool {
+    text.contains("PRIVATE KEY")
 }
 
 const HIDDEN: &str = "hidden";
@@ -178,7 +199,9 @@ const HIDDEN: &str = "hidden";
 /// Hides the secrets in `value`, and all of it if it is `secret` itself.
 fn hide(value: &mut Value, secret: bool) {
     match value {
-        Value::String(text) if secret && !text.is_empty() => HIDDEN.clone_into(text),
+        Value::String(text) if (secret && !text.is_empty()) || has_key(text) => {
+            HIDDEN.clone_into(text);
+        }
         Value::String(text) => {
             if let Some(shown) = without_url_secrets(text) {
                 *text = shown;
@@ -188,8 +211,14 @@ fn hide(value: &mut Value, secret: bool) {
         Value::Array(all) => all.iter_mut().for_each(|v| hide(v, secret)),
         Value::Object(all) => {
             for (name, value) in all {
-                // ruling: M13-Q11a: one looks for these in an archive.
-                if name != "ScriptArgs" {
+                if let ("ScriptArgs", Value::Array(all)) = (&**name, &mut *value) {
+                    // ruling: M13-Q11a: one looks for these in an archive.
+                    for value in all {
+                        if value.as_str().is_some_and(has_key) {
+                            *value = Value::from(HIDDEN);
+                        }
+                    }
+                } else {
                     hide(value, secret || is_secret(name));
                 }
             }
