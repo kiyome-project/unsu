@@ -323,6 +323,8 @@ def self_test(known):
     assert found("c1time", without(r" +\d+\.\d{3} +(sorted|\d+ requests at|second run)")) > 0, "times"
     assert found("c3restart", lambda l: re.sub(r"(; after: [+]\S+ ).*", r"\1critical 'NEVER CAME BACK'", l)) >= 40
     assert found("c3restart", lambda l: re.sub(r"(; after: [+]\S+ ).*", r"\1critical ''", l)) >= 30
+    early = lambda state: lambda l: kept(re.sub(r"( http-60s: before )passing ''", rf"\1{state} 'HTTP GET http://10.92.151.1:8001/ok: 200 OK Output: ok'", l))
+    assert found("c3restart", early("passing")) == 0 and found("c3restart", early("critical")) == 2, "a first run before the restart"
     assert found("c2off", lambda l: re.sub(r"(\} -> )[45]\d\d .*", r"\g<1>200", l)) >= 5
     assert found("c2gone", lambda l: re.sub(f"^({row})critical, ''$", r"\1passing, ''", l)) >= 20, "a wrong first status"
     # An entry hides no status: not of a text that is another, of the end of a check in c3again, or of an alias.

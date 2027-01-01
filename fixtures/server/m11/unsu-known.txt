@@ -74,6 +74,7 @@ c3again to-ttl/state*=Consul:_passing,_'HTTP_GET_* Q2 a new type ends the old ru
 c3again leftover-ttl/state*=Consul:_passing,_'HTTP_GET_* Q2 a new type ends the old runner
 c3again to-alias/state*=*:_critical,_'Aliased_check_* Q15 of several checks that are critical the first by its ID is named
 c3again from-ttl/state*=Consul:_critical,_'TTL_expired_* Q2 a new type ends the old runner
+c3again from-ttl/state*=unsu:_critical,_'' chance, sometimes: a look comes between the registration and the first beat, as in one of Consul's runs
 c3again slow-type/state*=Consul:_passing,_*_slow_old' Q2 a new type ends the old runner
 c3again tls/state*=Consul:_critical,_'context_deadline_exceeded' Q5 the result of an old definition counts for nobody
 c3again script/state*=Consul:_passing,_'old\n' Q5 the result of an old definition counts for nobody
@@ -81,6 +82,8 @@ c3again sent-while/state*=unsu:_passing,_*_slow_old' Q9 the same definition keep
 c3again counter-pass/state*=Consul:_critical,_* Q2 the old state stays without a moment in between
 c3restart cd_/consul/data*/files* Q6 the states are in the database
 c3restart ?1/alias-bad_before Q21 an alias looks again at the first result
+c3restart ?1/http-60s_before=Consul:_passing_'' chance, sometimes: its first run is at any time within 60 s, here before the restart
+c3restart ?1/http-60s_before=unsu:_passing_'HTTP_GET_*:_200_OK_* chance, sometimes: its first run is at any time within 60 s, here before the restart
 c2gone udp-silent/gone_after* Q1 UDP without an answer is critical, and so its service goes
 c2gone udp-silent/state*=unsu:_critical,_'read_udp_*:_i/o_timeout' Q1 UDP without an answer is critical, and so its service goes
 c2gone udp-silent/state*=unsu:_gone Q1 UDP without an answer is critical, and so its service goes

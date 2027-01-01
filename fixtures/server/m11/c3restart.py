@@ -41,6 +41,7 @@ with Lab("c3restart", 151, sys.argv[1]) as lab:
         b.sh(a, "cd /consul/data; ls services | wc -l; ls checks | grep -v state | wc -l; for f in checks/state/*; do cat $f; echo; done")
         down[a] = [time.time(), {k: h[-1][1:3] for k, h in b.seen[a].items()}]
         lab.signal(a, sig, "")
+        b.away(a)
         down[a].append(time.time())
         time.sleep(3)
         lab.start(a)

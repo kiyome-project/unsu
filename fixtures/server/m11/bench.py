@@ -88,6 +88,13 @@ class Bench:
         for n in agents:
             threading.Thread(target=loop, args=(n,), daemon=True).start()
 
+    def away(self, n):
+        """To be called between the end of an agent and its start: `watch` itself does not see it if one question waits from before to after, and notes only
+        what is new, so that a check that is as before would have no row after the start."""
+        for h in self.seen.get(n, {}).values():
+            if h[-1][1] not in ("no answer", "gone"):
+                h.append((time.time(), "no answer", ""))
+
     def reg(self, n, name, definition, service=None, q=""):
         """Registers a check, on a service of the same name if service; a definition may hold {T} for the target's address."""
         d = json.loads(json.dumps(definition).replace("{T}", self.host))
