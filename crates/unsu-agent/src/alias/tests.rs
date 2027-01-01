@@ -205,19 +205,6 @@ fn aliases_of_nodes() {
     let dead = see(vec![far("warning"), dead], there, false);
     let fail = (Critical, fails("serfHealth", "why"));
     assert_eq!(dead[..2], [fail.clone(), fail]);
-    // An alias of another agent counts for the service that it is a check of, and one of the node for all.
-    let alias = |of| {
-        vec![
-            far("passing"),
-            serf.clone(),
-            of_node("al", of, "critical", "alias"),
-        ]
-    };
-    let got = see(alias("x"), there, false);
-    assert_eq!(got[..2], [well.clone(), well.clone()]);
-    let got = see(alias(""), there, false);
-    let fail = (Critical, fails("al", ""));
-    assert_eq!(got[..2], [fail.clone(), fail]);
     // It has the service, which has no check.
     let got = see(vec![serf.clone()], there, false);
     assert_eq!(got[1], well);
@@ -261,6 +248,31 @@ fn aliases_of_nodes() {
     assert_eq!(who.map(|id| needs(id, &[])), [true; 3]);
     // The others are not of this node.
     assert_eq!(shows(&l, "other"), (Critical, String::new()));
+}
+
+// req: CHK-001 (checks.md §8)
+#[test]
+fn aliases_of_another_agent_count_where_they_are_checks() {
+    let mut l = Local::default();
+    for (id, service) in [("node", ""), ("far", "far")] {
+        let alias = json!({"AliasNode": "a2", "AliasService": service});
+        put(&mut l, own(id, "", alias), 0);
+    }
+    let mut see = |of| {
+        let node = Node {
+            name: "a2".to_owned(),
+            checks: vec![
+                of_node("f1", "far", "passing", "ttl"),
+                of_node("serfHealth", "", "passing", ""),
+                of_node("al", of, "critical", "alias"),
+            ],
+            services: None,
+        };
+        l.see_node("a2", &Ok(node), at(1));
+        ["node", "far"].map(|id| shows(&l, id).0)
+    };
+    assert_eq!(see("x"), [Passing; 2]);
+    assert_eq!(see(""), [Critical; 2]);
 }
 
 // req: CHK-001 (ruling M11-Q3)
