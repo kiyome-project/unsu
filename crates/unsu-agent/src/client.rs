@@ -1042,7 +1042,12 @@ mod tests {
                 _ => String::new(),
             };
             self.1.note(format!("{} {method}{home}{index}", self.0));
-            let changes = ["KVS.Apply", "Internal.KeyringOperation"].contains(&&*method);
+            let changes = [
+                "KVS.Apply",
+                "Internal.KeyringOperation",
+                "Internal.EventFire",
+            ]
+            .contains(&&*method);
             if self.0 == "a" && (changes || !index.is_empty()) {
                 std::future::pending::<()>().await;
             }
@@ -1211,6 +1216,21 @@ mod tests {
         assert_eq!(start.elapsed(), client.hold() * 2 + KEYRING);
         sleep(SOON).await;
         assert_eq!(net.took(), ["a Internal.KeyringOperation", "a closed"]);
+    }
+
+    // req: EVT-001 (ruling M14-Q15): a second server would send it again.
+    #[tokio::test(start_paused = true)]
+    async fn an_event_is_sent_once() {
+        let (client, net, servers) = client();
+        let fire = Request::InternalEventFire(Box::default());
+        let call = tokio::spawn(async move { client.call(fire).await.map(drop) });
+        sleep(SOON).await;
+        // The one that has it goes, and another one is there.
+        servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
+        let lost = call.await.unwrap().unwrap_err();
+        assert!(lost.ends_with(MAYBE_DONE), "{lost}");
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a Internal.EventFire", "a closed"]);
     }
 
     // req: SEC-002
