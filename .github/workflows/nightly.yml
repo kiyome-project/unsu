@@ -85,7 +85,8 @@ jobs:
           jq 'del(.outcomes)' outcomes.json
           cargo xtask mutation-score --outcomes outcomes.json --min 85
 
-  # AGT-003: `kill -9` of the binary under load, 200 times a client agent and 50 times a server.
+  # AGT-003: `kill -9` of the binary under load, 200 times a client agent, 200 times one with a check of each type, and
+  # 50 times a server.
   restart:
     needs: image
     runs-on: ubuntu-24.04

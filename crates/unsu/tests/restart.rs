@@ -12,17 +12,21 @@
 #[path = "support/agent.rs"]
 mod agent;
 mod support;
+#[path = "support/targets.rs"]
+mod targets;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent::{Agent, BOUND, wait_until};
+use agent::{Agent, BOUND, command, wait_until};
 use kiyome_xtask::fixtures::{HttpTransport, Transport as _};
 use nix::sys::signal::Signal;
 use serde_json::{Value, json};
+use targets::Targets;
 
 /// How long the agent collects the states of checks (ruling M9-Q7).
 const COLLECTED: Duration = Duration::from_secs(1);
@@ -217,12 +221,17 @@ fn differences(catalog: &Shown, agent: &Shown) -> Vec<String> {
         .collect()
 }
 
-/// Kills the agent of `node` with `args` `rounds` times and starts it again; `server` has its catalog if
-/// it is a client. `UNSU_SEED` gives the seed of a round that failed; the times on the machine differ.
-fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &Path) {
+/// A seed, and the numbers from it; `UNSU_SEED` has that of a run that failed.
+fn random() -> (u64, Random) {
     let seed = std::env::var("UNSU_SEED").map(|s| s.parse().unwrap());
     let seed = seed.unwrap_or_else(|_| RandomState::new().hash_one(0));
-    let mut random = Random(seed);
+    (seed, Random(seed))
+}
+
+/// Kills the agent of `node` with `args` `rounds` times and starts it again; `server` has its catalog if
+/// it is a client. The times on the machine differ with the same seed.
+fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &Path) {
+    let (seed, mut random) = random();
     let mut notes: Vec<Notes> = (0..WRITERS).map(|_| Notes::new()).collect();
     let mut agent = Agent::start(args, tmp);
     for round in 0..rounds {
@@ -323,6 +332,174 @@ fn kills(rounds: u32, node: &str, server: Option<&Agent>, args: &[&str], tmp: &P
     }
 }
 
+/// How long the script of a check takes, and that it goes on for after a `kill -9` of the agent at most
+/// (ruling M11-Q11).
+const SCRIPT: Duration = Duration::from_secs(2);
+
+/// One run of the script: the agent that started it, its start and its end.
+type Run = (String, f64, Option<f64>);
+
+/// The runs that are in `log`, of each agent together.
+fn script_runs(log: &Path) -> Vec<Run> {
+    let mut runs = BTreeMap::<String, Run>::new();
+    for line in std::fs::read_to_string(log).unwrap_or_default().lines() {
+        let [what, agent, pid, at] = line.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        let (key, at) = (format!("{agent}/{pid}"), at.parse().unwrap());
+        if what == "start" {
+            let old = runs.insert(key, (agent.to_owned(), at, None));
+            assert!(old.is_none(), "{line}");
+        } else {
+            runs.get_mut(&key).unwrap().2 = Some(at);
+        }
+    }
+    let mut runs: Vec<_> = runs.into_values().collect();
+    runs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    runs
+}
+
+/// The status of each check of the client, but for that of its gossip.
+fn of_checks(checks: &Value) -> BTreeMap<String, String> {
+    let all = checks.as_array().into_iter().flatten();
+    let all = all.chain(checks.as_object().into_iter().flat_map(|o| o.values()));
+    let text = |c: &Value, key: &str| c[key].as_str().unwrap().to_owned();
+    let all = all.map(|c| (text(c, "CheckID"), text(c, "Status")));
+    all.filter(|(id, _)| id != "serfHealth").collect()
+}
+
+/// Looks at the catalog of the server at `addr` all the time, and notes each state of the checks there that
+/// is not `want`. The number of looks.
+fn watch(
+    addr: String,
+    want: BTreeMap<String, String>,
+    wrong: Arc<Mutex<Vec<String>>>,
+) -> Arc<AtomicU64> {
+    let looks = Arc::<AtomicU64>::default();
+    let count = Arc::clone(&looks);
+    std::thread::spawn(move || {
+        while let Some((status, body)) = send(&addr, "GET", "/v1/health/node/c1", "") {
+            let found = serde_json::from_slice(&body).map(|c| of_checks(&c));
+            if status != 200 || !found.as_ref().is_ok_and(|found| *found == want) {
+                wrong.lock().unwrap().push(format!("{status}: {found:?}"));
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    looks
+}
+
+/// Kills a client agent with a check of every type `rounds` times and starts it again.
+fn kills_with_checks(rounds: u32) {
+    let (seed, mut random) = random();
+    let dir = tempfile::tempdir().unwrap();
+    let targets = Targets::start();
+    let log = dir.path().join("script.log");
+    let server = Agent::start(&["-dev"], dir.path());
+
+    let file = dir.path().join("checks.json");
+    // $PPID is another one once the agent is dead.
+    let script = format!(
+        "P=$PPID; say() {{ echo $1 $P $$ $(date +%s.%N) >> \"$0\"; }}; say start; sleep {}; say end",
+        SCRIPT.as_secs()
+    );
+    let args = json!(["sh", "-c", script, log]);
+    let script = json!({"CheckID": "script", "Name": "script", "Args": args, "Interval": "1s"});
+    let of_file = json!({
+        "enable_script_checks": true,
+        "service": {"name": "file", "checks": [script]},
+    });
+    std::fs::write(&file, of_file.to_string()).unwrap();
+    let args = [
+        "-node=c1",
+        "-retry-interval=1s",
+        &format!("-retry-join=127.0.0.1:{}", server.ports[1]),
+        &format!("-data-dir={}", dir.path().join("c1").display()),
+        &format!("-config-file={}", file.display()),
+    ];
+    let of_client = |ports| {
+        let mut cmd = command(ports, &args, dir.path());
+        cmd.env("DOCKER_HOST", targets.docker_host());
+        cmd
+    };
+    let mut agent = Agent::start_as(of_client);
+    let put = |agent: &Agent, path: &str, body: &str| {
+        let (status, text) = send(&agent.http_addr(), "PUT", path, body).unwrap();
+        assert_eq!(status, 200, "{path}: {}", String::from_utf8_lossy(&text));
+    };
+
+    let mut checks = targets.checks();
+    checks.push(json!({"CheckID": "ttl", "Name": "ttl", "TTL": "10h"}));
+    checks.push(json!({"CheckID": "alias", "Name": "alias", "AliasService": "file"}));
+    let web = json!({"Name": "web", "Checks": checks});
+    // One that is critical all the time, so that a state is no mere default.
+    let down = json!({"CheckID": "down", "Name": "down", "Args": ["sh", "-c", "exit 2"], "Interval": "1s"});
+    let bad = json!({"Name": "bad", "Checks": [down]});
+    for body in [web, bad] {
+        put(&agent, "/v1/agent/service/register", &body.to_string());
+    }
+    put(&agent, "/v1/agent/check/pass/ttl", "");
+    let ids = [
+        "http", "tcp", "udp", "grpc", "h2ping", "docker", "ttl", "alias", "script",
+    ];
+    let mut want: BTreeMap<_, _> = ids.map(|id| (id.to_owned(), "passing".to_owned())).into();
+    want.insert("down".to_owned(), "critical".to_owned());
+    let in_catalog = || of_checks(&get(&server, "/v1/health/node/c1"));
+    wait_until("all checks", BOUND, || in_catalog() == want);
+
+    let wrong = Arc::<Mutex<Vec<String>>>::default();
+    let looks = watch(server.http_addr(), want.clone(), Arc::clone(&wrong));
+    for round in 0..rounds {
+        if round == 0 {
+            // One that runs, whatever the seed.
+            let runs = || script_runs(&log).iter().any(|run| run.2.is_none());
+            wait_until("a script", BOUND, runs);
+        }
+        // Every fourth does not come to its start.
+        let moment = Duration::from_millis(match random.below(4) {
+            0 if round > 0 => random.below(300),
+            _ => {
+                wait_until("the start", BOUND, || {
+                    agent.has_started() || agent.exited().is_some()
+                });
+                let status = of_checks(&get(&agent, "/v1/agent/checks"));
+                assert_eq!(status, want, "seed {seed}, before round {round}");
+                if round == 0 { 0 } else { random.below(4_000) }
+            }
+        });
+        let what = format!("seed {seed}, round {round}, killed after {moment:?}");
+        println!("{what}");
+        std::thread::sleep(moment);
+        assert!(agent.exited().is_none(), "{what}: {}", agent.log());
+        agent.signal(Signal::SIGKILL);
+        agent.child.wait().unwrap();
+        agent = Agent::run(of_client(agent.ports), agent.ports);
+        assert_eq!(*wrong.lock().unwrap(), [""; 0], "{what}");
+    }
+
+    // They all go on.
+    let (before, runs) = (targets.asked(), script_runs(&log).len());
+    assert_eq!(before.len(), 6, "{before:?}");
+    wait_until("a run of each", BOUND, || {
+        let more = targets.asked().iter().all(|(id, n)| *n > before[id] + 1);
+        more && script_runs(&log).len() > runs + 1
+    });
+    assert_eq!(*wrong.lock().unwrap(), [""; 0], "seed {seed}");
+    assert!(looks.load(Ordering::SeqCst) > u64::from(rounds));
+    agent.signal(Signal::SIGKILL);
+    agent.child.wait().unwrap();
+
+    // Each script came to its end, and of one agent there was one at a time.
+    let all_ended = || script_runs(&log).iter().all(|run| run.2.is_some());
+    wait_until("the end of the scripts", BOUND, all_ended);
+    let runs = script_runs(&log);
+    for pair in runs.windows(2) {
+        let same = pair[0].0 == pair[1].0;
+        assert!(!same || pair[0].2.unwrap() <= pair[1].1, "{pair:?}");
+    }
+}
+
 fn kills_of_a_client(rounds: u32) {
     let dir = tempfile::tempdir().unwrap();
     let server = Agent::start(&["-dev"], dir.path());
@@ -357,6 +534,12 @@ fn a_server_that_is_killed_keeps_what_it_answered() {
     kills_of_a_server(5);
 }
 
+// req: AGT-003, CHK-001 (rulings M11-Q6, M11-Q11 and M11-Q14)
+#[test]
+fn no_kill_turns_a_check_critical() {
+    kills_with_checks(10);
+}
+
 // req: AGT-003
 #[test]
 #[ignore = "takes some 15 minutes: the job `restart` of the nightly run"]
@@ -369,4 +552,11 @@ fn two_hundred_kills_of_a_client_agent() {
 #[ignore = "takes some minutes: the job `restart` of the nightly run"]
 fn fifty_kills_of_a_server() {
     kills_of_a_server(50);
+}
+
+// req: AGT-003, CHK-001
+#[test]
+#[ignore = "takes some minutes: the job `restart` of the nightly run"]
+fn two_hundred_kills_with_checks() {
+    kills_with_checks(200);
 }

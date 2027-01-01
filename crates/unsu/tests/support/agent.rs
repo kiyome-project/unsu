@@ -115,8 +115,14 @@ impl Agent {
     /// Starts an agent with `args`, on other ports when one was taken meanwhile, and waits until it
     /// says that it has started.
     pub fn start(args: &[&str], tmp: &Path) -> Self {
+        Self::start_as(|ports| command(ports, args, tmp))
+    }
+
+    /// As [`Agent::start`], with the command that `of` gives for the ports.
+    pub fn start_as(of: impl Fn([u16; 5]) -> Command) -> Self {
         for _ in 0..20 {
-            let mut agent = Self::spawn(ports(), args, tmp);
+            let ports = ports();
+            let mut agent = Self::run(of(ports), ports);
             wait_until("the start", BOUND, || {
                 agent.has_started() || agent.exited().is_some()
             });
