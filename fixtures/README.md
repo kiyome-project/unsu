@@ -69,12 +69,12 @@ fixtures/wire/capture-rpc-port.sh probe55               # the 0x55 probes
 ```
 
 `record.sh` takes the cluster down (`-v`) and up again before each scenario, because state left
-by one scenario changes later responses, and waits with `ready.sh`. The cluster's ports are loopback-only
-and no agent has a route out (the `reference` profile's network `ref`, named `unsu_ref` by the compose project, is
-`internal`; `reference-ports` is a socat forwarder, not an agent), so the recorder joins that network
-(`NETWORK=unsu_ref`) and targets the client agent by its static address, `http://10.89.240.31:8500`; no name is resolved.
+by one scenario changes later responses, and waits with `ready.sh`. It runs a copy of the `reference` profile in a compose
+project and a subnet of its own (`unsu-record`, 10.92.240.0/24), so a reference cluster that is up stays as it is; the
+recordings have the addresses of the profile. No port is published and no agent has a route out (the network is
+`internal`), so the recorder joins that network and targets the client agent by its static address; no name is resolved.
 The output directory is relative to the repository root, which the dev container mounts at `/work`: a path outside the
-repository is written inside the container and lost. The underlying command is:
+repository is written inside the container and lost. By hand, with the `reference` profile up, the command is:
 
 ```sh
 NETWORK=unsu_ref ./dev cargo xtask fixtures record --target http://10.89.240.31:8500 \
