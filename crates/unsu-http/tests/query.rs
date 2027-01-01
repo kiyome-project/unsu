@@ -448,8 +448,19 @@ fn execute_parameters() {
             assert_eq!((a.status.as_u16(), a.header("x-cache")), (200, cache));
             assert_eq!(get(app, &path).await.header("x-cache"), None, "{path}");
         }
-        let a = get(app, &format!("{QUERY}/none/execute?cached")).await;
-        assert_eq!((a.status.as_u16(), a.header("x-cache")), (404, None));
+        for (path, cached) in [
+            // cache.md §1, `d1time.py`: recorded at a client agent.
+            ("none/execute", 500),
+            // http-api.md §9.5: `?cached` has no effect on these.
+            ("none/explain", 404),
+            ("00000000-0000-0000-0000-000000000000", 404),
+        ] {
+            let a = get(app, &format!("{QUERY}/{path}")).await;
+            assert_eq!(a.status.as_u16(), 404, "{path}");
+            let a = get(app, &format!("{QUERY}/{path}?cached")).await;
+            let got = (a.status.as_u16(), a.header("x-cache"));
+            assert_eq!(got, (cached, None), "{path}");
+        }
     });
 }
 

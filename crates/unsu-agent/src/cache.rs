@@ -956,11 +956,8 @@ impl Inner {
     ) -> Result<State<Answer>, String> {
         let method = key.0;
         let meta = if method == Method::CatalogListDatacenters {
-            // It has none.
-            Meta {
-                known_leader: true,
-                ..Meta::default()
-            }
+            // It has none, and nothing follows it.
+            Meta::default()
         } else {
             let permit = reply.permit().await;
             let read = || kiyome_codec::from_slice_with(reply.bytes(), Options::consul());
@@ -1004,7 +1001,12 @@ impl Inner {
             } else {
                 Duration::from_nanos(contact)
             },
-            since: (!follows || !meta.known_leader).then_some(asked_at),
+            // A blocking call was out for long, and the contact is that of its end.
+            since: if follows {
+                (!meta.known_leader).then(Instant::now)
+            } else {
+                Some(asked_at)
+            },
         })
     }
 
@@ -2276,6 +2278,16 @@ mod tests {
         sleep(S * 12).await;
         let read = get(&cache, service("web"), Ask::default());
         assert_eq!(read.await, Ok((1, NOW)));
+        // The contact is that of the end of the call, which was out for minutes.
+        contact(false, 200);
+        let read = async || get(&cache, service("web"), Ask::default()).await;
+        while read().await == Ok((1, NOW)) {
+            sleep(S).await;
+        }
+        let Ok((1, Hit::Hit { age })) = read().await else {
+            panic!("no old answer")
+        };
+        assert!((S * 200..=S * 201).contains(&age), "{age:?}");
     }
 
     // req: CACHE-001

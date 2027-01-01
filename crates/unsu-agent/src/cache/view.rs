@@ -172,7 +172,8 @@ impl Content for Viewed {
             },
             asked_at,
             contact: Duration::from_nanos(u64::try_from(contact).unwrap_or_default()),
-            since: (!known_leader).then_some(asked_at),
+            // As in `Inner::state`.
+            since: (!known_leader).then(Instant::now),
         })
     }
 
@@ -953,6 +954,21 @@ mod tests {
         let now = get(&without, of("web"), Ask::default(), true).await;
         assert_eq!(now.unwrap().0, From::Calls);
         assert_eq!(subscribed(&servers), tried + 1);
+
+        // Without a leader the age is the contact at the end of the call, which was out for minutes.
+        servers.with(|w| {
+            let said = w.health.get_mut("web").unwrap();
+            (said.known_leader, said.last_contact) = (false, 200_000_000_000);
+        });
+        sleep(S).await;
+        let age = loop {
+            let now = get(&without, of("web"), Ask::default(), true).await;
+            match now.unwrap().3 {
+                Hit::Hit { age } if !age.is_zero() => break age,
+                _ => sleep(S).await,
+            }
+        };
+        assert!((S * 200..=S * 201).contains(&age), "{age:?}");
     }
 
     // req: CACHE-002, ARC-6 (rulings M12-Q11, Q14)
@@ -1097,6 +1113,45 @@ mod tests {
                 w.down.clear();
             });
             sleep(S * 200).await;
+            let now = get(&cache, of("web"), Ask::default(), true).await;
+            assert_eq!(now, Ok((From::Stream, 9, vec![80], NOW)));
+        }
+    }
+
+    // req: CACHE-001, CACHE-002 (rulings M12-Q1, Q13)
+    #[tokio::test(start_paused = true)]
+    async fn the_age_goes_on_at_another_server_without_a_leader() {
+        // The server of the streams says nothing more, or its connection ends, and the other one is cut
+        // off from its leader.
+        for (is_silent, known) in [(true, S * 41), (false, S)] {
+            let servers = Servers::new(|name, respond| say(respond, whole(9, &name, 80)));
+            let cache = cache_of(servers.client(&["a", "b"]), "");
+            get(&cache, of("web"), Ask::default(), true).await.unwrap();
+            sleep(S * 100).await;
+            servers.with(|w| {
+                if is_silent {
+                    w.silent.insert("a".into());
+                }
+                w.down.insert("a".into());
+                w.leaders.clear();
+            });
+            let lost = Instant::now();
+            sleep(known).await;
+            while lost.elapsed() < S * 300 {
+                let (.., hit) = get(&cache, of("web"), Ask::default(), true).await.unwrap();
+                let Hit::Hit { age } = hit else {
+                    panic!("{hit:?}");
+                };
+                assert!(
+                    age + S / 10 >= lost.elapsed(),
+                    "{age:?} {:?}",
+                    lost.elapsed()
+                );
+                sleep(S).await;
+            }
+            assert_eq!(servers.with(|w| w.opened.clone()), ["a", "b"]);
+            servers.with(|w| w.leaders.insert("b".into()));
+            sleep(S * 31).await;
             let now = get(&cache, of("web"), Ask::default(), true).await;
             assert_eq!(now, Ok((From::Stream, 9, vec![80], NOW)));
         }

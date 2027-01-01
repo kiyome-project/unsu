@@ -828,8 +828,9 @@ fn cached_headers_are_the_recorded_ones() {
                     assert_eq!((a.status.as_u16(), cache(&a)), (500, (None, None)));
                 }
             }
+            // `m12/logs/d1time-1.txt`, errors: recorded at a client agent.
             let a = get(&host.app, "/v1/query/none/execute?cached").await;
-            assert_eq!((a.status.as_u16(), cache(&a)), (404, (None, None)));
+            assert_eq!((a.status.as_u16(), cache(&a)), (500, (None, None)));
             for path in [
                 NODES,
                 "/v1/catalog/node/ext-1",

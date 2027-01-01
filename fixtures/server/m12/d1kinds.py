@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D1: of 40 entries of each route with ?cached, how many have the body of the uncached answer after each change (docs/protocol/cache.md 4). d1kinds.py RUN, 2 minutes"""
-import sys, time
-from common import Lab, load
+import json, sys, time
+from common import SERVER, Lab, load
 
 N = 40
 KINDS = {"catalog/services": "catalog/services?node-meta=k:%d", "catalog/service": "catalog/service/s%d?", "health/service, near": "health/service/s%d?near=_agent",
@@ -21,10 +21,13 @@ with Lab("d1kinds", 196, sys.argv[1]) as lab:
             assert a.code == 200, a
         for body in [{"Kind": "service-resolver", "Name": f"s{i}", "ConnectTimeout": f"{p - 990}s"} for i in range(N)] + [{"Kind": "service-intentions", "Name": "*", "Sources": [{"Name": f"x{p}", "Action": "deny"}]}]:
             a = lab.get("s1", "/v1/config", method="PUT", body=body)
+            if SERVER == "unsu" and a.code == 404:  # not before phase 4
+                break
             assert a.code == 200, a
 
     def bodies(path):
-        return [q.get().text for q in [lab.send("c1", "/v1/" + path % i) for i in range(N)]]
+        # Without regard to the order of the keys, which at unsu is the one in which Consul's servers sent a map: any.
+        return [json.loads(a.text) if a.code == 200 else a.text for a in [q.get() for q in [lab.send("c1", "/v1/" + path % i) for i in range(N)]]]
     change(1000)
     time.sleep(1)
     old = {k: bodies(p) for k, p in KINDS.items()}

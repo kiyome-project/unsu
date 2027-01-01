@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D1: X-Cache and Age over time, Cache-Control, what makes an entry, how soon a change is there (docs/protocol/cache.md 2 to 4). d1time.py RUN, 6 minutes"""
 import sys, time
-from common import Lab, calls, line, load, parallel, read, service
+from common import Lab, calls, line, load, metrics, parallel, read, service
 
 MAIN = ["catalog/datacenters", "catalog/services", "catalog/service/web", "health/service/web", "health/connect/web", "query/q/execute"]
 OTHER = ["catalog/connect/web", "catalog/gateway-services/tg", "catalog/nodes", "health/ingress/web", "health/checks/web", "discovery-chain/web", "agent/connect/ca/roots", "agent/connect/ca/leaf/web", "config/service-defaults/web", "connect/intentions/match?by=destination&name=web",
@@ -61,6 +61,7 @@ with Lab("d1time", 171, sys.argv[1], grpc=True) as lab:
     read(lab, "c1", "query/q/execute?cached", "max-age=1")
     lab.say("=== ?cached with an index")
     for p in MAIN:
+        time.sleep(0.5)  # until the agent has the last registration, so that the index is that of now
         i = int(lab.get("c1", f"/v1/{p}?cached").head.get("X-Consul-Index", 1))
         for q, cc in ((f"index={i}&wait=2s", None), (f"index={i}&wait=2s", "max-age=0"), (f"index={i}&wait=2s", "must-revalidate"), ("index=1&wait=2s", None), ("index=1000000&wait=2s", None)):
             read(lab, "c1", join(p, "cached", q), cc)
@@ -78,7 +79,7 @@ with Lab("d1time", 171, sys.argv[1], grpc=True) as lab:
     lab.get("s1", "/v1/query", method="POST", body={"Name": "nope", "Service": {"Service": "web"}})
     read(lab, "c1", "query/nope/execute?cached")
     time.sleep(11)
-    m = lab.get("c1", "/v1/agent/metrics").json()
+    m = metrics(lab, "c1")
     for kind in ("Gauges", "Counters", "Samples"):
         for x in m[kind]:
             if "cache" in x["Name"]:

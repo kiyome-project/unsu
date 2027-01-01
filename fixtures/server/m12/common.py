@@ -1,9 +1,44 @@
-"""What the cases of M12 share, on m9/lab.py: one read with its cache headers and the calls it made the agent send."""
+"""What the cases of M12 share, on m9/lab.py: one read with its cache headers and the calls it made the agent send.
+
+AGENT=unsu: the client agents are unsu's, SERVER=unsu: the servers too; else Consul's. UNSU_BIN: the binary, else target/m12/bin/unsu.
+The log of a run with unsu is in target/m12/SERVER/, and compare.py puts it beside the one of Consul in logs/."""
 import json, os, re, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/../m9")
-from lab import Lab, podman, proto, show  # noqa: E402,F401
+import lab as m9  # noqa: E402
+from lab import podman, proto, show  # noqa: E402,F401
+
+ROOT = HERE + "/../../.."
+AGENT, SERVER = os.environ.get("AGENT", "consul"), os.environ.get("SERVER", "consul")
+if "unsu" in (AGENT, SERVER):
+    sys.argv[0] = f"{ROOT}/target/m12/{SERVER}/{os.path.basename(sys.argv[0])}"  # where the lab puts its log
+    os.makedirs(os.path.dirname(sys.argv[0]) + "/logs", exist_ok=True)
+
+
+class Lab(m9.Lab):
+    def __init__(self, name, third, run, grpc=False):
+        # What unsu sends is its own affair, and to read its streams takes a package.
+        super().__init__(name, third, run, grpc and AGENT == "consul")
+        if "unsu" in (AGENT, SERVER):  # so that it goes beside one of Consul, and the two series beside each other
+            self.p = self.p.replace("10.92.", "10.93." if SERVER == "consul" else "10.94.")
+            self.iface = self.iface.replace("m9", "mc" if SERVER == "consul" else "mu")
+            self.net, self.pre = "unsu_" + self.iface, self.iface + "-"
+
+    def agent(self, n, ip, *args, server=False, files=None, **kw):
+        if (SERVER if server else AGENT) == "unsu":
+            kw["unsu"] = os.environ.get("UNSU_BIN", ROOT + "/target/m12/bin/unsu")
+            # Only Consul's image has a directory for them.
+            args += tuple(f"-config-file=/consul/{name}" for name in files or {})
+            files = {f"/consul/{name}": text for name, text in (files or {}).items()}
+        super().agent(n, ip, *args, server=server, files=files, **kw)
+
+
+def metrics(lab, n):
+    """What the agent counted; nothing at unsu, which has no such route yet."""
+    a = lab.get(n, "/v1/agent/metrics")
+    return a.json() if a.code == 200 else {"Gauges": [], "Counters": [], "Samples": []}
+
 
 QUIET = ("Coordinate.Update", "Operator.FeatureGateGet", "Catalog.Register", "Catalog.Deregister")
 
