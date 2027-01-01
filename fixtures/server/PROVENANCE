@@ -111,3 +111,5 @@ unsu-test-key-not-a-secret-00001. Known limits of the runs:
 - h3rejoin: c1 and c2 take their turns side by side, so the order of two events can differ. In run 1 c1 found c2 first, which was alone; in run 2 a server.
 - logs/h1autopilot.txt: lines of the logs of Consul's agents while the Go api module's test of a leader transfer ran (../sdk), in a container without a network; two runs.
 - load 25 to 31; in each log.
+- stalekv (2027-01-01): networks 10.92.166.0/24 and 10.92.176.0/24, 4 CPUs for each agent; the management and agent token is unsu-test-key-root; load 9 to 18, in each log. The steps
+  "5 s" and "15 s" after the kill came at 19 to 23 s, as requests through the client agent waited for dead servers; the log has the real times.
