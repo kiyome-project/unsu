@@ -645,3 +645,96 @@ proptest! {
         });
     }
 }
+
+/// So many services with four long tags each, all different, and a pattern for which no small automaton does.
+fn a_lot(services: usize) -> (Local, Event) {
+    let mut state = 7_u64;
+    let mut tag = || {
+        let letters = (0..1000).map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            if state & 1 == 0 { 'a' } else { 'b' }
+        });
+        letters.collect::<String>()
+    };
+    let all: Vec<_> = (0..services)
+        .map(|n| (format!("s{n}"), [tag(), tag(), tag(), tag()]))
+        .collect();
+    let all: Vec<_> = all
+        .iter()
+        .map(|(id, tags)| (id.as_str(), tags.each_ref().map(String::as_str)))
+        .collect();
+    let all: Vec<_> = all.iter().map(|(id, tags)| (*id, *id, &tags[..])).collect();
+    (local(&all), hard(0))
+}
+
+/// An event with the `n`th such pattern.
+fn hard(n: usize) -> Event {
+    Event {
+        service: "^s".to_owned(),
+        tag: format!("a[^x]{{{0}}}x|b.{{{0}}}y", 40 + n),
+        ..event("hard")
+    }
+}
+
+// req: EVT-001 (ruling M14-Q1)
+#[test]
+fn filters_that_take_too_long_are_given_up() {
+    let (local, e) = a_lot(500);
+    let begun = std::time::Instant::now();
+    assert_eq!(mean(&e, "n", &local), Err(Unclear::TooLong));
+    // One text is never long, so it ends soon after the limit.
+    assert!(begun.elapsed() < LOOKS * 4, "{:?}", begun.elapsed());
+    // The size of an agent alone is no reason.
+    let easy = Event {
+        tag: "^x".to_owned(),
+        ..hard(0)
+    };
+    assert_eq!(mean(&easy, "n", &local), Ok(false));
+    let long = "x".repeat(TEXT_MAX + 1);
+    let one = self::local(&[("s", "s", &[&long])]);
+    assert_eq!(mean(&easy, "n", &one), Err(Unclear::TooLong));
+    assert_eq!(
+        mean(
+            &Event {
+                tag: String::new(),
+                ..easy
+            },
+            "n",
+            &one
+        ),
+        Ok(true)
+    );
+}
+
+// req: EVT-001
+#[tokio::test]
+async fn a_hard_pattern_holds_up_no_worker() {
+    let (local, e) = a_lot(500);
+    let (tx, rx) = broadcast::channel(8);
+    let events = Events::default();
+    let own = events.clone();
+    let follow = tokio::spawn(async move { own.follow(rx, "n", || local.clone()).await });
+    for e in [&e, &event("next")] {
+        let (name, payload) = encode(e).unwrap();
+        let sent = GossipEvent::User {
+            name,
+            payload,
+            ltime: 1,
+        };
+        assert!(tx.send(sent).is_ok());
+    }
+    // This runtime has one worker.
+    let (begun, mut longest) = (Instant::now(), Duration::ZERO);
+    while events.list(None).events.is_empty() {
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        let now = Instant::now();
+        sleep(Duration::from_millis(1)).await;
+        longest = longest.max(now.elapsed());
+    }
+    assert!(longest < LOOKS / 2, "{longest:?}");
+    // The hard one is not for this node, and the next one is.
+    assert_eq!(events.list(None).events[0].name, "next");
+    follow.abort();
+}

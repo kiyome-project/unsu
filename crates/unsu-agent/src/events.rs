@@ -1,7 +1,8 @@
 //! The events of users (`events.md` §2): their bytes, whom they are for, and the last of them.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::mem::take;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -11,7 +12,8 @@ use kiyome_codec::{Options, from_slice_partial, to_vec_with};
 use serde::{Deserialize, Serialize, Serializer};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::{mpsc, watch};
-use tokio::time::timeout;
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, timeout};
 use tracing::{debug, error, warn};
 use unsu_server::{GossipEvent, Rare, USER_EVENT};
 use unsu_state::go_regex;
@@ -35,6 +37,13 @@ const REMOTE_EXEC_QUEUE: usize = 16;
 
 /// How many compiled patterns are kept (unsu value).
 const PATTERNS: usize = 64;
+
+/// How long the patterns of one event may search (unsu value). One that the small automaton of the crate does
+/// not fit takes the time of its text times its size.
+const LOOKS: Duration = Duration::from_millis(250);
+
+/// The longest ID or tag that a pattern looks at, as one search cannot be ended (unsu value).
+const TEXT_MAX: usize = 16 << 10;
 
 /// The version of an event as here.
 const VERSION: i64 = 1;
@@ -210,6 +219,9 @@ pub enum Unclear {
     /// A tag without a service.
     #[error("Cannot provide tag filter without service filter")]
     TagAlone,
+    /// More than this agent looks through for one event.
+    #[error("unsu: the filters take too long")]
+    TooLong,
 }
 
 /// Refuses an event whose filters cannot be read.
@@ -265,18 +277,29 @@ impl Patterns {
         let Some(by_service) = by_service else {
             return Ok(true);
         };
+        let begun = Instant::now();
+        let matches = |re: &Regex, text: &str| {
+            if text.len() > TEXT_MAX || begun.elapsed() > LOOKS {
+                return Err(Unclear::TooLong);
+            }
+            Ok(re.is_match(text.as_bytes()))
+        };
         // Many services can have the same tag.
-        let mut asked = HashMap::new();
-        Ok(local.services().any(|(_, s)| {
-            by_service.is_match(s.service.id.as_bytes())
-                && by_tag.as_ref().is_none_or(|re| {
-                    let mut all = tags(&s.service).iter();
-                    all.any(|tag| {
-                        let found = asked.entry(tag.as_str());
-                        *found.or_insert_with(|| re.is_match(tag.as_bytes()))
-                    })
-                })
-        }))
+        let mut asked = HashSet::new();
+        for (_, s) in local.services() {
+            if !matches(&by_service, &s.service.id)? {
+                continue;
+            }
+            let Some(by_tag) = &by_tag else {
+                return Ok(true);
+            };
+            for tag in tags(&s.service) {
+                if asked.insert(tag.as_str()) && matches(by_tag, tag)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -433,7 +456,8 @@ impl Events {
         local: impl Fn() -> Local,
     ) {
         let mut patterns = Patterns::default();
-        let [unread, unclear, version, lost] = [(); 4].map(|()| Rare::default());
+        let node: Arc<str> = node.into();
+        let [unread, unclear, long, version, lost] = [(); 5].map(|()| Rare::default());
         let missed = |n: u64| {
             let all = self.0.lost.fetch_add(n, Ordering::Relaxed) + n;
             if lost.due().is_some() {
@@ -476,7 +500,23 @@ impl Events {
                     version, left_out, "Event version may have unsupported features"
                 );
             }
-            match patterns.mean(&e, node, &local()) {
+            let (e, meant) = if [&e.node, &e.service, &e.tag].iter().all(|f| f.is_empty()) {
+                (e, Ok(true))
+            } else {
+                // A search can take long, and a worker has others to serve.
+                let (mut own, node, local) = (take(&mut patterns), Arc::clone(&node), local());
+                let look = spawn_blocking(move || {
+                    let meant = own.mean(&e, &node, &local);
+                    (own, e, meant)
+                });
+                // One that panicked has said so.
+                let Ok((own, e, meant)) = look.await else {
+                    continue;
+                };
+                patterns = own;
+                (e, meant)
+            };
+            match meant {
                 Ok(true) => {
                     debug!(event = ?e.name, id = %e.id, "new event");
                     if !self.add(e) {
@@ -485,11 +525,21 @@ impl Events {
                 }
                 Ok(false) => {}
                 // ruling: M14-Q1: in doubt a node does not take part.
+                Err(Unclear::TooLong) => {
+                    if let Some(left_out) = long.due() {
+                        // unsu text
+                        error!(
+                            event = ?e.name,
+                            left_out,
+                            "the filters of an event take too long for the services of this agent; it does not take part"
+                        );
+                    }
+                }
                 Err(why) => {
                     if let Some(left_out) = unclear.due() {
                         let kind = match why {
                             Unclear::Pattern(kind, _) => kind,
-                            Unclear::TagAlone => "tag",
+                            Unclear::TagAlone | Unclear::TooLong => "tag",
                         };
                         error!(event = ?e.name, left_out, "Failed to parse {kind} filter for event");
                     }
