@@ -107,6 +107,15 @@ fn the_requests_of_maint() {
         let (_, line) = asked(&[&["maint"], args].concat(), 200, "");
         assert_eq!(line, format!("PUT /v1/agent/{want} HTTP/1.1"));
     }
+    // Of a script whose variable is empty: not the whole node.
+    for action in ["-enable", "-disable"] {
+        let ((exit, out, err), line) = asked(&["maint", action, "-service="], 200, "");
+        assert_eq!((exit, &*out, &*line), (Exit::Error, "", ""));
+        assert!(
+            err.starts_with("-service needs the ID of a service"),
+            "{err}"
+        );
+    }
     // What others wrote is no order for the terminal.
     let odd =
         json!({"_node_maintenance": {"CheckID": "_node_maintenance", "Notes": "a\u{1b}[2J\nb"}});

@@ -62,8 +62,8 @@ pub(crate) struct Maint {
     #[arg(long, value_name = "TEXT", default_value = "")]
     reason: String,
     /// The ID of a service of this agent, in place of the whole node
-    #[arg(long, value_name = "ID", default_value = "")]
-    service: String,
+    #[arg(long, value_name = "ID")]
+    service: Option<String>,
     // agent-operations.md §2: nothing is said of them.
     #[arg(hide = true)]
     _ignored: Vec<OsString>,
@@ -86,8 +86,13 @@ impl Run for Maint {
                 "Reason may only be provided with -enable",
             ),
             (
-                !change && !self.service.is_empty(),
+                !change && self.service.is_some(),
                 "Service requires either -enable or -disable",
+            ),
+            (
+                // unsu text: a script with an empty variable would take the whole node out.
+                self.service.as_deref() == Some(""),
+                "-service needs the ID of a service; without the flag it is the whole node",
             ),
         ] {
             if wrong {
@@ -120,7 +125,7 @@ impl Run for Maint {
             io.out(text.as_bytes())?;
             return Ok(Exit::Ok);
         }
-        let service = Some(&*self.service).filter(|s| !s.is_empty());
+        let service = self.service.as_deref();
         let reason = self.enable.then_some(&*self.reason);
         let (doing, done) = if self.enable {
             ("enabling", "enabled")
