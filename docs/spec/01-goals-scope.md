@@ -37,7 +37,7 @@ The **protocol team** (see [02](02-clean-room.md)) MUST confirm this inventory a
 - Virtual IPs for transparent proxy, `/v1/catalog/gateway-services`, `/v1/catalog/connect/:service`.
 
 ### 3.2 Health checking
-- Check types: HTTP(S), TCP, UDP, gRPC, H2PING, script (`args`), Docker, TTL, alias, OS service.
+- Check types: HTTP(S), TCP, UDP, gRPC, H2PING, script (`args`), Docker, TTL, alias, OS service (Phase 5).
 - Statuses and transitions: `success_before_passing`, `failures_before_warning`, `failures_before_critical`, `deregister_critical_service_after`, output truncation, `status` on registration.
 - Node and service maintenance mode. Serf health (`serfHealth`) as the implicit node check.
 
@@ -89,7 +89,7 @@ The **protocol team** (see [02](02-clean-room.md)) MUST confirm this inventory a
 | Server | Phase 1 | Phase 1 | Phase 1 (dev only) | Phase 5 |
 | Client agent | Phase 2 (reference) | Phase 2 | Phase 5 | Phase 5 (no transparent proxy) |
 
-Transparent proxy and `redirect-traffic` are Linux-only, as in Consul. Script and Docker checks need a Linux, macOS or Windows host with the respective runtime; OS service checks use systemd on Linux and the service manager on Windows.
+Transparent proxy and `redirect-traffic` are Linux-only, as in Consul. Script and Docker checks need a Linux, macOS or Windows host with the respective runtime; OS service checks use systemd on Linux and the service manager on Windows, both from Phase 5 on.
 
 ## 5. Non-functional targets
 
