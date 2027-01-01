@@ -4,7 +4,7 @@ use unsu_structs::{NodeService, NodeServices};
 
 use super::*;
 use crate::local::tests::{ALL, SCANS, at, check, def_of, own, service};
-use crate::{Change, Definition, Ended, Source};
+use crate::{Change, Definition, Ended, Scripts, Source};
 
 const NONE: &str = "No checks found.";
 const WELL: &str = "All checks passing.";
@@ -447,6 +447,13 @@ fn critical_for_too_long() {
     l.see_node("a2", &Err("x".to_owned()), at(5));
     l.see_node("a2", &Err("x".to_owned()), at(20));
     assert_eq!((reaped(&l, 64), reaped(&l, 65)), (vec![], gone(MIN)));
+    // A script that is held did not fail: a key that was taken away removes no service.
+    let mut l = web("1m", json!({"ScriptArgs": ["x"], "Interval": "1s"}));
+    let (held, count) = l.hold_scripts(Scripts::default());
+    assert_eq!((held.checks.len(), count), (1, 1));
+    l.follow_aliases(&mut Change::default(), at(1));
+    assert_eq!(shows(&l, "c").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
     // A check of the node is of no service.
     let mut l = Local::default();
     put(&mut l, dropped("c", "", ttl(), "1m"), 0);
