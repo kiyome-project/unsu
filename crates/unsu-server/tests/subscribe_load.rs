@@ -71,7 +71,9 @@ async fn server() {
     let all = (1..=SERVERS).map(|j| (support::node_id(j, SERVERS), addr(j)));
     opts.bootstrap = Bootstrap::Members(all.collect());
     // One address has all the clients here.
-    opts.stream_limits.of_one = usize::MAX;
+    if std::env::var_os("UNSU_LOAD_ONE").is_none() {
+        opts.stream_limits.of_one = usize::MAX;
+    }
     let rpc = TcpListener::bind(addr(i)).await.unwrap();
     let _server = Server::start(TokioNet, rpc, opts, Env::system().unwrap())
         .await
@@ -97,12 +99,18 @@ impl Drop for Servers {
 
 impl Servers {
     fn start() -> Self {
+        Self::with(&[])
+    }
+
+    /// With `env` for the servers.
+    fn with(env: &[(&str, &str)]) -> Self {
         let dirs: Vec<_> = (0..SERVERS).map(|_| tempfile::tempdir().unwrap()).collect();
         let start = |i: usize| {
             Command::new(std::env::current_exe().unwrap())
                 .args(["--ignored", "--exact", "server"])
                 .env("UNSU_LOAD_SERVER", (i + 1).to_string())
                 .env("UNSU_LOAD_DIR", dirs[i].path())
+                .envs(env.iter().copied())
                 .spawn()
                 .unwrap()
         };
@@ -210,7 +218,7 @@ async fn connect(i: usize, window: Option<u32>) -> SendRequest<Bytes> {
     // This library ends a connection when many small frames wait for their readers.
     builder
         .data_frame_budget(usize::MAX)
-        .initial_max_send_streams(4096);
+        .initial_max_send_streams(CALLS);
     if let Some(window) = window {
         builder.initial_window_size(window);
     }
@@ -219,10 +227,13 @@ async fn connect(i: usize, window: Option<u32>) -> SendRequest<Bytes> {
     send
 }
 
-/// Makes 4096 calls at once at server `i` that are refused, and reads the answers.
+/// The most calls that a connection takes by default (ruling M10-Q26).
+const CALLS: usize = 8192 + 64;
+
+/// Makes [`CALLS`] calls at once at server `i` that are refused, and reads the answers.
 async fn refusals(i: usize) {
     let mut send = connect(i, None).await;
-    let answers: Vec<_> = (0..4096)
+    let answers: Vec<_> = (0..CALLS)
         .map(|_| {
             let request = http::Request::post("http://s/x").body(()).unwrap();
             send.send_request(request, true).unwrap().0
@@ -395,7 +406,7 @@ async fn bounds() {
             .await;
         }
         println!(
-            "99 connections with 4096 refusals at once: {before} MiB before, at most {most} MiB, {:?}",
+            "99 connections with {CALLS} refusals at once: {before} MiB before, at most {most} MiB, {:?}",
             start.elapsed()
         );
         assert!(most <= 80, "{most} MiB");
@@ -633,4 +644,88 @@ async fn bounds() {
         end.await.unwrap();
     }
     assert_eq!(client.leader().await.unwrap(), leader);
+}
+
+/// What the connections of one address cost server 1 that make all calls at once that they can: calls
+/// that are refused, of clients that read and that do not, and subscriptions.
+// req: ARC-6, WIRE-001
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement"]
+async fn one_address() {
+    // ruling: M10-Q26
+    for (what, connections) in [
+        ("refused", 1),
+        ("refused", 4),
+        ("refused", 99),
+        ("unread", 1),
+        ("unread", 4),
+        ("unread", 99),
+        ("subscribed", 1),
+        ("subscribed", 4),
+        // With more a connection can end (ruling M10-Q27).
+        ("subscribed", 30),
+    ] {
+        let servers = Servers::with(&[("UNSU_LOAD_ONE", "1")]);
+        sleep(Duration::from_secs(5)).await;
+        let (before, start) = (servers.memory(), Instant::now());
+        let mut most = before;
+        let mut clients = JoinSet::new();
+        for _ in 0..connections {
+            clients.spawn(async move {
+                match what {
+                    "refused" => {
+                        refusals(1).await;
+                        (0, None, Vec::new())
+                    }
+                    "unread" => {
+                        let mut io = TcpStream::connect(addr(1)).await.unwrap();
+                        io.write_all(&[0x08]).await.unwrap();
+                        let calls = support::calls(u32::try_from(CALLS).unwrap(), b"/x");
+                        let all = io.write_all(&calls);
+                        drop(timeout(Duration::from_secs(5), all).await);
+                        (0, Some(io), Vec::new())
+                    }
+                    _ => {
+                        let send = connect(1, None).await;
+                        let mut calls = JoinSet::new();
+                        for _ in 0..CALLS {
+                            let mut send = send.clone();
+                            calls.spawn(async move {
+                                Stream::open(&mut send, &service("web")).await.unwrap()
+                            });
+                        }
+                        let (mut open, mut refused) = (Vec::new(), 0);
+                        while let Some(stream) = calls.join_next().await {
+                            match stream.unwrap() {
+                                Ok(stream) => open.push(stream),
+                                Err((code, _)) => {
+                                    assert_eq!(code, "14");
+                                    refused += 1;
+                                }
+                            }
+                        }
+                        (refused, None, open)
+                    }
+                }
+            });
+        }
+        let mut kept = Vec::new();
+        while !clients.is_empty() {
+            most = most.max(servers.memory());
+            if let Ok(Some(done)) = timeout(Duration::from_millis(5), clients.join_next()).await {
+                kept.push(done.unwrap());
+            }
+        }
+        let took = start.elapsed();
+        sleep(Duration::from_secs(1)).await;
+        let after = servers.memory();
+        let open: usize = kept.iter().map(|(_, _, open)| open.len()).sum();
+        let refused: usize = kept.iter().map(|(refused, ..)| refused).sum();
+        println!(
+            "{what}, {connections} connections with {CALLS} calls at once: {before} MiB before, at most {most} MiB, {after} MiB after, {took:?}; {open} open, {refused} refused"
+        );
+        if what == "subscribed" {
+            assert_eq!((open, refused), (8192, connections * CALLS - 8192));
+        }
+    }
 }

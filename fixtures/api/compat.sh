@@ -2,42 +2,26 @@
 # compat-api: replays the API scenarios against a fresh cluster of unsu servers each and compares
 # them with the recordings of a Consul 2.1.1 server that leads (fixtures/api/recorded-server/).
 #   fixtures/api/compat.sh [SCENARIO ...]       such as `status kv`; all without a name
-# With CLIENT=unsu in the environment it asks a client agent of unsu beside them instead, and compares with
-# the recordings of a Consul client agent (fixtures/api/recorded/).
-# What may differ is in compat-known-failures.txt and compat-known-failures-client.txt. The
+# With CLIENT=unsu or CLIENT=go in the environment it asks a client agent of unsu or of Consul beside them
+# instead, and compares with the recordings of a Consul client agent (fixtures/api/recorded/). With SERVERS=go
+# CLIENT=unsu the servers are Consul's (fixtures/api/compat-cluster.sh).
+# What may differ is in compat-known-failures.txt, or in the list with the name of the cluster. The
 # recordings, and the agents' logs of each scenario in logs/, stay in target/compat/. Never beside the profile `reference`, which
 # record.sh starts: the addresses are the same.
 set -eu
 cd "$(dirname "$0")/../.."
 OUT=target/compat
-PROFILE=compat
-CONTAINER=compat-client
-API=http://10.89.240.11:8500
-RECORDED=fixtures/api/recorded-server
-KNOWN=compat-known-failures.txt
-if [ "${CLIENT:-}" = unsu ]; then
-    PROFILE=compat-client
-    CONTAINER=compat-client-unsu
-    API=http://10.89.240.31:8500
-    RECORDED=fixtures/api/recorded
-    KNOWN=compat-known-failures-client.txt
+PROJECT=unsu-compat
+# shellcheck source=fixtures/api/compat-cluster.sh
+. fixtures/api/compat-cluster.sh
+if [ -n "${CLIENT:-}" ]; then
+    API=http://10.89.240.31:8500 RECORDED=fixtures/api/recorded
+else
+    API=http://10.89.240.11:8500 RECORDED=fixtures/api/recorded-server
 fi
 if [ $# -eq 0 ]; then
     for file in fixtures/api/scenarios/*.toml; do set -- "$@" "$(basename "$file" .toml)"; done
 fi
-# A compose project of its own: `down -v` removes every volume and network of its project, those of
-# the other profiles too.
-PROJECT=unsu-compat
-# Runs a command in the container of server-1, whose localhost:8500 is unsu's.
-on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
-down() { ./dev compose -p "$PROJECT" --profile "$PROFILE" down -v >/dev/null 2>&1 || true; }
-# Else `down` would take away the cluster of another run.
-[ -z "$(podman ps -q --filter "name=^${PROJECT}_")" ] || {
-    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile $PROFILE down -v\`" >&2
-    exit 1
-}
-trap down EXIT
-trap 'exit 130' INT TERM
 
 leads() { [ "$(on_server curl -s "$API/v1/status/leader")" = '"10.89.240.11:8300"' ]; }
 # A new cluster with a leader, four members and four passing serfHealth, led by server-1.
@@ -55,12 +39,7 @@ start() {
     echo "compat.sh: server-1 does not lead, so again" >&2
     return 1
 }
-keep_logs() {
-    mkdir -p "$OUT/logs/$name"
-    for i in 1 2 3; do cp "$OUT/server-$i/log" "$OUT/logs/$name/server-$i"; done
-    podman logs "${PROJECT}_${CONTAINER}_1" >"$OUT/logs/$name/client-1" 2>&1
-    [ "$CONTAINER" = compat-client ] || cp "$OUT/client-1/log" "$OUT/logs/$name/client-1"
-}
+keep_logs() { keep_agent_logs "$OUT/logs/$name"; }
 fail() {
     echo "compat.sh: $name: $1" >&2
     keep_logs || true
@@ -95,5 +74,5 @@ for name in "$@"; do
 done
 down
 ./dev cargo xtask fixtures compat --recorded "$RECORDED" --actual "$OUT/recorded" \
-    --known "fixtures/api/$KNOWN" "$@" || lost="$lost (comparison)"
+    --known "fixtures/api/compat-known-failures$KNOWN.txt" "$@" || lost="$lost (comparison)"
 [ -z "$lost" ] || { echo "compat.sh: failed:$lost" >&2; exit 1; }

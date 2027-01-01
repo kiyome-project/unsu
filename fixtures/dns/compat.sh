@@ -2,44 +2,23 @@
 # compat-dns: asks a cluster of unsu servers the queries of the recordings (fixtures/dns/recorded/) and
 # compares the answers: one fresh cluster for the default dns_config and one for each variants/NAME.hcl.
 #   fixtures/dns/compat.sh
-# With CLIENT=unsu in the environment it asks a client agent of unsu beside them, as the recorder asked one of
-# Consul.
-# What may differ is in compat-known-failures.txt and compat-known-failures-client.txt. The answers, and
+# With CLIENT=unsu or CLIENT=go in the environment it asks a client agent of unsu or of Consul beside them, as the
+# recorder asked one of Consul. With SERVERS=go CLIENT=unsu the servers are Consul's (fixtures/api/compat-cluster.sh).
+# What may differ is in compat-known-failures.txt, or in the list with the name of the cluster. The answers, and
 # the agents' logs of each cluster in logs/, stay in target/compat/. Never beside the profile `reference`, which record.sh starts, nor beside
 # fixtures/api/compat.sh: the addresses are the same.
 set -eu
 cd "$(dirname "$0")/../.."
 OUT=target/compat
-PROFILE=compat
-CONTAINER=compat-client
+PROJECT=unsu-compat-dns
+# shellcheck source=fixtures/api/compat-cluster.sh
+. fixtures/api/compat-cluster.sh
 ASKED=10.89.240.11
-KNOWN=compat-known-failures.txt
-if [ "${CLIENT:-}" = unsu ]; then
-    PROFILE=compat-client
-    CONTAINER=compat-client-unsu
-    ASKED=10.89.240.31
-    KNOWN=compat-known-failures-client.txt
-fi
+[ -z "${CLIENT:-}" ] || ASKED=10.89.240.31
 # The Python that recorded, from its one pin.
 IMAGE=$(sed -n 's/^IMAGE=//p' fixtures/dns/record.sh)
-# A compose project of its own, as in fixtures/api/compat.sh.
-PROJECT=unsu-compat-dns
-on_server() { podman exec -i "${PROJECT}_compat-server-1_1" "$@"; }
-down() { ./dev compose -p "$PROJECT" --profile "$PROFILE" down -v >/dev/null 2>&1 || true; }
-# Else `down` would take away the cluster of another run.
-[ -z "$(podman ps -q --filter "name=^${PROJECT}_")" ] || {
-    echo "compat.sh: containers of $PROJECT are running: another run, or \`./dev compose -p $PROJECT --profile $PROFILE down -v\`" >&2
-    exit 1
-}
-trap down EXIT
-trap 'exit 130' INT TERM
 
-keep_logs() {
-    mkdir -p "$OUT/logs/$name"
-    for i in 1 2 3; do cp "$OUT/server-$i/log" "$OUT/logs/$name/server-$i"; done
-    podman logs "${PROJECT}_${CONTAINER}_1" >"$OUT/logs/$name/client-1" 2>&1
-    [ "$CONTAINER" = compat-client ] || cp "$OUT/client-1/log" "$OUT/logs/$name/client-1"
-}
+keep_logs() { keep_agent_logs "$OUT/logs/$name"; }
 fail() {
     echo "compat.sh: $name: $1" >&2
     keep_logs || true
@@ -90,5 +69,5 @@ for file in fixtures/dns/variants/*.hcl; do
 done
 down
 ./dev cargo xtask fixtures compat-dns --recorded fixtures/dns/recorded --actual "$OUT/recorded" \
-    --known "fixtures/dns/$KNOWN" || lost="$lost (comparison)"
+    --known "fixtures/dns/compat-known-failures$KNOWN.txt" || lost="$lost (comparison)"
 [ -z "$lost" ] || { echo "compat.sh: failed:$lost" >&2; exit 1; }

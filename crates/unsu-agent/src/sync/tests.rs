@@ -422,6 +422,7 @@ async fn the_full_sync_brings_back_and_clears_away() {
     // As it has to soon after a write (LAGS).
     set.put(service("web2", "web", &[])).await;
     sleep(S).await;
+    set.stub.at(|c| c.reads.clear());
     set.agent.deregister("web2").await.unwrap();
     sleep(S).await;
     assert!(set.stub.at(|c| c.reads.iter().all(|stale| !stale)));

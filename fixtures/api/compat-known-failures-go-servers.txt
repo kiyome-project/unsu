@@ -1,0 +1,10 @@
+# Steps in which an unsu client agent at Consul servers may differ from the recordings of a Consul one (ruling
+# M5-Q89): the list of `SERVERS=go CLIENT=unsu fixtures/api/compat.sh`. Its form and rules are those of
+# compat-known-failures.txt.
+
+agent-self/self # unsu's own version, revision and build date, no xDS, no Go runtime (M5-Q82)
+agent-node/self # unsu's own version, revision and build date, no xDS, no Go runtime (M5-Q82)
+agent-self/members-client # the build tag names no Consul revision, and unsu's own tag (M4d-Q11)
+agent-self/members-segment-all # the build tag names no Consul revision, and unsu's own tag (M4d-Q11)
+
+conventions/filter-syntax-invalid # what follows the prefix is the text of unsu's own parser (M4c-Q126)

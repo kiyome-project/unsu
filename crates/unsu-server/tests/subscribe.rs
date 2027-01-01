@@ -400,8 +400,9 @@ fn a_change_arrives_at_once() {
     sim.client("test", async move {
         let leader = up(&c).await?;
         register(leader, &instance("n1", "a", "web", 1)).await?;
-        c.converged(&c.all()).await?;
         for i in c.all() {
+            // Else the last change of the round before is an event here.
+            c.converged(&c.all()).await?;
             let mut stream = open(i, &service("web")).await?;
             snapshot(&mut stream).await?;
             let server = c.server(i).unwrap();

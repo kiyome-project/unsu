@@ -1,0 +1,7 @@
+# Queries that an unsu client agent at Consul servers may answer otherwise than a Consul one did: the list of
+# `SERVERS=go CLIENT=unsu fixtures/dns/compat.sh`. Its form and rules are those of compat-known-failures.txt.
+
+queries/nat.connect.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.consul SRV udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.unsu-ref.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists
+queries/nat.connect.unsu-ref.dc.consul A udp # `.connect` comes with the mesh in Phase 4; until then no name under it exists

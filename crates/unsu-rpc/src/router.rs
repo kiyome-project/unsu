@@ -63,6 +63,8 @@ pub enum Method {
     SessionNodeSessions,
     /// `Txn.Apply`.
     TxnApply,
+    /// `Txn.Read`.
+    TxnRead,
     /// `Coordinate.Update`.
     CoordinateUpdate,
     /// `Coordinate.ListDatacenters`.
@@ -119,7 +121,7 @@ pub enum Class {
 impl Method {
     /// Every method of Consul that unsu serves, in `rpc.md` §5.1 order, then `Status.RaftStats`
     /// (§9.19).
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -144,6 +146,7 @@ impl Method {
         Self::SessionList,
         Self::SessionNodeSessions,
         Self::TxnApply,
+        Self::TxnRead,
         Self::CoordinateUpdate,
         Self::CoordinateListDatacenters,
         Self::CoordinateListNodes,
@@ -192,6 +195,7 @@ impl Method {
             Self::SessionList => "Session.List",
             Self::SessionNodeSessions => "Session.NodeSessions",
             Self::TxnApply => "Txn.Apply",
+            Self::TxnRead => "Txn.Read",
             Self::CoordinateUpdate => "Coordinate.Update",
             Self::CoordinateListDatacenters => "Coordinate.ListDatacenters",
             Self::CoordinateListNodes => "Coordinate.ListNodes",
@@ -240,6 +244,7 @@ impl Method {
             | Self::SessionGet
             | Self::SessionList
             | Self::SessionNodeSessions
+            | Self::TxnRead
             | Self::CoordinateListNodes
             | Self::CoordinateNode
             | Self::PreparedQueryList

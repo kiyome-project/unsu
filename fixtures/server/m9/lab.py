@@ -155,6 +155,8 @@ class Tap:
         if self.kind.get(conn) == 8 and self.grpc:
             return self.h2[flow].data(buf)
         if self.kind.get(conn) != 4:
+            if self.kind.get(conn) == 8:
+                emit({"kind": "h2", "at": t, "from": flow[0], "to": flow[2], "bytes": len(buf)})
             return buf.clear()
         while len(buf) >= 12:
             _, typ, _, sid, n = struct.unpack(">BBHII", buf[:12])
@@ -279,6 +281,7 @@ class Lab:
         self.net, self.pre = "unsu_" + self.iface, self.iface + "-"
         self.lines, self.events, self.ids, self.waiting, self.agents, self.lock = [], [], 0, {}, {}, threading.Lock()
         self.image = re.search(r"image: (docker.io/hashicorp/consul:\S+)", open(HERE + "/../../../devenv/compose.yaml").read())[1]
+        self.dev_image, self.unsu = "@".join(re.findall(r'^(?:image|digest) = "(.+)"', open(HERE + "/../../../devenv/image.lock").read(), re.M)), set()
         self.t0, self.child, self.watched, self.stop, self.quiet = time.time(), None, {}, False, False
 
     def __enter__(self):
@@ -304,11 +307,14 @@ class Lab:
         with self.lock:
             self.lines.append((at, f"{at - self.t0:8.3f} {text}"))
 
-    def agent(self, n, ip, *args, server=False, join=(), files=None, mem="1g", create=(), level="debug"):
-        """Starts an agent; files: name to text, in /consul/config if the name is not a path; create: more flags for podman; level: None for no flag, as a flag wins over a file."""
+    def agent(self, n, ip, *args, server=False, join=(), files=None, mem="1g", create=(), level="debug", unsu=None):
+        """Starts an agent; unsu: the path of the binary, for one of unsu instead of Consul; files: name to text, in /consul/config if the name is not a path; create: more flags for podman; level: None for no flag, as a flag wins over a file."""
         self.agents[n] = self.p + str(ip)
-        i = len(self.agents)
-        podman("create", "--name", self.pre + n, "--hostname", n, "--network", self.net, "--ip", self.agents[n], "--memory", mem, "--log-driver", "k8s-file", *create, self.image,
+        i = list(self.agents).index(n) + 1
+        if unsu:
+            self.unsu.add(n)
+        podman("create", "--name", self.pre + n, "--hostname", n, "--network", self.net, "--ip", self.agents[n], "--memory", mem, "--log-driver", "k8s-file", *create,
+               *(["-v", "/consul", "-v", f"{os.path.realpath(unsu)}:/unsu:ro,z", self.dev_image, "/unsu"] if unsu else [self.image]),
                "agent", f"-node={n}", f"-node-id=00000000-0000-4000-8000-0000000009{i:02}", "-data-dir=/consul/data", f"-bind={self.agents[n]}", "-client=0.0.0.0", *([f"-log-level={level}"] if level else []),
                *(["-server"] if server else []), *[f"-retry-join={self.p}{j}" for j in join], *args)
         for name, text in (files or {}).items():
@@ -322,11 +328,18 @@ class Lab:
     def signal(self, n, sig, text=None):
         """Process 1 of the image is an init that hands a signal on; SIGKILL ends all. Notes when the container ended and its exit code, but for STOP, CONT and HUP."""
         self.say(f"=== {sig} to {n}" + (f": {text}" if text else ""))
-        if sig in ("STOP", "CONT", "HUP"):
+        if sig in ("STOP", "CONT", "HUP") and n not in self.unsu:
             return podman("exec", self.pre + n, "killall", f"-{sig}", "consul")
         podman("kill", "-s", sig, self.pre + n)
+        if sig in ("STOP", "CONT", "HUP"):
+            return
         code = podman("wait", self.pre + n).strip()
         self.say(f"   {n} has ended, exit code {code}")
+
+    def remove(self, n):
+        """The container with its data; agent() with the same name makes it anew."""
+        self.say(f"=== {n} goes with its data")
+        podman("rm", "-f", "-v", "-t", "0", self.pre + n)
 
     def start(self, n):
         self.say(f"=== {n} starts")
@@ -385,7 +398,7 @@ class Lab:
         with self.lock:
             self.ids += 1
             self.waiting[self.ids] = q
-            self.child.stdin.write(json.dumps({"id": self.ids, "url": f"http://{self.agents[n]}:8500{path}", "method": method, "timeout": timeout, "headers": headers or {},
+            self.child.stdin.write(json.dumps({"id": self.ids, "url": f"http://{self.agents[n]}{'' if ':' in self.agents[n] else ':8500'}{path}", "method": method, "timeout": timeout, "headers": headers or {},
                                                "body": None if body is None else base64.b64encode(body).decode()}) + "\n")
             self.child.stdin.flush()
         return q

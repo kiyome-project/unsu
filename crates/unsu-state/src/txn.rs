@@ -12,7 +12,7 @@ use unsu_structs::{
 };
 
 use crate::catalog::{Indexed, check_node_id, service_id, service_is_named};
-use crate::data::{Data, Write};
+use crate::data::{Data, Store, Write};
 use crate::error::StateError;
 use crate::kv::under;
 
@@ -131,6 +131,18 @@ fn admit<T: Indexed>(
         "get" | "set" | "cas" | "delete" | "delete-cas" => Ok(()),
         _ => Err(format!("unknown {kind} operation: {verb}")),
     }
+}
+
+/// Runs a transaction that only reads (`rpc.md` §9.22), without a Raft entry, on a copy of `data`,
+/// which goes with whatever was written to it.
+///
+/// # Errors
+/// As [`Write::txn`].
+pub fn read_txn(data: &Data, req: &TxnRequest) -> Result<TxnResults, TxnErrors> {
+    let mut store = Store::new();
+    let mut write = Write::of(store.next_txn());
+    write.data_mut().clone_from(data);
+    write.txn(req)
 }
 
 impl Write<'_> {

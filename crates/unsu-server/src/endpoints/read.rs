@@ -11,7 +11,7 @@ use unsu_structs::{
     FeatureGateGetResponse, IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries,
     IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
     IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
-    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, QueryMeta,
+    PreparedQueryExecuteResponse, PreparedQueryExplainResponse, QueryMeta, TxnReadResponse,
 };
 
 use crate::offload::{Kind, offload};
@@ -250,7 +250,8 @@ with_meta!(
     IndexedCheckServiceNodes,
     IndexedPreparedQueries,
     PreparedQueryExecuteResponse,
-    PreparedQueryExplainResponse
+    PreparedQueryExplainResponse,
+    TxnReadResponse
 );
 
 #[cfg(test)]

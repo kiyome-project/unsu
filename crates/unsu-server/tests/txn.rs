@@ -17,7 +17,9 @@ use support::{Cluster, Opts, Result, addr, enc, kv_set, rpc, sim, w17, wait_unti
 use unsu_rpc::Request;
 use unsu_server::raft::MAX_ENTRY;
 use unsu_server::{REQUEST_TOO_LARGE, Server};
-use unsu_structs::{HealthCheck, Node, NodeService, TxnRequest, TxnResponse, Weights};
+use unsu_structs::{
+    HealthCheck, Node, NodeService, TxnReadResponse, TxnRequest, TxnResponse, Weights,
+};
 
 /// Runs `test` on the one server of the datacenter `unsu-ref`.
 fn on_reference<T: Future<Output = Result> + 'static>(test: impl FnOnce(Server) -> T + 'static) {
@@ -318,6 +320,122 @@ fn the_results_of_a_txn_are_limited() {
             assert_eq!(answer.errors, None, "s{i}");
             assert_eq!(answer.results.unwrap().len(), 32, "s{i}");
         }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// The answer of server `i` to `Txn.Read` with `request`.
+async fn read(i: usize, request: Value) -> std::result::Result<TxnReadResponse, String> {
+    let reply = rpc(&addr(i), "Txn.Read", &enc(&request)).await;
+    let reply = reply.map_err(|e| e.to_string())?;
+    Ok(kiyome_codec::from_slice(&reply).unwrap())
+}
+
+fn kv(verb: &str, key: &str) -> Value {
+    json!({"KV": {"Verb": verb, "DirEnt": {"Key": key}}})
+}
+
+// req: WIRE-001, TXN-001
+#[test]
+fn a_transaction_that_reads_is_answered_from_the_state() {
+    on_reference(async |s| {
+        done(&[kv("set", "t/a")]).await;
+        done(&[
+            node(json!({"Node": "n"})),
+            service(json!({"Service": "web"})),
+        ])
+        .await;
+        let index = || s.reader().snapshot().index();
+        let before = index();
+        let ops = [
+            kv("get", "t/a"),
+            kv("get-tree", "t/"),
+            kv("get-or-empty", "t/none"),
+            kv("check-not-exists", "t/none"),
+            json!({"Node": {"Verb": "get", "Node": {"Node": "n"}}}),
+            json!({"Service": {"Verb": "get", "Node": "n", "Service": {"ID": "web"}}}),
+        ];
+        // rpc.md §9.22: never blocking, `Index` 1.
+        let request = json!({"Ops": ops, "MinQueryIndex": 1, "MaxQueryTime": 50_000_000_000_i64});
+        let asked = tokio::time::Instant::now();
+        let got = read(1, request).await?;
+        assert!(asked.elapsed().as_secs() < 5);
+        assert_eq!((got.index, got.known_leader, &got.errors), (1, true, &None));
+        // The same results as those of `Txn.Apply`.
+        assert_eq!(index(), before);
+        assert_eq!(got.results, txn(1, &ops).await.results);
+        assert_eq!(got.results.unwrap().len(), 5);
+
+        // An empty transaction has the empty list.
+        assert_eq!(read(1, json!({})).await?.results, Some(vec![]));
+
+        // Refused by the state; and before it, with no query meta.
+        let got = read(1, json!({"Ops": [kv("get", "t/a"), kv("get", "t/none")]})).await?;
+        let what = |r: &TxnReadResponse| {
+            let errors = r.errors.iter().flatten();
+            errors
+                .map(|e| (e.op_index, e.what.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(what(&got), [(1, "key \"t/none\" doesn't exist".to_owned())]);
+        assert_eq!((got.index, got.known_leader, got.results), (1, true, None));
+        let ops = [
+            kv("get", "t/a"),
+            kv("frobnicate", "t/a"),
+            kv("get", "t/none"),
+        ];
+        let got = read(1, json!({"Ops": ops})).await?;
+        assert_eq!(
+            what(&got),
+            [(1, "unknown KV operation: frobnicate".to_owned())]
+        );
+        assert_eq!((got.index, got.known_leader, got.results), (0, false, None));
+
+        // A write is refused and changes nothing.
+        let before = index();
+        let got = read(
+            1,
+            json!({"Ops": [kv("set", "t/b"), node(json!({"Node": "x"}))]}),
+        )
+        .await?;
+        assert_eq!(what(&got).len(), 2);
+        assert_eq!(index(), before);
+        let ops = vec![kv("get", "t/a"); 129];
+        assert!(read(1, json!({"Ops": ops})).await.is_err());
+        let other = read(1, json!({"Datacenter": "other"})).await;
+        assert!(other.unwrap_err().contains("No path to datacenter"));
+        Ok(())
+    });
+}
+
+// req: WIRE-001, TXN-001
+#[test]
+fn a_transaction_that_reads_needs_a_leader_unless_it_is_stale() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &Opts::default());
+    sim.client("test", async move {
+        c.started().await?;
+        c.wait_leader(&[1, 2, 3]).await?;
+        done(&[kv("set", "t/a")]).await;
+        let fresh = json!({"Ops": [kv("get", "t/a")]});
+        for i in 1..=3 {
+            assert_eq!(read(i, fresh.clone()).await?.results.unwrap().len(), 1);
+        }
+        for i in 2..=3 {
+            c.server(i).unwrap().shutdown().await;
+        }
+        wait_until("the leader to be gone", || c.leader(&[1]).is_none()).await?;
+        assert!(
+            read(1, fresh.clone())
+                .await
+                .unwrap_err()
+                .contains("No cluster leader")
+        );
+        let mut stale = fresh;
+        stale["AllowStale"] = json!(true);
+        let got = read(1, stale).await?;
+        assert_eq!((got.known_leader, got.results.unwrap().len()), (false, 1));
         Ok(())
     });
     sim.run().unwrap();

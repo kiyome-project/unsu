@@ -222,11 +222,13 @@ expect_status = 200
 [[step]]
 name = "execute-stale"
 path = "/v1/query/all/execute?near=ext-3&stale&limit=1"
+wait = { pointer = "/Service", equals = "web", attempts = 10 }
 expect_status = 200
 
 [[step]]
 name = "execute-cached"
 path = "/v1/query/all/execute?near=ext-3&cached&limit=1"
+wait = { pointer = "/Service", equals = "web", attempts = 10 }
 expect_status = 200
 
 [[step]]

@@ -1,0 +1,17 @@
+   2.898 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+  12.861 names 0 to 499, ?cached: {'right': 500} in 1.7 s, the longest 0.1 s
+  14.558 names 500 to 999, ?cached: {'right': 500} in 1.7 s, the longest 0.1 s
+  16.291 names 1000 to 1499, ?cached: {'right': 500} in 1.7 s, the longest 0.1 s
+  18.137 names 1500 to 1999, ?cached: {'right': 500} in 1.8 s, the longest 0.2 s
+  19.864 names 2000 to 2499, ?cached: {'right': 500} in 1.7 s, the longest 0.1 s
+  21.623 names 2500 to 2999, ?cached: {'right': 500} in 1.8 s, the longest 0.2 s
+  23.575 names 3000 to 3499, ?cached: {'right': 500} in 2.0 s, the longest 0.2 s
+  25.342 names 3500 to 3999, ?cached: {'right': 500} in 1.8 s, the longest 0.2 s
+  27.161 names 4000 to 4499, ?cached: {'right': 500} in 1.8 s, the longest 0.2 s
+  27.488 names 4500 to 4599, ?cached: {'right': 100} in 0.3 s, the longest 0.1 s
+  27.772 names 4500 to 4599, ?index=1&wait=2s: {'right': 100} in 0.3 s, the longest 0.0 s
+  42.958 names 0 to 499 after a change, ?cached: {'right': 500} in 1.6 s, the longest 0.0 s
+  43.181 the log of c1:
+  43.797 the log of s1:
+  43.807 connections for streams that s1 ended: {}
+  43.866 subscriptions that s1 refused: 0, and those since the last line of its log

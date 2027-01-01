@@ -1,0 +1,31 @@
+   2.738 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+  26.449 names 0 to 1999, ?cached: {'right': 2000} in 7.4 s, the longest 0.2 s
+  33.179 names 2000 to 3999, ?cached: {'right': 2000} in 6.7 s, the longest 0.2 s
+  39.753 names 4000 to 5999, ?cached: {'right': 2000} in 6.6 s, the longest 0.2 s
+  46.935 names 6000 to 7999, ?cached: {'right': 2000} in 7.2 s, the longest 0.1 s
+  47.704 names 8000 to 8191, ?cached: {'right': 192} in 0.8 s, the longest 0.1 s
+  48.144     s1: processor time in 0.01 s: 2398 240 VmRSS: 128096 kB
+  76.072 names 8192 to 8391, ?cached: {'503 max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server': 200} in 27.9 s, the longest 14.0 s
+  78.347 names 8392 to 8491, ?index=1&wait=2s: {'200 []': 100} in 2.3 s, the longest 2.0 s
+ 105.154 names 8492 to 8599, ?index=1&wait=60s: {'503 max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server': 108} in 26.8 s, the longest 13.7 s
+ 106.988 names 8192 to 8599, plain: {'right': 408} in 1.8 s, the longest 0.1 s
+ 107.306     s1: processor time in 0.01 s: 3478 424 VmRSS: 130124 kB
+ 354.434 c1 is asked for them again and again, 4 min: {503: 1275, 429: 1592, 0: 1633}
+ 356.873     s1: processor time in 0.01 s: 6082 824 VmRSS: 131224 kB
+ 404.262 names 0 to 8191 after a change, ?cached: {'right': 8192} in 23.7 s, the longest 0.8 s
+ 480.469 names 8192 to 8599 after a change, ?cached: {'503 max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server': 69, '0 no answer: timed out': 339} in 76.2 s, the longest 15.1 s
+ 480.835     s1: processor time in 0.01 s: 8244 979 VmRSS: 171116 kB
+ 481.159 the log of c1: 4792 times max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server
+ 481.170     2026-12-31T18:56:53.552Z [ERROR] agent.rpcclient.health: subscribe call failed: err="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server" failure_count=1 key=m8242 topic=ServiceHealth error="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions o
+ 481.171     2026-12-31T18:56:53.552Z [ERROR] agent.http: Request error: method=GET url=/v1/health/service/m8242?cached from=10.92.128.1:40476 error="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server"
+ 481.171     2026-12-31T18:56:53.568Z [ERROR] agent.rpcclient.health: subscribe call failed: err="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server" failure_count=1 key=m8234 topic=ServiceHealth error="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions o
+ 481.171     2026-12-31T18:56:53.569Z [ERROR] agent.http: Request error: method=GET url=/v1/health/service/m8234?cached from=10.92.128.1:40418 error="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server"
+ 481.171     2026-12-31T18:56:53.591Z [ERROR] agent.rpcclient.health: subscribe call failed: err="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions open at this server" failure_count=1 key=m8291 topic=ServiceHealth error="max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc = this client has 8192 subscriptions o
+ 483.144 the log of s1:
+ 483.173 connections for streams that s1 ended: {}
+ 483.315 subscriptions that s1 refused: 23858, and those since the last line of its log
+ 483.383     2026-12-31T18:56:42.933649Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.128.21 left_out=0
+ 483.383     2026-12-31T18:57:42.946253Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.128.21 left_out=7030
+ 483.383     2026-12-31T18:58:42.946461Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.128.21 left_out=7684
+ 483.383     2026-12-31T18:59:42.950360Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.128.21 left_out=3644
+ 483.383     2026-12-31T19:00:43.169297Z  WARN unsu_server::subscribe: a client has 8192 subscriptions open, the most that one address may have: further ones are sent to another server ip=10.92.128.21 left_out=2011

@@ -65,6 +65,8 @@ expect_status = 200
 [[step]]
 name = "services"
 path = "/v1/catalog/services"
+# A server of Consul begins its list of the tags at another one from time to time.
+wait = { pointer = "/web/0", equals = "v1" }
 expect_status = 200
 
 [[step]]

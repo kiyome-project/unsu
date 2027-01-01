@@ -92,7 +92,7 @@ Envoy's API protos (`envoyproxy/data-plane-api`, Apache-2.0) are not a clean-roo
 1. Upgrade the Go cluster to 2.1.x.
 2. Take a snapshot.
 3. Build a new unsu server group and restore the snapshot.
-4. Point agents at the new servers (`retry_join`). Go agents keep working (WIRE-001); Envoys keep their certificates (SNAP-004).
+4. Point agents at the new servers (`retry_join`). Go agents keep working with their defaults (WIRE-001; `docs/operating.md` has the one setting that they need beside unsu servers from before Phase 2); Envoys keep their certificates (SNAP-004).
 5. Roll agents to unsu one node at a time (`leave` → replace binary → start; local state and check status come from config and anti-entropy).
 6. Multi-DC: migrate one datacenter at a time; federation and peering with the remaining Go datacenters keep working (WIRE-003).
 7. Rollback at any point: `snapshot save` from unsu → restore into Go servers (SNAP-002).

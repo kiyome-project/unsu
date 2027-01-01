@@ -373,10 +373,11 @@ impl Client {
     /// `before` is the group of the server asked before, if it was known.
     async fn search_call(
         &self,
-        request: Request,
+        mut request: Request,
         before: &mut Option<Group>,
         once: bool,
     ) -> Result<RawReply, Failed> {
+        self.name_datacenter(&mut request);
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let write = method.class() == Class::Write;
@@ -450,6 +451,22 @@ impl Client {
         }
     }
 
+    /// Names the datacenter of this agent in what a server stores: one of Consul's keeps an empty one
+    /// (`rpc.md` §9.16), and shows it.
+    fn name_datacenter(&self, request: &mut Request) {
+        let dc = &self.0.cfg.datacenter;
+        match request {
+            Request::CatalogRegister(r) if r.datacenter.is_empty() => r.datacenter.clone_from(dc),
+            Request::TxnApply(r) => {
+                let nodes = r.ops.iter_mut().flatten().filter_map(|op| op.node.as_mut());
+                for op in nodes.filter(|op| op.node.datacenter.is_empty()) {
+                    op.node.datacenter.clone_from(dc);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn search(&self) -> Search<'_> {
         Search {
             client: self,
@@ -507,6 +524,7 @@ impl Client {
         &self,
         request: SnapshotRequest,
     ) -> Result<(SnapshotResponse, Archive), String> {
+        let request = self.at_home(request);
         let mut search = self.search();
         loop {
             // Taken again for each server: its answer keeps it until the archive is through.
@@ -523,6 +541,15 @@ impl Client {
         }
     }
 
+    /// `request` with the datacenter of this agent if it names none: Consul's servers refuse a header
+    /// without one, other than an RPC (`rpc.md` §6).
+    fn at_home(&self, mut request: SnapshotRequest) -> SnapshotRequest {
+        if request.datacenter.is_empty() {
+            request.datacenter.clone_from(&self.0.cfg.datacenter);
+        }
+        request
+    }
+
     /// Replaces the state of all servers with `archive`, which is read to its end first. Sent once.
     ///
     /// # Errors
@@ -532,6 +559,7 @@ impl Client {
         request: SnapshotRequest,
         archive: impl AsyncRead + Send + Unpin + 'static,
     ) -> Result<(), String> {
+        let request = self.at_home(request);
         if self.0.servers.len() == 0 {
             return Err(NO_SERVERS.to_owned());
         }
@@ -679,7 +707,9 @@ mod tests {
     use kiyome_testkit::SeededRng;
     use tokio::io::{AsyncReadExt as _, DuplexStream};
     use unsu_config::{Source, Sources, load};
-    use unsu_structs::{KVSRequest, KeyRequest};
+    use unsu_structs::{
+        KVSRequest, KeyRequest, Node, RegisterRequest, TxnNodeOp, TxnOp, TxnRequest,
+    };
 
     use super::*;
 
@@ -716,7 +746,20 @@ mod tests {
             } else {
                 String::new()
             };
-            self.1.note(format!("{} {method}{index}", self.0));
+            let home = match method.as_str() {
+                "Catalog.Register" => {
+                    let r: RegisterRequest = kiyome_codec::from_slice(&body).unwrap();
+                    format!(" of {:?}", r.datacenter)
+                }
+                "Txn.Apply" => {
+                    let r: TxnRequest = kiyome_codec::from_slice(&body).unwrap();
+                    let nodes = r.ops.iter().flatten().filter_map(|op| op.node.as_ref());
+                    let nodes: Vec<_> = nodes.map(|op| &op.node.datacenter).collect();
+                    format!(" of {nodes:?}")
+                }
+                _ => String::new(),
+            };
+            self.1.note(format!("{} {method}{home}{index}", self.0));
             if self.0 == "a" && (method == "KVS.Apply" || !index.is_empty()) {
                 std::future::pending::<()>().await;
             }
@@ -743,7 +786,15 @@ mod tests {
                 let peer = SocketAddr::from(([10, 0, 0, 1], 1));
                 let (name, fake) = (at.0.clone(), at.1.clone());
                 // rpc.md §1
-                assert_eq!(far.read_u8().await.unwrap(), 0x04);
+                let kind = far.read_u8().await.unwrap();
+                if kind == SNAPSHOT_BYTE {
+                    let mut header = [0; 512];
+                    let n = far.read(&mut header).await.unwrap();
+                    let header: SnapshotRequest = kiyome_codec::from_slice(&header[..n]).unwrap();
+                    fake.note(format!("{name} snapshot {:?}", header.datacenter));
+                    return;
+                }
+                assert_eq!(kind, 0x04);
                 let _ = serve_session(Box::new(far), peer, at, SessionConfig::default()).await;
                 fake.note(format!("{name} closed"));
             });
@@ -934,6 +985,67 @@ mod tests {
             min_query_index: 5,
             ..KeyRequest::default()
         }))
+    }
+
+    // req: WIRE-001 (rpc.md §9.16)
+    #[tokio::test(start_paused = true)]
+    async fn what_a_server_stores_names_the_datacenter() {
+        let (client, net, _servers) = client();
+        let register = |dc: &str| {
+            let r = RegisterRequest {
+                datacenter: dc.to_owned(),
+                ..RegisterRequest::default()
+            };
+            client.call(Request::CatalogRegister(Box::new(r)))
+        };
+        register("").await.unwrap();
+        register("other").await.unwrap();
+        let node = |dc: &str| TxnOp {
+            node: Some(Box::new(TxnNodeOp {
+                node: Node {
+                    datacenter: dc.to_owned(),
+                    ..Node::default()
+                },
+                ..TxnNodeOp::default()
+            })),
+            ..TxnOp::default()
+        };
+        let ops = TxnRequest {
+            ops: Some(vec![node(""), node("other")]),
+            ..TxnRequest::default()
+        };
+        client.call(Request::TxnApply(Box::new(ops))).await.unwrap();
+        let took = net.took();
+        assert_eq!(
+            took,
+            [
+                "a Catalog.Register of \"dc1\"",
+                "a Catalog.Register of \"other\"",
+                "a Txn.Apply of [\"dc1\", \"other\"]"
+            ]
+        );
+    }
+
+    // req: WIRE-001 (rpc.md §6)
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_names_the_datacenter() {
+        let (client, net, _servers) = client();
+        let request = SnapshotRequest::default();
+        // The fake answers nothing.
+        assert!(client.save_snapshot(request.clone()).await.is_err());
+        assert!(client.restore_snapshot(request, &[][..]).await.is_err());
+        let took = net.took();
+        assert!(took.len() >= 3, "{took:?}");
+        assert!(
+            took.iter().all(|t| t.ends_with(" snapshot \"dc1\"")),
+            "{took:?}"
+        );
+        let other = SnapshotRequest {
+            datacenter: "other".to_owned(),
+            ..SnapshotRequest::default()
+        };
+        assert!(client.save_snapshot(other).await.is_err());
+        assert!(net.took()[0].ends_with(" snapshot \"other\""));
     }
 
     // req: WIRE-002 (rulings M9-Q3 and Q5)

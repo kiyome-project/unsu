@@ -616,6 +616,8 @@ memberlist (section 10.11) reports a conflict between its own entry and a claima
 
 Observed (obs): a **client** started with another client's name logged `Resolution enabled: true` and `minority in name conflict resolution` with 0 of 2 matching; a **server** with the same condition logged `Resolution enabled: false` and kept running. The existing members logged `Name conflict for '<name>' both <addr> and <addr> are claiming`.
 
+**The agent of 2.1.1 goes on running after that** (obs, M9 task 12: three 2.1.1 servers and a client agent that is killed with SIGKILL and started again at once with another address and its old data): 3 s after the join it logged `minority in name conflict resolution, quiting [0 / 3]` and `Shutdown without a Leave`, and in the 100 s after that its process was still there and its new address never in the catalog.
+
 ### 13.8 Merge check
 
 A Serf merge check (Consul: section 2, merge rules) is one user function that gets a list of members and may refuse it with an error. When it is configured, Serf registers it with memberlist twice; without it, neither hook is set.

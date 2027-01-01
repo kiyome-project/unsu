@@ -1,0 +1,59 @@
+reads: ?index=1: 200, as at a server: True, instances 2, backend streaming, cache None
+reads: ?index=1 again: 200, as at a server: True, instances 2, backend streaming, cache None
+reads: ?cached: 200, as at a server: True, instances 2, backend streaming, cache HIT
+reads: ?cached again: 200, as at a server: True, instances 2, backend streaming, cache HIT
+reads: ?passing: 200, as at a server: True, instances 1, backend blocking-query, cache None
+reads: ?passing&index=1: 200, as at a server: True, instances 1, backend streaming, cache None
+reads: ?passing&cached: 200, as at a server: True, instances 1, backend streaming, cache HIT
+reads: ?passing&cached again: 200, as at a server: True, instances 1, backend streaming, cache HIT
+reads: ?tag=b: 200, as at a server: True, instances 1, backend blocking-query, cache None
+reads: ?tag=b&index=1: 200, as at a server: True, instances 1, backend streaming, cache None
+reads: ?tag=b&cached: 200, as at a server: True, instances 1, backend streaming, cache HIT
+reads: ?tag=b&cached again: 200, as at a server: True, instances 1, backend streaming, cache HIT
+reads: ?filter=Service.Port==80: 200, as at a server: True, instances 2, backend blocking-query, cache None
+reads: ?filter=Service.Port==80&index=1: 200, as at a server: True, instances 2, backend streaming, cache None
+reads: ?filter=Service.Port==80&cached: 200, as at a server: True, instances 2, backend streaming, cache HIT
+reads: ?filter=Service.Port==80&cached again: 200, as at a server: True, instances 2, backend streaming, cache HIT
+reads: ?node-meta=rack:r2: 200, as at a server: True, instances 1, backend blocking-query, cache None
+reads: ?node-meta=rack:r2&index=1: 200, as at a server: True, instances 1, backend streaming, cache None
+reads: ?node-meta=rack:r2&cached: 200, as at a server: True, instances 1, backend streaming, cache HIT
+reads: ?node-meta=rack:r2&cached again: 200, as at a server: True, instances 1, backend streaming, cache HIT
+reads: ?near=n1: 200, as at a server: True, instances 2, backend blocking-query, cache None
+reads: ?near=n1&index=1: 200, as at a server: True, instances 2, backend blocking-query, cache None
+reads: ?near=n1&cached: 200, as at a server: True, instances 2, backend blocking-query, cache MISS
+reads: ?near=n1&cached again: 200, as at a server: True, instances 2, backend blocking-query, cache HIT
+reads: connections for streams: 1
+connect: ?index=1: 200, instances 1, backend streaming
+connect: ?cached: 200, instances 1, backend streaming
+wake: a new instance: 200, within a second: True, as at the leader: True
+wake: its check turns critical: 200, within a second: True, as at the leader: True
+wake: its output: 200, within a second: True, as at the leader: True
+wake: the address of its node: 200, within a second: True, as at the leader: True
+wake: it goes: 200, within a second: True, as at the leader: True
+wake: two in one transaction: 200, within a second: True, as at the leader: True
+none: nobody comes: 200 [], waited its time: True
+none: the first one comes: 200, within a second: True, instances 1
+dns: A of web at first: NOERROR web.service.consul A 192.0.2.1
+dns: SRV of web at first: NOERROR n1.node.dc1.consul A 192.0.2.1; n1.node.dc1.consul type 16; web.service.consul SRV 7 n1.node.dc1.consul
+dns: A of web with one more: NOERROR web.service.consul A 192.0.2.1; web.service.consul A 192.0.2.4
+dns: SRV of web with one more: NOERROR n1.node.dc1.consul A 192.0.2.1; n1.node.dc1.consul type 16; n4.node.dc1.consul A 192.0.2.4; n4.node.dc1.consul type 16; web.service.consul SRV 7 n1.node.dc1.consul; web.service.consul SRV 80 n4.node.dc1.consul
+dns: A of web without it: NOERROR web.service.consul A 192.0.2.1
+dns: SRV of web without it: NOERROR n1.node.dc1.consul A 192.0.2.1; n1.node.dc1.consul type 16; web.service.consul SRV 7 n1.node.dc1.consul
+dns: a name that does not exist: NXDOMAIN consul type 6
+many: right answers of 300: 300
+many: right answers after a change in each: 300
+leader: it hands over: 200, the next change wakes within a second: True, as at the leader: True
+leader: it is killed: 200, the next change wakes within a second: True, as at the leader: True
+restore: new reads show it within a second: True
+restore: one that waits: 200, woken only by the next change or 500 stream reset requested
+killed: one that waits: 503 error reading from server: EOF or 200, not woken
+killed: the next read: 200, within two seconds: True, as at the leader: True
+killed: a change after that is there within five seconds: True
+stopped: one that waits: 500 subscription closed by server, server is shutting down or 503 error reading from server: EOF or 200, not woken
+stopped: the next read: 200, within two seconds: True, as at the leader: True
+stopped: a change after that is there within five seconds: True
+frozen: after 50 s a change is at c1 within a second: True
+frozen: afterwards: True
+rolling: no answer [] for a service with an instance, or servers of Consul: True
+rolling: a right answer every ten seconds at least: True
+rolling: the last one is right: True

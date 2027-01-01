@@ -1,15 +1,19 @@
-//! `Txn.Apply` (`rpc.md` §5.1, §9.12).
+//! `Txn.Apply` (`rpc.md` §5.1, §9.12) and `Txn.Read` (§9.22).
 
 use std::iter;
 
-use kiyome_rpc::ErrorReply;
+use kiyome_rpc::{ErrorReply, Reply};
 use unsu_fsm::{Applied, MessageType};
-use unsu_state::node_record;
+use unsu_rpc::{Method, encode_reply};
+use unsu_state::{node_record, read_txn};
 use unsu_structs::go::quote;
-use unsu_structs::{TxnError, TxnErrors, TxnOp, TxnRequest, TxnResponse};
+use unsu_structs::{
+    TxnError, TxnErrors, TxnOp, TxnReadRequest, TxnReadResponse, TxnRequest, TxnResponse,
+};
 
 use super::catalog::{check_names, check_node_fields, check_service, fill_check, fill_service};
-use super::{Refusal, entry, refused, unexpected};
+use super::{Refusal, WithMeta as _, entry, refused, unexpected};
+use crate::offload::offload;
 use crate::raft::MAX_ENTRY;
 use crate::{REQUEST_TOO_LARGE, Server};
 
@@ -24,6 +28,41 @@ fn error(i: usize, what: String) -> TxnError {
         op_index: i64::try_from(i).unwrap_or(i64::MAX),
         what,
     }
+}
+
+/// Refuses more than [`MAX_OPS`].
+fn check_ops(ops: Option<&[TxnOp]>) -> Result<(), ErrorReply> {
+    let ops = ops.map_or(0, <[_]>::len);
+    if ops > MAX_OPS {
+        let text = format!("Transaction contains too many operations ({ops} > {MAX_OPS})");
+        return Err(ErrorReply::from(text));
+    }
+    Ok(())
+}
+
+/// Why `Txn.Read` does not run `op` at all, if so.
+fn unreadable(op: &TxnOp) -> Option<String> {
+    let verb = if let Some(op) = &op.kv {
+        match &*op.verb {
+            "get" | "get-tree" | "get-or-empty" | "check-index" | "check-session"
+            | "check-not-exists" => return None,
+            "set" | "cas" | "lock" | "unlock" | "delete" | "delete-cas" | "delete-tree" => &op.verb,
+            verb => return Some(format!("unknown KV operation: {verb}")),
+        }
+    } else if let Some(op) = &op.node {
+        &op.verb
+    } else if let Some(op) = &op.service {
+        &op.verb
+    } else if let Some(op) = &op.check {
+        &op.verb
+    } else if let Some(op) = &op.session {
+        &op.verb
+    } else {
+        // Without an object, or with an intention: the state says what it is.
+        return None;
+    };
+    // unsu text: no agent of Consul's sends one here.
+    (verb != "get").then(|| format!("not an operation that only reads: {verb}"))
 }
 
 /// The reply of a transaction that fails with `errors`.
@@ -77,12 +116,8 @@ impl Server {
         &self,
         r: &TxnRequest,
     ) -> Result<Result<Vec<u8>, TxnErrors>, ErrorReply> {
-        let ops = r.ops.as_ref().map_or(0, Vec::len);
         // Before the clone.
-        if ops > MAX_OPS {
-            let text = format!("Transaction contains too many operations ({ops} > {MAX_OPS})");
-            return Err(ErrorReply::from(text));
-        }
+        check_ops(r.ops.as_deref())?;
         let mut r = r.clone();
         let mut errors = Vec::new();
         for (i, op) in r.ops.iter_mut().flatten().enumerate() {
@@ -150,6 +185,48 @@ impl Server {
             Applied::Error(text) => Err(ErrorReply::from(text).into()),
             other => Err(unexpected(&other).into()),
         }
+    }
+
+    /// Answers a transaction that only reads from this server's state, without a Raft entry
+    /// (`rpc.md` §9.22).
+    pub(super) async fn txn_read(&self, r: &TxnReadRequest) -> Reply {
+        check_ops(r.ops.as_deref())?;
+        let ops = || r.ops.iter().flatten();
+        let refused = ops().enumerate();
+        let refused = refused.filter_map(|(i, op)| Some(error(i, unreadable(op)?)));
+        let refused: Vec<_> = refused.collect();
+        if !refused.is_empty() {
+            // Without the query meta.
+            let reply = TxnReadResponse {
+                errors: Some(refused),
+                ..TxnReadResponse::default()
+            };
+            return encode_reply(Method::TxnRead, &reply);
+        }
+        // Several can answer much more than one entry.
+        let long = ops().nth(1).is_some()
+            || ops().any(|op| op.kv.as_ref().is_some_and(|kv| kv.verb == "get-tree"));
+        let request = TxnRequest {
+            datacenter: r.datacenter.clone(),
+            ops: r.ops.clone(),
+            ..TxnRequest::default()
+        };
+        // Always `Index` 1 (§9.22).
+        let meta = self.meta(1);
+        offload(long, || {
+            let done = read_txn(&self.reader().snapshot(), &request);
+            let (results, errors) = match done {
+                Ok(results) => (results, None),
+                Err(errors) => (None, errors),
+            };
+            let reply = TxnReadResponse {
+                results,
+                errors,
+                ..TxnReadResponse::default()
+            };
+            encode_reply(Method::TxnRead, &reply.with_meta(&meta))
+        })
+        .await
     }
 }
 

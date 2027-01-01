@@ -1,0 +1,12 @@
+# What may differ from the recordings where the agent that is asked is one of unsu (`CLIENT=unsu
+# fixtures/cli/compat.sh`). Its form and rules are those of compat-known-failures.txt.
+
+help-agent.stdout # flags that unsu does not have yet are not in its help
+help-version-flag.stdout # names unsu and the version of Consul that it is compatible with (M7-Q29)
+info.stdout # unsu has no build revision of Consul, and no version of Go (M4d-Q94)
+kv-import-empty-list.stderr # a `[WARN]` on stderr says that nothing was imported
+members-detailed.stdout # unsu has no build revision of Consul, and its servers have the tags `unsu` and `unsu_group` (M4d-Q94)
+validate-bad-syntax.stderr # the text of a syntax error is unsu's own; it names the line and the column
+validate-wrong-format.stderr # the text of a syntax error is unsu's own; it names the line and the column
+version-json.stdout # no build revision or date of Consul, and the field `UnsuVersion` more (M7-Q29)
+version.stdout # names unsu and the version of Consul that it is compatible with (M7-Q29)

@@ -1,0 +1,15 @@
+  11.071 s1: PUT /v1/catalog/register {"Node": "n1", "Address": "192.0.2.1", "Service": {"Service": "web", "Port": 1}} -> 200 true
+  14.054 names 0 to 499, ?cached: {'right': 500} in 1.4 s, the longest 0.0 s
+  15.572 names 500 to 999, ?cached: {'right': 500} in 1.5 s, the longest 0.0 s
+  17.016 names 1000 to 1499, ?cached: {'right': 500} in 1.4 s, the longest 0.0 s
+  18.092 names 1500 to 1999, ?cached: {'right': 500} in 1.1 s, the longest 0.0 s
+  18.953 names 2000 to 2499, ?cached: {'right': 500} in 0.9 s, the longest 0.0 s
+  19.750 names 2500 to 2999, ?cached: {'right': 500} in 0.8 s, the longest 0.0 s
+  20.533 names 3000 to 3499, ?cached: {'right': 500} in 0.8 s, the longest 0.0 s
+  21.295 names 3500 to 3999, ?cached: {'right': 500} in 0.8 s, the longest 0.0 s
+  22.111 names 4000 to 4499, ?cached: {'right': 500} in 0.8 s, the longest 0.0 s
+  22.285 names 4500 to 4599, ?cached: {'right': 100} in 0.2 s, the longest 0.0 s
+  22.403 names 4500 to 4599, ?index=1&wait=2s: {'right': 100} in 0.1 s, the longest 0.0 s
+  27.539 names 0 to 499 after a change, ?cached: {'right': 500} in 1.0 s, the longest 0.0 s
+  27.621 the log of c1:
+  27.704 the log of s1:

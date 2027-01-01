@@ -397,6 +397,10 @@ impl Agent {
     async fn follow(self) {
         // The agent can have written until it was started again.
         let mut wrote = self.now().monotonic;
+        let start = wrote;
+        // So a server can take such a write after the first sync has read: one more (ruling M9-Q22).
+        // Drawn after the first, as only then the members are known that it is spread over.
+        let (mut first, mut second) = (true, None);
         // The start alone is no trouble: an agent that has just begun may know no server yet.
         let (mut told, mut took_over) = (Some(wrote), false);
         let upstream = &self.0.upstream;
@@ -404,8 +408,14 @@ impl Agent {
         let mut user_restores = upstream.server().map(Server::restores);
         loop {
             let asked = is_ready(upstream.found());
+            let begun = self.now().monotonic;
+            second = second.filter(|at| *at > begun);
             let ended = self.sync(&mut wrote).await;
             let failed = ended.is_err();
+            if !failed && std::mem::take(&mut first) {
+                let more = LAGS * spread(self.0.gossip.alive());
+                second = Some(start + self.drawn(LAGS, more)).filter(|at| *at > begun);
+            }
             match ended {
                 // Its entries are another agent's, so at once, but not for ever.
                 Ok(true) if !std::mem::replace(&mut took_over, true) => continue,
@@ -425,7 +435,10 @@ impl Agent {
                     }
                 }
             }
-            let wait = self.wait(failed).await;
+            let mut wait = self.wait(failed).await;
+            if let Some(at) = second.filter(|_| !failed) {
+                wait = wait.min(at.saturating_sub(self.now().monotonic));
+            }
             // Not if there was somebody all the time, who does not answer.
             let found = async {
                 if failed && !(asked && is_ready(upstream.found())) {

@@ -131,7 +131,9 @@ expect_status = 200
 # Sorting is by distance whatever the consistency mode.
 [[step]]
 name = "service-near-ext3-stale"
+# A follower can lag.
 path = "/v1/catalog/service/web?near=ext-3&stale"
+wait = { pointer = "/0/Node", equals = "ext-3", attempts = 10 }
 expect_status = 200
 
 [[step]]

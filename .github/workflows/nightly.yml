@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
 name: nightly
 
 on:
@@ -158,6 +158,11 @@ jobs:
       # The profile mounts the binary, so it is built first.
       - name: Build unsu and the interop tests (default network, needs egress)
         run: ./dev sh -c 'cargo build -p unsu && install -D /cache/target/debug/unsu target/mixed/bin/unsu && cargo nextest run -p unsu --no-run'
+      # In one container without a network, before the servers of the profile need the memory.
+      - name: Client agents at the servers of the other program
+        run: |
+          fixtures/api/consul-binary.sh
+          NETWORK=none ./dev cargo nextest run -p unsu --run-ignored only --offline --no-fail-fast -E 'binary(mixed_agents)'
       - name: Bring up the Go and the unsu servers
         run: ./dev compose --profile mixed up -d
       # One test at a time: both use the Go servers.
@@ -246,6 +251,66 @@ jobs:
             target/compat/cli/
             target/compat/cli-server/
             target/compat/cli-logs/
+
+  # WIRE-001, WIRE-002, ECO-001: the same scenarios, queries and commands through a client agent, as they were
+  # recorded. The commands through an agent of Consul at servers of unsu are the job compat-cli.
+  compat-mixed:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: api, servers: unsu, client: unsu }
+          - { suite: dns, servers: unsu, client: unsu }
+          - { suite: cli, servers: unsu, client: unsu }
+          - { suite: api, servers: go, client: unsu }
+          - { suite: dns, servers: go, client: unsu }
+          - { suite: cli, servers: go, client: unsu }
+          - { suite: api, servers: unsu, client: go }
+          - { suite: dns, servers: unsu, client: go }
+    timeout-minutes: 120
+    env:
+      # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
+      PODMAN_COMPOSE_PROVIDER: podman-compose
+      SERVERS: ${{ matrix.servers }}
+      CLIENT: ${{ matrix.client }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install podman-compose
+        run: |
+          pipx install podman-compose==1.3.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Ask a client agent of ${{ matrix.client }} at servers of ${{ matrix.servers }}
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 110
+        run: fixtures/${{ matrix.suite }}/compat.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: compat-mixed-${{ matrix.suite }}-${{ matrix.servers }}-${{ matrix.client }}
+          path: |
+            target/compat/recorded/
+            target/compat/logs/
+            target/compat/cli/
+            target/compat/cli-logs/
+
+  # WIRE-001: Consul's client agents on their defaults, which subscribe to services, at three unsu servers that
+  # stop, freeze, are restored and are restarted one after the other. All scenarios of the API through such an
+  # agent are in `compat-mixed`.
+  streaming:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Compare with what the agents do at Consul's servers
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 35
+        run: fixtures/server/m10/agents.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: streaming
+          path: target/m10/logs/
 
   # SNAP-004: a snapshot of Consul in unsu, and the one of unsu in Consul.
   compat-snapshot:

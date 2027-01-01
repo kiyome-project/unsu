@@ -129,6 +129,7 @@ All on `conns/000`. Datacenter in the capture: `unsu-ref`. Request/response fiel
 | `KVS.Get` | workload (9, 17) | `KeyRequest` | `IndexedDirEntries` | `Key`; reply `Entries` list of DirEntry |
 | `KVS.List` | workload (10) | `KeyRequest` | `IndexedDirEntries` | `Key` is the prefix (`capture/`) |
 | `Session.Apply` | workload (15, 19) | `SessionRequest` | `string` | `Op` `create` / `destroy`; `Session` {`Behavior`, `Checks`, `CreateIndex`, `ID`, `LockDelay`, `ModifyIndex`, `Name`, `Node`, `NodeChecks`, `ServiceChecks`, `TTL`}. Reply on create is the new session ID; on destroy `""` |
+| `Txn.Read` | 9.22 | `TxnReadRequest` | `TxnReadResponse` | A transaction that writes nothing. `Ops` as in `Txn.Apply`, and the query options |
 | `Txn.Apply` | workload (20) | `TxnRequest` | `TxnResponse` | `Ops`: list of {`Check`, `Intention`, `KV` {`DirEnt`, `Verb`}, `Node`, `Service`, `Session`}; `Verb` seen: `set`, `get`, `delete`. Reply `Results` list of {`Check`, `KV`, `Node`, `Service`}, `Errors` nil |
 | `Operator.FeatureGateGet` | agent, stream 3 (2, 3) | *not in v1.16.1* | *not in v1.16.1* | New in the 2.x line (*open*: struct names). Request fields: the query options plus `Name`, `Node`, `NodeMetaFilters`, `Source`. Reply `Features`: list of {`BeforeMinimumVersion`, `DefaultEnabled`, `Description`, `DesiredEnabled`, `EffectiveEnabled`, `Eligible`, `MinVersion`, `Name`, `Owner`, `PolicyIndex`, `Reason`, `Source`, `Stage`, `StatusIndex`} plus query meta and `Uninitialized`. Two features listed: `api-gateway-upstream-routing`, `localized-dns` (both `Stage` experimental, `EffectiveEnabled` false) |
 
@@ -177,6 +178,7 @@ Common parts. A read request carries the twelve `QueryOptions` keys (section 5) 
 | `GET /v1/session/info/:id` | `Session.Get` | `SessionSpecificRequest` | `IndexedSessions` | as above | |
 | `GET /v1/session/list` | `Session.List` | `SessionSpecificRequest` | `IndexedSessions` | `Session` and `SessionID` empty | |
 | `GET /v1/session/node/:node` | `Session.NodeSessions` | `NodeSpecificRequest` | `IndexedSessions` | `Node` | |
+| `PUT /v1/txn` that only reads | `Txn.Read` | `TxnReadRequest` | `TxnReadResponse` | request `Ops` and the query options; reply `Results`, `Errors` and the query meta | 9.22 |
 | `PUT /v1/txn` | `Txn.Apply` | `TxnRequest` | `TxnResponse` | request `Ops`; reply `Results`, `Errors` (nil) | Layout as in section 5 |
 | `GET /v1/coordinate/datacenters` | `Coordinate.ListDatacenters` | empty struct (v1.16.1 `struct{}`): an empty map `80` | `[]DatacenterMap` | | The one read request with no `QueryOptions` keys |
 | `GET /v1/coordinate/nodes` | `Coordinate.ListNodes` | `DCSpecificRequest` | `IndexedCoordinates` | reply `Coordinates` | `Source` empty |
@@ -209,6 +211,8 @@ Observed on `conns/001`, a `consul snapshot save`:
 1. Client sends byte `0x05`, then a single msgpack map (no framing, no `Seq`): `AllowStale` false, `Datacenter` `unsu-ref`, `Op` 0, `Token` empty. Four keys, sorted. 45 bytes including the type byte. Struct: `SnapshotRequest`; `Op` 0 is `SnapshotSave`, 1 is `SnapshotRestore` (v1.16.1). The v1.16.1 comment calls the header JSON; on the wire it is msgpack.
 2. Server answers with one msgpack map: `Backend` 0, `ConsistencyLevel` "", `Error` "", `Index` 30, `KnownLeader` true, `LastContact` 0, `NotModified` false, `ResultsFilteredByACLs` false. Struct: `SnapshotResponse` (`Error` plus flattened `QueryMeta`), 104 bytes.
 3. Immediately after the header the server streams the snapshot archive (3651 bytes) until it closes the connection. The streamed bytes equal `fixtures/wire/rpc/consul-2.1.1/snapshot.snap` byte for byte. The archive is gzip (`1f 8b 08`) holding a tar of `meta.json`, `state.bin` and `SHA256SUMS`; its layout is in `snapshot.md`.
+
+**`Datacenter` may not be empty here** (observed, M9 task 12: `SERVERS=go CLIENT=unsu fixtures/cli/compat.sh` with a header whose `Datacenter` was empty): a save is refused with `No path to datacenter`, though a msgpack-RPC call without one counts as for the own datacenter (section 9.16).
 
 Restore, observed on `rpc/consul-2.1.1-phase1/conns/002` (`PUT /v1/snapshot`): the client sends `0x05`, a header map with the same four keys and `Op` 1 (45 bytes in all), then the archive bytes at once (equal to the file `snapshot.snap` of that directory, which is the archive `conns/001` saved: both byte for byte). The server answers with one header of the same shape as in step 2 (104 bytes: `Error` empty, `Index` 0, `KnownLeader` false); nothing follows it. Whether the client half-closes after the archive is not visible in the recording (v1.16.1 below). The archive (57 records after the header) holds the cluster's throwaway Connect CA EC private key (type 14), as do the same bytes in `conns/001` and `conns/002`; see `secrets` in the PROVENANCE.
 
@@ -640,6 +644,8 @@ Runs `M4c-g-1` to `M4c-n-2` (`m4c-probes.sh ITEM RUN`, each item run twice; netw
 
 So an empty or missing `Datacenter` is treated as the server's own datacenter, for reads and writes alike, on the leader and on a follower. **No call got `No path to datacenter`.** The control `Status.Leader` with `Datacenter` `other` got `No path to datacenter` (9.2) in the same runs.
 
+**But it is stored as it comes** (observed, M9 task 12, `SERVERS=go CLIENT=unsu fixtures/api/compat.sh catalog txn` with an agent that sent none): a node that `Catalog.Register` or a node operation of `Txn.Apply` makes with an empty `Datacenter` has an empty one in every later answer, HTTP and RPC. In the recordings through an agent of Consul it is the agent's own, so that one fills it in.
+
 **(i) Size checks over RPC** (`M4c-i-*`). A one-server cluster (`bootstrap_expect` 1) was run twice per run: once with the default configuration, and once with `-hcl 'limits { kv_max_value_size = 1024, txn_max_req_len = 1024 }'`. Each `KVS.Apply` write was followed by a key list over RPC, the stored length over HTTP, and the Raft indexes from `consul info`. A `Txn.Apply` write was followed by the Raft indexes only: its evidence is the `Results` entry of its reply (the key with a new `CreateIndex`) and the index step.
 
 | Request over RPC | Default configuration | Limits 1024 |
@@ -856,6 +862,8 @@ Controls in the same runs: a complete `Catalog.Register` and a `Catalog.Deregist
 
 ### 9.18 A client agent's streaming health reads against a server whose `0x08` refuses `Subscribe` (M4c-2b2 task 31, item x)
 
+This is what an unsu server did before M10. Since then it answers `Subscribe` (`agent.md` 11).
+
 Runs `M4c-x-1` and `M4c-x-2` (`m4c-probes.sh x RUN`; network `unsu-m4c4`, `10.89.238.0/24`, `--internal`, set by `NET=unsu-m4c4 P=10.89.238 PFX=m4c4` as in 9.8). Method of 9.13: one server (`bootstrap_expect` 1, node `server-1`, `.11`) and one 2.1.1 client agent (`client-1`, `.31`, joined by address); port 8300 of the server, for connections from the client's address, is redirected (nft, in the server's namespace) to a stub in the same namespace. The stub (`m4c_probe.py stub`) relays the client's `0x04` msgpack-RPC to the real server unchanged (`Operator.FeatureGateGet` included). In part **SUB=1** it hands the client's `0x08` connection, without its first byte, to `m4c_h2stub.go`, which speaks HTTP/2 itself, answers every `/subscribe.StateChangeSubscription/Subscribe` call with status 200 and no body, its headers `content-type` `application/grpc`, `grpc-status` `12` and `grpc-message` `unknown method` (the HTTP/2 frames of this answer were not recorded) and would relay any other path to the server (no other path arrived). In the control part **SUB=0** the `0x08` connection is piped to the server unchanged. In each part a node `n-web` with service `web` (one passing check) is registered on the server over HTTP before the client starts; 30 s after the client starts, these HTTP calls go to the client agent: `GET /v1/health/service/web?index=1&wait=2s` and `GET /v1/health/service/web?cached`, twice each in this order (x2); one plain `GET /v1/health/service/web` (an extra control); after 60 s with no call, the `?index=1&wait=2s` call once more (x3); then the same call again for 60 s, 1 s after each answer (x4, 20 calls in SUB=1). The two runs agree unless a paragraph names a difference; they differ in times and Raft indexes (`X-Consul-Index` 20 in every committed part).
 
 **What the agent sends on `0x08`.** The agent opens its `0x08` connection 0.016 s (run 2) and 0.027 s (run 1) after it logs `adding server` and makes no call on it until the first streaming read; it keeps that one connection for the whole part (one connection seen, never closed). Each `Subscribe` call carries `:authority` `server-1` (the server's node name, as 9.14), `content-type` `application/grpc`, `te` `trailers`, no `grpc-timeout`, and one request message of 19 bytes: `08 01`, `2a 08` and the 8 bytes `unsu-ref`, `52 05` and the 5 bytes `0a 03 77 65 62`. By the protobuf wire rules that is field 1 = 1, field 5 = the 8 bytes `unsu-ref`, field 10 = a nested message whose field 1 is `web`; no other field is present (reading, not observed: field 5 carries the datacenter name, which is `unsu-ref`) (the agent's own log names the call `topic=ServiceHealth key=web`). Every retry sent the same 19 bytes.
@@ -953,4 +961,28 @@ Runs `f18-1` and `f18-2` (`run.sh f18 RUN` with `UNSU_BIN`): one unsu server (`v
 | `health/service/:s?cached` | 200, `X-Cache` `MISS`, then `HIT` | 500 `unknown method /subscribe.StateChangeSubscription/Subscribe` |
 | `health/service/:s?index=N&wait=...`, with and without `cached` | 200, `X-Consul-Query-Backend: blocking-query`; woken at once by a write, or 200 after the wait | the same 500; after some refusals `200 []` with `X-Consul-Query-Backend: streaming` (9.18) |
 
-So `use_streaming_backend = false` on the client agents is a complete workaround as long as a server refuses `Subscribe`.
+So `use_streaming_backend = false` on the client agents is a complete workaround as long as a server refuses `Subscribe`. Since M10 unsu's servers answer it, and the default works (`agent.md` 11.7).
+
+### 9.22 `Txn.Read` (M9 task 12)
+
+Runs `txr-1` and `txr-2` (`fixtures/server/m9/txnread.py RUN`, logs in `fixtures/server/m9/logs/`): three 2.1.1 servers and one 2.1.1 client agent, asked over HTTP, their RPC port tapped. The runs differ in Raft indexes and in `LastContact` only.
+
+**When.** An agent sends `PUT /v1/txn` as `Txn.Read`, not as `Txn.Apply`, if no operation writes. Seen for the KV verbs `get`, `get-tree`, `get-or-empty`, `check-index`, `check-session`, `check-not-exists` and one that does not exist (`frobnicate`), for `get` of a node, a service and a check, and for an empty list. One `set` beside a `get` makes it `Txn.Apply`. A follower sends the same method on to the leader; so does a server that is asked over HTTP and does not lead.
+
+**Request.** `Datacenter`, `Ops` (the list of `Txn.Apply`; nil for an empty one) and the query options of the other reads, flattened: `?stale` is `AllowStale`, `?consistent` is `RequireConsistent`, `?index` and `?wait` are `MinQueryIndex` and `MaxQueryTime`, `?cached` is `UseCache`; `?dc` and the token as elsewhere.
+
+**Reply.** `Results`, `Errors` and the query meta (section 5).
+
+| Case | `Results` | `Errors` | `Index`, `KnownLeader` |
+|---|---|---|---|
+| reads that succeed | as those of `Txn.Apply` (`http-api.md` 4.7) | nil | 1, true |
+| an empty list; `check-not-exists` that holds | `[]`, not nil | nil | 1, true |
+| a key or node that is not there, a check that fails | nil | the texts of `Txn.Apply`: `key "t/none" doesn't exist`, `node "nope" doesn't exist`, `failed index check for key "t/a", current modify index 24 != 1`, `failed session check for key "t/a", current session "" != "s"`, `key "t/a" exists` | 1, true |
+| an unknown KV verb, alone or between a `get` and a `get` of a missing key | nil | only `unknown KV operation: frobnicate` | 0, false |
+
+- `Index` is 1 whatever the state, so `MinQueryIndex` 1 with a wait of 1 s is answered at once.
+- `AllowStale` is answered by the server that is asked, with its `LastContact` (0 to 81 ms here).
+- Two of three servers frozen: `No cluster leader`; with `AllowStale` 200, `KnownLeader` false and `LastContact` the time since the leader was heard from.
+- A datacenter that does not exist: `No path to datacenter`.
+
+*Open*: what a server does with an operation that writes in `Txn.Read` (no agent sends one), and the limit of operations over RPC.

@@ -54,6 +54,14 @@ add = [
 # structs are not wire-visible and were not read (BUSL); the names below are chosen
 # here. FeatureGate is the api v2.1.1 name of the same field set.
 
+[types.TxnReadRequest]
+evidence = "Txn.Read request (../rpc.md section 9.22): flattened query options plus Datacenter and Ops; the name follows TxnReadResponse and was not read"
+fields = [
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "Ops", wire = "Ops", type = "TxnOps", evidence = "the list of Txn.Apply; nil for an empty transaction" },
+  { embedded = true, type = "QueryOptions" },
+]
+
 [types.FeatureGateGetRequest]
 evidence = "Operator.FeatureGateGet request (Seq 2, 3): flattened query options plus Datacenter, Name, Node, NodeMetaFilters, PeerName, Source"
 fields = [

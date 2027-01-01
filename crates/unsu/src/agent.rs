@@ -1431,7 +1431,8 @@ mod tests {
         let mut bound = None;
         for _ in 0..20 {
             // Another test can take the port.
-            let tried = listen_api("http", &ips, support::port().into()).await;
+            let [port] = support::ports();
+            let tried = listen_api("http", &ips, port.into()).await;
             bound = bound.or(tried.ok());
         }
         bound.expect("no free port")
@@ -1466,8 +1467,14 @@ mod tests {
     /// A development agent on loopback, with data in `dir`.
     async fn dev(dir: &Path, hcl: &str) -> Agent {
         for _ in 0..20 {
-            let ports = ["server", "serf-lan", "serf-wan", "http", "dns"]
-                .map(|name| format!("-{name}-port={}", support::port()));
+            let [server, lan, wan, http, dns] = support::ports();
+            let ports = [
+                format!("-server-port={server}"),
+                format!("-serf-lan-port={lan}"),
+                format!("-serf-wan-port={wan}"),
+                format!("-http-port={http}"),
+                format!("-dns-port={dns}"),
+            ];
             let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
             args.extend(["-dev", "-hcl", hcl]);
             let loaded = configure(&sources(&args), Some(dir.to_owned())).unwrap();

@@ -1,0 +1,4 @@
+# Steps that a Consul client agent at unsu servers may answer otherwise than one at Consul servers (ruling M5-Q89): the
+# list of `CLIENT=go fixtures/api/compat.sh`. Its form and rules are those of compat-known-failures.txt.
+
+agent-self/members-server # the build tag names no Consul revision, and unsu's own tags (M4d-Q11)

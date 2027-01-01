@@ -1,6 +1,6 @@
 # What a client agent does
 
-Status: M16, 2026-12-31: recordings A1 to A9, B1 to B7, H1 to H3, S1 and S2 of Consul 2.1.1, two runs each.
+Status: M16, 2026-12-31, and M10b (11.7): recordings A1 to A9, B1 to B7, H1 to H3, S1 and S2 of Consul 2.1.1, two runs each.
 
 ## 1. Method
 
@@ -714,6 +714,48 @@ So the 214 against 216 of `http-api.md` 3.4.4 is not a fixed distance; for a ser
 - **The order in a batch is not that of the transaction** and differs from run to run.
 - The address of a node with three instances and one of these instances: three events, one batch.
 - Two topics are two messages, each on its stream. A new stream gets the instances one by one, never as a batch.
+
+### 11.7 Agents on their defaults, at Consul's servers and at unsu's (M10b)
+
+`m10/agents.py consul|unsu RUN`: three servers and two agents, c1 without any setting for streaming, c2 with `dns_config.use_cache`. Two runs at Consul's servers gave the same 59 facts (`logs/agents-consul-1.txt`), and two at unsu's the same again but for `health/connect`, which is empty there. `m10/full.py`, two runs each: thousands of streams, and servers without a place for more.
+
+**What is not always the same at Consul's servers**, so a test may not ask for it:
+
+| Moment | A client that waits at c1 gets |
+|---|---|
+| the server of the stream is stopped by SIGTERM | 500 `subscription closed by server, server is shutting down`; or 503 `error reading from server: EOF`; or nothing until its `wait` ends. The log of c1 has the end of the stream in each case |
+| a restore | nothing until the next change (11.3); or 500 `stream reset requested` |
+| the servers are restarted one after the other, one of them without its data | one answer `[]` for a service with an instance in some 4300, in one of seven runs; none in five runs at unsu's servers |
+
+**Many streams of one agent** (`full.py many`, names with one instance each, `?cached`):
+
+| Names | At a server of Consul | At one of unsu when a connection took 4096 streams |
+|---|---|---|
+| 0 to 4094 | right, at once | right, at once |
+| up to 4600 | right, at once | **`?cached` no answer in 15 s; `?index=1&wait=2s` 200 `[]`** |
+
+So an agent opens no second connection to the same server, and the stream above the number that HTTP/2 allows waits without an error. Therefore a connection to unsu takes as many as its address may have, 8192, and 64 more: the next one is refused, which the agent understands. The 4600 are right there since. One agent alone with 8600 names (`full.py past 1|3`):
+
+| Names | One server | Three servers |
+|---|---|---|
+| the first 8192 | right, also after a change | right |
+| the rest, `?cached` | 503 `max retries exhausted: …` after up to 14 s; after some minutes of asking most have no answer in 15 s | right, within 1.4 s |
+| the rest, `?index=1&wait=2s` | **200 `[]`** | right |
+| the rest, `?index=1&wait=60s` | the 503 | right |
+| the rest, plain | right | right |
+
+At the one server the agent was refused some 24 000 times in seven minutes, all on the connection that had its 8192 streams. The connection stayed, and so did what they answer. (`h2` ends one after 1024 calls whose message comes more than 5 s after the refusal; the agent sends the two together.)
+
+**A server that refuses with `grpc-status` 14** (`full.py full 1|3`): two more agents at the address of c1 have its 8192 places at the server s1; then c1 is asked for 300 names with an instance.
+
+| | One server | Three servers |
+|---|---|---|
+| `?cached` | 503 `max retries exhausted: failed after 5 attempts: rpc error: code = Unavailable desc =` and the text of the server, after up to 14 s | **right for all 300 within 1.4 s, nothing in the log of c1** |
+| `?index=1&wait=2s` | 282 to 294 times 200 `[]`, else the 503 | right |
+| plain | right | right |
+| places are free again | 180 to 259 right within 50 s, all after 2 min | |
+
+The agent does the same there as in 11.4. The 300 tries again and again cost the server (a debug build) some 10 % of a processor, and it did not grow.
 
 ## 12. consul-template and envconsul as clients (S2)
 

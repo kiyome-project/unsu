@@ -23,4 +23,7 @@ eq serf_three "$(printf '[%s,%s,%s,%s]' "$c" "$c" "$c" "$o" | serf_count)" 3
 eq serf_four "$(printf '[%s,%s,%s,%s,%s]' "$c" "$c" "$c" "$c" "$o" | serf_count)" 4
 cs='{"Node": "n", "CheckID": "serfHealth", "Status": "passing"}'
 eq serf_spaced "$(printf '[%s,%s,%s,%s]' "$cs" "$c" "$cs" "$c" | serf_count)" 4
+n='{"Node":"n","TaggedAddresses":{"lan":"192.0.2.1","lan_ipv4":"192.0.2.1"}}'
+l='{"Node":"n","TaggedAddresses":null}'
+eq synced_two "$(printf '[%s,%s,%s]' "$n" "$l" "$n" | synced_count)" 2
 exit $fail

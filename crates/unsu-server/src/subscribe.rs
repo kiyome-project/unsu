@@ -75,13 +75,15 @@ impl Default for StreamLimits {
 
 /// The subscriptions of all clients.
 pub(crate) struct Subscribers {
-    limits: StreamLimits,
+    pub(crate) limits: StreamLimits,
     ips: IpSlots,
     free: Arc<Semaphore>,
     /// The lines for one that asks too much, for all that do, and for this server being late.
     of_one: Rare,
     all: Rare,
     late: Rare,
+    /// And for a connection that ended because its client asked too much.
+    pub(crate) ended: Rare,
 }
 
 /// One of the subscriptions that there may be.
@@ -99,6 +101,7 @@ impl Subscribers {
             of_one: Rare::default(),
             all: Rare::default(),
             late: Rare::default(),
+            ended: Rare::default(),
         }
     }
 

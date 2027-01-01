@@ -8,6 +8,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use h2::Reason;
 use h2::server::{Connection, SendResponse};
 use h2::{Ping, PingPong, RecvStream};
 use http::header::CONTENT_TYPE;
@@ -24,8 +25,8 @@ use unsu_rpc::{FORWARDED, NO_LEADER, Route};
 
 use crate::Server;
 use crate::forward::Leader;
-use crate::subscribe::{self, Out, PART, Place, Status};
-use crate::unread::{Unread, Watched};
+use crate::subscribe::{self, Out, PART, Place, Status, StreamLimits};
+use crate::unread::{self, Unread, Watched};
 
 /// `rpc.md` §5.1, §9.14.
 pub(crate) const TRANSFER_LEADER: &str =
@@ -35,10 +36,13 @@ pub(crate) const TRANSFER_LEADER: &str =
 pub const RPC_GRPC: u8 = 0x08;
 
 // The bounds of one connection.
-/// Of all calls: an agent has all of its subscriptions on one connection (`agent.md` §11.2). The next
-/// one waits at the client, by HTTP/2's own rule.
-// ruling: M10-Q11
-const MAX_STREAMS: u32 = 4096;
+/// Of all calls. An agent has all of its subscriptions on one connection (`agent.md` §11.2) and hears
+/// nothing of one that HTTP/2 holds back, so there is room for those that its address may have, and
+/// for as many refusals as may wait.
+// ruling: M10-Q26
+fn max_streams(limits: StreamLimits) -> u32 {
+    u32::try_from(limits.of_one.saturating_add(unread::MOST)).unwrap_or(u32::MAX)
+}
 /// Of the calls other than `Subscribe`.
 // ruling: M4c-Q138
 const MAX_CALLS: usize = 16;
@@ -170,7 +174,7 @@ pub(crate) async fn serve_grpc(server: Server, conn: Conn<Route>) {
     let peer = conn.peer;
     let mut builder = h2::server::Builder::new();
     builder
-        .max_concurrent_streams(MAX_STREAMS)
+        .max_concurrent_streams(max_streams(server.0.subscribers.limits))
         .max_send_buffer_size(PART)
         .max_header_list_size(MAX_HEADER_LIST);
     let unread = Arc::new(Unread::default());
@@ -257,6 +261,17 @@ async fn serve(
                 };
             }
             Ok(Some(Err(e))) => {
+                // `h2` counts the calls whose message comes more than 5 s after their refusal (or
+                // after 8192 further refusals), for as long as the connection is there: a bound for
+                // hostile clients, which takes the subscriptions along (ruling M10-Q27). It gives the
+                // same reason for many cancelled calls and many small DATA frames.
+                if e.is_library()
+                    && e.reason() == Some(Reason::ENHANCE_YOUR_CALM)
+                    && let Some(left_out) = server.0.subscribers.ended.due()
+                {
+                    // unsu text
+                    tracing::warn!(%peer, left_out, "a connection was ended, with all of its subscriptions, as its client asked too much: {e}");
+                }
                 tracing::debug!("gRPC connection from {peer}: {e}");
                 break;
             }
@@ -596,7 +611,6 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::{Context, Poll, Waker};
 
-    use h2::Reason;
     use serde_json::json;
     use tokio::io::{
         AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, ReadBuf,
@@ -709,7 +723,7 @@ mod tests {
             builder
                 .initial_window_size(window)
                 .initial_connection_window_size(1 << 30)
-                .initial_max_send_streams(4096);
+                .initial_max_send_streams(max_streams(StreamLimits::default()) as usize);
             let (send, mut conn) = builder.handshake(io).await?;
             let (open, opened) = oneshot::channel();
             tokio::spawn(async move {
@@ -845,7 +859,7 @@ mod tests {
     fn who_reads_no_refusal_costs_little() {
         // ruling: M10-Q25. Paths of 15,500 bytes, once of 4 bytes for each character.
         let paths = [
-            (4096, "/x".to_owned()),
+            (max_streams(StreamLimits::default()), "/x".to_owned()),
             (250, "x".repeat(15_500)),
             (250, "\u{1f980}".repeat(3875)),
         ];
@@ -880,7 +894,7 @@ mod tests {
             let unread = Arc::new(Unread::default());
             let io = Watched::new(Box::new(io), Arc::clone(&unread));
             let mut builder = h2::server::Builder::new();
-            builder.max_concurrent_streams(MAX_STREAMS);
+            builder.max_concurrent_streams(max_streams(StreamLimits::default()));
             let h2 = builder.handshake::<_, Bytes>(io).await?;
             unread.limit(true);
             let (peer, stops) = ("192.0.2.7:1".parse()?, CancellationToken::new());
@@ -898,6 +912,95 @@ mod tests {
             assert!(taken < calls.len() / 2, "{taken} of {}", calls.len());
             Ok(())
         });
+    }
+
+    // req: WIRE-001, WIRE-007
+    #[test]
+    fn a_connection_takes_all_streams_of_an_address() {
+        // ruling: M10-Q26
+        at_a_server(async |server| {
+            let mut client = Client::connect(&server, 1 << 20).await?;
+            let most = StreamLimits::default().of_one;
+            let mut streams = Vec::new();
+            let mut open = async |client: &mut Client| -> support::Result<Option<String>> {
+                let (answer, stream) =
+                    timeout(Duration::from_secs(5), client.subscribe("web")).await??;
+                let status = answer.headers().get(GRPC_STATUS);
+                let status = status.map(|s| s.to_str().map(str::to_owned)).transpose()?;
+                if status.is_none() {
+                    streams.push((answer, stream));
+                }
+                Ok(status)
+            };
+            for i in 0..most {
+                assert_eq!(open(&mut client).await?, None, "{i}");
+            }
+            // More than may wait, all at once: an answer for each, and none without one.
+            for _ in 0..200 {
+                assert_eq!(open(&mut client).await?.as_deref(), Some("14"));
+            }
+            let calls: Vec<_> = (0..1000).map(|_| client.call("x")).collect();
+            for answer in calls {
+                let answer = timeout(Duration::from_secs(5), answer).await??;
+                assert_eq!(answer.headers()[GRPC_STATUS], "12");
+            }
+            // A second connection of the address has no places of its own.
+            let mut second = Client::connect(&server, 1 << 20).await?;
+            assert_eq!(open(&mut second).await?.as_deref(), Some("14"));
+            Ok(())
+        });
+    }
+
+    // req: WIRE-007
+    #[test]
+    fn a_connection_that_http2_ends_for_its_refusals_is_in_the_log() {
+        // ruling: M10-Q27
+        const ENDED: &str = "its client asked too much";
+        let logs = support::capture::Logs::default();
+        let seen = logs.clone();
+        let test = async move |server: Server| {
+            const CALLS: u32 = 1100;
+            let mut calls = support::calls(CALLS, b"/x");
+            let frames = &mut calls[33..]; // after the preface and SETTINGS
+            for frame in frames.chunks_exact_mut(frames.len() / CALLS as usize) {
+                frame[4] = 4; // END_HEADERS alone: the message is still to come
+            }
+            let mut clients = Vec::new();
+            for _ in 0..2 {
+                let (io, client) = tokio::io::duplex(1 << 20);
+                let conn = Conn {
+                    route: Route::Grpc,
+                    io: Box::new(io),
+                    peer: "192.0.2.7:1".parse()?,
+                    tls: None,
+                    draining: CancellationToken::new(),
+                };
+                let serving = tokio::spawn(serve_grpc(server.clone(), conn));
+                let (mut read, mut write) = tokio::io::split(client);
+                tokio::spawn(
+                    async move { tokio::io::copy(&mut read, &mut tokio::io::sink()).await },
+                );
+                write.write_all(&calls).await?;
+                clients.push((write, serving));
+            }
+            // `h2` knows a stream for 5 s after its end, by the clock of the system.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            std::thread::sleep(Duration::from_secs(6));
+            for (write, _) in &mut clients {
+                for i in 0..CALLS {
+                    let data = [&[0, 0, 1, 0, 1][..], &(2 * i + 1).to_be_bytes(), &[0]].concat();
+                    if write.write_all(&data).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            for (_, serving) in &mut clients {
+                timeout(Duration::from_secs(5), serving).await??;
+            }
+            assert_eq!(seen.count(tracing::Level::WARN, ENDED), 1);
+            Ok(())
+        };
+        tracing::subscriber::with_default(logs, || at_a_server(test));
     }
 
     // req: WIRE-007, WIRE-001

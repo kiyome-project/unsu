@@ -1,5 +1,6 @@
 #!/bin/sh
-# Waits until the unsu reference cluster is up: a leader, 4 alive members, 4 passing serfHealth checks, datacenter unsu-ref.
+# Waits until the unsu reference cluster is up: a leader, 4 alive members, 4 passing serfHealth checks, 4 nodes
+# that their agents have written, datacenter unsu-ref.
 # So does the profile `compat`, asked in the container of its server-1.
 # Usage: ready.sh [--timeout SECONDS]   (default 60). Exit 0 when ready, else 1 with "ready: <reason>".
 # Sourced with READY_LIB=1 it only defines the parsers (used by ready_test.sh).
@@ -21,6 +22,12 @@ alive_count() {
 # Number of serfHealth checks in /v1/health/state/passing (stdin).
 serf_count() {
     grep -o '"CheckID": *"serfHealth"' | wc -l
+}
+
+# Number of nodes in /v1/catalog/nodes (stdin) that their agent has written itself: what the leader registers of a
+# member has no addresses. A write that is still to come moves the indexes of a scenario.
+synced_count() {
+    grep -o '"lan": *"' | wc -l
 }
 
 check() {
@@ -47,6 +54,12 @@ check() {
     registered=$(printf '%s' "$serf" | serf_count)
     if [ "$registered" -lt 4 ]; then
         reason="$registered of 4 serfHealth checks passing"
+        return 1
+    fi
+    nodes=$(curl -sf --max-time 3 "$BASE/v1/catalog/nodes") || return 1
+    synced=$(printf '%s' "$nodes" | synced_count)
+    if [ "$synced" -lt 4 ]; then
+        reason="$synced of 4 nodes written by their agent"
         return 1
     fi
     return 0

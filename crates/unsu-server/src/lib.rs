@@ -130,7 +130,9 @@
 //!   streams still need 64 MiB. Whoever has no place gets status 14, with which an agent goes to
 //!   another server; so do the streams that are furthest behind when the 64 MiB are full. A client
 //!   that takes nothing for 60 s gets status 10, a restore of the state ends every stream with it,
-//!   and a change of the leader ends none. Before a server has caught up it serves none.
+//!   and a change of the leader ends none. Before a server has caught up it serves none. A connection
+//!   takes as many streams as its address may have, and 64 more, so whoever has no place hears it (ruling
+//!   M10-Q26): an agent of Consul has all of its own on one (`agent.md` §11.7).
 //! - **Health polls** (ruling M4d-Q53). Every server polls every other Raft member with
 //!   `Status.RaftStats` every 2 s, N × (N − 1) calls per interval. A member that never answers
 //!   costs each server one of 16 call slots for up to 2 s per tick until autopilot removes it,
