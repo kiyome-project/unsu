@@ -143,6 +143,11 @@ module_name_repetitions = "allow"
 # Keep link memory low inside the dev VM.
 debug = "line-tables-only"
 
+# The simulated clusters spend most of their time in tokio, turmoil and openraft: their tests take a third to
+# an eighth of the time. The crates of the workspace stay as they are, for quick builds.
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
