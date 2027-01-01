@@ -768,3 +768,26 @@ fn kept_patterns_need_little_memory() {
     let more = used().saturating_sub(before);
     assert!(more < 24, "{more} MiB");
 }
+
+// req: EVT-001: an event between the two would wake nobody.
+#[test]
+fn a_reader_waits_before_it_looks() {
+    let events = Events::default();
+    let kept = events.kept();
+    std::thread::scope(|all| {
+        let reader = all.spawn(|| {
+            let mut runtime = tokio::runtime::Builder::new_current_thread();
+            let runtime = runtime.enable_time().build().unwrap();
+            runtime.block_on(events.changed(None, 0, Duration::ZERO))
+        });
+        // It cannot read the list yet.
+        let begun = std::time::Instant::now();
+        while events.0.grown.receiver_count() == 0 && begun.elapsed() < Duration::from_secs(10) {
+            std::thread::yield_now();
+        }
+        let waits = events.0.grown.receiver_count();
+        drop(kept);
+        reader.join().unwrap();
+        assert_eq!(waits, 1);
+    });
+}
