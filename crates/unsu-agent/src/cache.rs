@@ -61,6 +61,10 @@ const LEADERLESS_WAIT: i64 = 10_000_000_000;
 /// when its time is over. So the answers come 1 and 5 s after the sign.
 // ruling: M12-Q19
 const SOON: [i64; 2] = [1_000_000_000, 4_000_000_000];
+/// How long another server that says less than is known has to catch up, in nanoseconds, before that counts
+/// as a restore (unsu value): it may have been cut off until now.
+// ruling: M12-Q25
+const BEHIND: i64 = 5_000_000_000;
 /// The first pause after a second failure, which then doubles, and its upper bounds: a random time
 /// between it and twice of it (ruling M12-Q1).
 const AGAIN: Duration = Duration::from_millis(200);
@@ -956,11 +960,16 @@ impl Inner {
         drop(places);
         if let (true, Upstream::Client(servers)) = (follows, &self.agent) {
             let (seen, again) = (Arc::clone(&told), Arc::clone(&look));
-            let followed = Followed::new(move |since| {
+            let followed = Followed::new(move |since, is_sure| {
                 seen.send_if_modified(|told| {
                     if since.is_none() && told.is_kept {
                         // What was set aside is right, and is no longer there.
                         again.notify_one();
+                    }
+                    if let Some(at) = since.filter(|_| !is_sure) {
+                        let is_new = told.state.as_ref().is_some_and(|s| s.since.is_none());
+                        told.break_off(at);
+                        return is_new;
                     }
                     told.sees(since)
                 });
@@ -977,6 +986,8 @@ impl Inner {
                 followed,
                 fell: self.fell.subscribe(),
                 look,
+                shown_from: String::new(),
+                behind: None,
             };
             tokio::spawn(entry.run(self.stopping.clone(), end));
         }
@@ -1348,6 +1359,10 @@ struct Entry<B> {
     followed: Followed,
     fell: watch::Receiver<Option<Instant>>,
     look: Arc<Notify>,
+    /// The server that the state is from; empty if any other may say less.
+    shown_from: String,
+    /// Until when one that says less has time.
+    behind: Option<Instant>,
 }
 
 impl<B: Content> Entry<B> {
@@ -1366,6 +1381,41 @@ impl<B: Content> Entry<B> {
             told.ended = true;
             told.break_off(Instant::now());
         });
+    }
+
+    /// Whether `new` of `server` takes the place of the state, see [`Told::takes`]. The state counts from now
+    /// on as long as the server has time to catch up. `None` if the state stays, else whether its index fell,
+    /// which the other entries are told.
+    fn takes(&mut self, server: &str, new: &mut State<B>) -> Option<bool> {
+        let had = self.told.borrow().state.as_ref().map(|state| state.index);
+        let is_less = new.since.is_none()
+            && !self.shown_from.is_empty()
+            && self.shown_from != server
+            && had.is_some_and(|had| new.index < had);
+        let now = Instant::now();
+        let least = Duration::from_nanos(BEHIND.unsigned_abs());
+        let until = is_less.then(|| self.behind.unwrap_or(now + least));
+        self.behind = until.filter(|until| now < *until);
+        let mut is_taken = true;
+        self.told.send_if_modified(|told| {
+            if self.behind.is_some() {
+                told.break_off(now);
+                (new.since, new.is_unsure) = (Some(now), true);
+            }
+            is_taken = told.takes(new);
+            // Who waits is to know of its age.
+            !is_taken
+        });
+        if !is_taken {
+            return None;
+        }
+        server.clone_into(&mut self.shown_from);
+        // 1 is what no longer is there, as a node that left (ruling M4c-Q148).
+        let fell = had.is_some_and(|had| new.index < had) && new.index > 1;
+        if let Some(cache) = self.cache.upgrade().filter(|_| fell) {
+            cache.index_fell();
+        }
+        Some(fell)
     }
 
     fn remove(&self) {
@@ -1394,6 +1444,8 @@ impl<B: Content> Entry<B> {
                 // Not from the present answer: one that came from before the restore waits after it.
                 Ok(()) = fell.changed(), if index > 0 => {
                     (index, soon) = (0, SOON.iter());
+                    // Another server need not catch up.
+                    self.shown_from.clear();
                     continue;
                 }
                 () = look.notified(), if index > 0 => {
@@ -1423,24 +1475,21 @@ impl<B: Content> Entry<B> {
                         LEADERLESS_WAIT
                     };
                     let (now, before) = (state.index, last.replace(state.index));
-                    let mut is_taken = true;
-                    self.told.send_if_modified(|told| {
-                        if self.followed.has_moved {
+                    if self.followed.has_moved {
+                        self.told.send_if_modified(|told| {
                             told.break_off(Instant::now());
-                        }
-                        is_taken = told.takes(&mut state);
-                        false
-                    });
-                    // 1 is what no longer is there, as a node that left (ruling M4c-Q148).
-                    if is_taken
-                        && before.is_some_and(|before| now < before)
-                        && now > 1
-                        && let Some(cache) = self.cache.upgrade()
-                    {
-                        cache.index_fell();
+                            false
+                        });
+                    }
+                    let server = self.followed.from.clone();
+                    let taken = self.takes(&server, &mut state);
+                    if self.behind.is_some() {
+                        wait = BEHIND;
+                    }
+                    if taken == Some(true) {
                         fell.mark_unchanged();
                     }
-                    if !is_taken {
+                    if taken.is_none() {
                         B::keep(self);
                     } else if !B::show(self, state) {
                         return;
@@ -1462,9 +1511,6 @@ impl<B: Content> Entry<B> {
                     if is_busy {
                         // Not with the index, as a restore within the pause can take that back.
                         sleep_until(asked_at + EVERY).await;
-                        if !is_taken && self.followed.out(None).is_none() {
-                            index = 0;
-                        }
                     }
                 }
                 Err(e) => {
@@ -1935,6 +1981,10 @@ mod tests {
         silent: Vec<String>,
         /// Since when a server has no leader; those without one say what they had then.
         lost: BTreeMap<String, (Instant, Said)>,
+        /// Those of them that had none since their start, and do not know since when.
+        restarted: Vec<String>,
+        /// How often each was looked at.
+        looks: BTreeMap<String, usize>,
         /// A blocking call is answered with the contact that the server had when it came.
         is_consul: bool,
         /// How long an answer takes.
@@ -2008,6 +2058,7 @@ mod tests {
         /// What `server` says now.
         fn says(&self, server: &str) -> Said {
             self.with(|w| match w.lost.get(server) {
+                Some((_, said)) if w.restarted.iter().any(|s| s == server) => said.clone(),
                 Some((at, said)) => Said {
                     last_contact: i64::try_from(at.elapsed().as_nanos()).unwrap(),
                     ..said.clone()
@@ -2049,6 +2100,9 @@ mod tests {
     impl Router for At {
         async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> Reply {
             let (servers, mut changed) = (&self.1, self.1.changed.subscribe());
+            if method == "KVS.Get" {
+                servers.with(|w| *w.looks.entry(self.0.clone()).or_default() += 1);
+            }
             let is_silent = || servers.with(|w| w.silent.contains(&self.0));
             if is_silent() {
                 std::future::pending::<()>().await;
@@ -2300,8 +2354,9 @@ mod tests {
         while let Some(done) = readers.join_next().await {
             done.unwrap();
         }
-        // The longest pause and what the calls that failed together are apart.
-        sleep(AGAIN_MOST + S).await;
+        // The longest pause, what the calls that failed together are apart, and then another server that says
+        // less after a restore.
+        sleep(AGAIN_MOST + S * 8).await;
         let last = servers.with(|w| w.said.value);
         let figures = cache.figures();
         assert_eq!(servers.waiting(), figures.following, "seed {seed}");
@@ -2497,6 +2552,153 @@ mod tests {
             assert_eq!(b.out(), Some(lost));
             sleep(S).await;
         }
+    }
+
+    // req: CACHE-001 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_does_not_say_since_when_makes_no_age_lower() {
+        for is_silent in [true, false] {
+            let (servers, cache) = start(1);
+            let Upstream::Client(client) = &cache.0.agent else {
+                panic!("no client");
+            };
+            servers.lose("a", S * 600, 10, 1);
+            servers.lose("b", Duration::ZERO, 10, 1);
+            servers.with(|w| {
+                let of = if is_silent {
+                    &mut w.silent
+                } else {
+                    &mut w.restarted
+                };
+                of.push("b".into());
+            });
+            get(&cache, service("web"), Ask::default()).await.unwrap();
+            sleep(S * 50).await;
+            client.prefer("a", "b");
+            read_for(&cache, S * 120, |since, value, age| {
+                let least = S * 649 + since;
+                assert!(value == 1 && age >= least, "{is_silent} {since:?}: {age:?}");
+            })
+            .await;
+            assert!(servers.with(|w| w.looks.contains_key("b")));
+        }
+    }
+
+    // req: CACHE-001 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn no_call_stays_at_a_silent_server() {
+        // With a change each second the entry asks without an index, else it waits.
+        for is_busy in [true, false] {
+            let (servers, cache) = start(1);
+            let Upstream::Client(client) = &cache.0.agent else {
+                panic!("no client");
+            };
+            get(&cache, service("web"), Ask::default()).await.unwrap();
+            servers.tell(|w| w.silent.push("b".into()));
+            client.prefer("a", "b");
+            let moved = Instant::now();
+            let (mut wrong, mut last) = (0, Duration::ZERO);
+            for tenth in 0..600 {
+                if tenth % 5 == 0 && (is_busy || tenth == 0) {
+                    servers.change();
+                }
+                let (value, hit) = get(&cache, service("web"), Ask::default()).await.unwrap();
+                // An entry asks at most once a second.
+                let behind = servers.with(|w| w.said.value) - value;
+                if hit != NOW || behind > if is_busy { 4 } else { 0 } {
+                    (wrong, last) = (wrong + 1, moved.elapsed());
+                }
+                sleep(S / 10).await;
+            }
+            // 10 s for the look, and 5 s until the other server is sure.
+            assert!(wrong > 0 && last < S * 17, "{is_busy} {wrong} {last:?}");
+        }
+    }
+
+    // req: CACHE-001 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn another_server_that_says_less_has_time_to_catch_up() {
+        for is_restored in [false, true] {
+            let (servers, cache) = start(1);
+            let Upstream::Client(client) = &cache.0.agent else {
+                panic!("no client");
+            };
+            get(&cache, service("web"), Ask::default()).await.unwrap();
+            // It was cut off, and has a leader again but not yet what it missed.
+            servers.lose("b", Duration::ZERO, 5, 70);
+            servers.with(|w| {
+                w.restarted.push("b".into());
+                w.lost.get_mut("b").unwrap().1.known_leader = true;
+            });
+            client.prefer("a", "b");
+            let moved = Instant::now();
+            let mut old = None;
+            for tenth in 0..200 {
+                if tenth % 5 == 0 && tenth < 30 {
+                    servers.change();
+                }
+                if tenth == 50 && !is_restored {
+                    servers.tell(|w| w.lost.clear());
+                }
+                let (value, hit) = get(&cache, service("web"), Ask::default()).await.unwrap();
+                if value == 70 {
+                    old = old.or(Some(moved.elapsed()));
+                    assert_eq!(hit, NOW);
+                } else if old.is_some() || tenth > 30 && tenth < 50 {
+                    assert!(
+                        old.is_none() && hit != NOW,
+                        "{is_restored} {tenth}: {value} {hit:?}"
+                    );
+                }
+                sleep(S / 10).await;
+            }
+            if is_restored {
+                let old = old.unwrap();
+                assert!(old > S * 5 && old < S * 9, "{old:?}");
+            } else {
+                assert_eq!(old, None);
+                let last = servers.with(|w| w.said.value);
+                let now = get(&cache, service("web"), Ask::default()).await;
+                assert_eq!(now, Ok((last, NOW)));
+            }
+        }
+    }
+
+    // req: CACHE-001 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn an_old_loss_says_nothing_of_a_fresh_answer() {
+        let (servers, cache) = start(1);
+        servers.up(&["a"]);
+        get(&cache, service("web"), Ask::default()).await.unwrap();
+        servers.lose("a", Duration::ZERO, 10, 1);
+        // Until nobody reads it any more, and an hour more.
+        sleep(UNUSED + S * 3600).await;
+        assert_eq!(cache.figures().following, 0);
+        servers.tell(|w| w.lost.clear());
+        get(&cache, service("web"), Ask::default()).await.unwrap();
+        sleep(S / 2).await;
+        let read = get(&cache, service("web"), Ask::default()).await;
+        assert_eq!(read, Ok((1, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn new_users_in_an_outage_ask_no_other_server_more_often() {
+        let (servers, cache) = start(1);
+        let Upstream::Client(client) = &cache.0.agent else {
+            panic!("no client");
+        };
+        servers.lose("a", Duration::ZERO, 10, 1);
+        servers.lose("b", Duration::ZERO, 10, 1);
+        let look = client.look("a");
+        sleep(S * 70).await;
+        let before = servers.with(|w| w.looks.get("b").copied());
+        for _ in 0..3000 {
+            look.again();
+            sleep(S / 10).await;
+        }
+        let looks = servers.with(|w| w.looks.get("b").copied()).unwrap() - before.unwrap();
+        assert!((9..=11).contains(&looks), "{looks}");
     }
 
     // req: CACHE-001 (ruling M12-Q25)

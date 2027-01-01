@@ -454,6 +454,11 @@ impl Reading {
         self.conn.state.out_of_contact.subscribe()
     }
 
+    /// The server it comes from.
+    pub fn server(&self) -> &str {
+        &self.conn.server
+    }
+
     /// The server has told something new.
     pub fn tells(&self) {
         self.conn.look.again();

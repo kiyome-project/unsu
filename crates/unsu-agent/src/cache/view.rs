@@ -184,6 +184,8 @@ impl Content for Viewed {
         entry.told.send_modify(|told| {
             told.state = Some(state);
             told.error = None;
+            // Also older rows, if there was no room to keep the newer ones beside them.
+            told.is_kept = false;
         });
         let Some(cache) = entry.cache.upgrade() else {
             return false;
@@ -425,7 +427,8 @@ impl Entry<Viewed> {
             if !self.fits(&cache, &mut staged) {
                 return Why::NoRoom;
             }
-            if is_new && !self.show_rows(&cache, staged.rows().clone(), *out.borrow_and_update()) {
+            let since = *out.borrow_and_update();
+            if is_new && !self.show_rows(&cache, reading.server(), staged.rows().clone(), since) {
                 return Why::NoRoom;
             }
             drop(cache);
@@ -436,8 +439,18 @@ impl Entry<Viewed> {
                 return why;
             }
             is_new = false;
+            let behind = self.behind.unwrap_or_else(Instant::now);
             let mut next = tokio::select! {
                 next = reading.next() => next,
+                // It had time to catch up.
+                () = sleep_until(behind), if self.behind.is_some() => {
+                    self.told.send_if_modified(|told| {
+                        told.is_kept = false;
+                        false
+                    });
+                    is_new = true;
+                    continue;
+                }
                 Ok(()) = out.changed() => {
                     let since = *out.borrow_and_update();
                     // The server has a leader again: its own rows are right.
@@ -495,9 +508,14 @@ impl Entry<Viewed> {
                 || staged.forget() && self.forget() && self.has_room(cache, staged.size()))
     }
 
-    fn show_rows(&self, cache: &Inner, rows: Rows, since: Option<Instant>) -> bool {
+    fn show_rows(
+        &mut self,
+        cache: &Inner,
+        server: &str,
+        rows: Rows,
+        since: Option<Instant>,
+    ) -> bool {
         let (index, size) = (rows.index, rows.size);
-        let before = self.told.borrow().state.as_ref().map(|state| state.index);
         let mut state = State {
             body: Viewed {
                 rows,
@@ -508,17 +526,9 @@ impl Entry<Viewed> {
             since,
             is_unsure: false,
         };
-        let mut is_taken = true;
-        self.told.send_if_modified(|told| {
-            is_taken = told.takes(&mut state);
-            false
-        });
+        let is_taken = self.takes(server, &mut state).is_some();
         if !is_taken && self.has_room(cache, size + self.kept_size()) {
             return true;
-        }
-        // As in `follow_by_calls`.
-        if is_taken && before.is_some_and(|before| index < before) && index > 1 {
-            cache.index_fell();
         }
         Viewed::show(self, state)
     }
@@ -1275,6 +1285,49 @@ mod tests {
         sleep(S * 31).await;
         assert_eq!(seen(&cache).await, (vec![70], Duration::ZERO));
         assert!(cache.figures().bytes < held);
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn another_server_that_says_less_has_time_to_catch_up() {
+        for catches_up in [true, false] {
+            let next = Mutex::new(true);
+            let servers = Servers::new(move |name, respond| {
+                let mut body = answer(respond);
+                let mut is_first = next.lock().unwrap();
+                let first = std::mem::replace(&mut *is_first, false);
+                tokio::spawn(async move {
+                    let (index, port) = if first { (9, 80) } else { (5, 70) };
+                    put(&mut body, whole(index, &name, port)).await;
+                    if !first && catches_up {
+                        sleep(S * 2).await;
+                        put(&mut body, one(11, &name, 90, 0).into()).await;
+                    }
+                    hold(body);
+                });
+            });
+            let cache = cache_of(servers.client(&["a", "b"]), "");
+            assert_eq!(seen(&cache).await.0, [80]);
+            sleep(S * 5).await;
+            servers.with(|w| w.down.insert("a".into()));
+            let lost = Instant::now();
+            let mut new = None;
+            while lost.elapsed() < S * 20 {
+                let (ports, age) = seen(&cache).await;
+                if ports == [80] {
+                    assert!(new.is_none() && age + S / 2 >= lost.elapsed(), "{age:?}");
+                } else {
+                    assert_eq!(
+                        (ports, age),
+                        (vec![if catches_up { 90 } else { 70 }], Duration::ZERO)
+                    );
+                    new = new.or(Some(lost.elapsed()));
+                }
+                sleep(S / 10).await;
+            }
+            let (new, least) = (new.unwrap(), if catches_up { S * 2 } else { S * 5 });
+            assert!(new >= least && new < least + S * 2, "{catches_up} {new:?}");
+        }
     }
 
     // req: CACHE-002 (ruling M12-Q25)

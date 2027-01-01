@@ -27,7 +27,7 @@ use unsu_structs::{KeyRequest, SnapshotRequest, SnapshotResponse};
 
 use crate::cache::Meta;
 use crate::dial::Dialler;
-use crate::look::{ANSWER, Contact, Look, Other};
+use crate::look::{ANSWER, Contact, LOOK, Look, Other, Sight};
 use crate::servers::{Group, News, Servers};
 
 /// `agent.md` §7.1: what a client agent that knows no server answers to a leadership transfer.
@@ -78,6 +78,8 @@ struct Looks {
     good: Option<Instant>,
     /// Since when none was.
     since: Option<Instant>,
+    /// When the last one ended.
+    last: Option<Instant>,
 }
 
 /// The sessions to one server.
@@ -122,23 +124,27 @@ impl Drop for Asked<'_> {
     }
 }
 
+/// Is told from when on the last answer may be wrong while a call is out, and `None` once it is right
+/// again. The second says whether the server itself said since when, and the answer is its own: else a time
+/// that is known already counts.
+type Tell = dyn Fn(Option<Instant>, bool) + Send + Sync;
+
 /// What whoever follows a server by [`Client::call_once`] knows of it.
 pub(crate) struct Followed {
     group: Option<Group>,
     /// At the server of the last call.
     look: Option<Arc<Look>>,
     /// The server that gave the last answer.
-    from: String,
+    pub(crate) from: String,
     /// The answer before was of another server.
     pub(crate) has_moved: bool,
     /// From when on that may be wrong, as a call was lost.
     pub(crate) lost: Option<Instant>,
-    /// Is told the same while a blocking call is out, and `None` once it is right again.
-    tell: Box<dyn Fn(Option<Instant>) + Send + Sync>,
+    tell: Box<Tell>,
 }
 
 impl Followed {
-    pub(crate) fn new(tell: impl Fn(Option<Instant>) + Send + Sync + 'static) -> Self {
+    pub(crate) fn new(tell: impl Fn(Option<Instant>, bool) + Send + Sync + 'static) -> Self {
         Self {
             group: None,
             look: None,
@@ -175,15 +181,18 @@ impl Followed {
         }
     }
 
-    /// Tells what the looks see, and ends once the blocking call of `followed` is to be given up.
-    async fn watch(followed: Option<&Self>) -> &'static str {
+    /// Tells what the looks see, and ends once the call of `followed` is to be given up. Only one that `waits`
+    /// knows that the last answer is right as long as the server is: another one brings what is right now.
+    async fn watch(followed: Option<&Self>, addr: &str, waits: bool) -> &'static str {
         let Some((this, look)) = followed.and_then(|this| Some((this, this.look.as_ref()?))) else {
             return std::future::pending().await;
         };
         let mut sights = look.sight.clone();
         sights.mark_unchanged();
+        let is_own = waits && this.from == addr;
+        let is_sure = |sight: Option<&Sight>| is_own && sight.is_some_and(|s| s.is_told);
         if let Some(out) = this.out(None) {
-            (this.tell)(Some(out));
+            (this.tell)(Some(out), is_sure(look.sight.borrow().as_ref()));
         }
         // The task of the looks is there as long as `look`.
         while sights.changed().await.is_ok() {
@@ -191,7 +200,9 @@ impl Followed {
             let Some(sight) = sight else {
                 continue;
             };
-            (this.tell)(sight.out());
+            if waits || sight.out().is_some() {
+                (this.tell)(sight.out(), is_sure(Some(&sight)));
+            }
             // unsu texts
             if matches!(sight.other, Other::Leads(_)) {
                 return LEADS_ELSEWHERE;
@@ -379,20 +390,22 @@ impl Client {
 
     /// Since when no server in use was good.
     pub(crate) fn lost(&self) -> Option<Instant> {
-        self.0.looks().since
+        let looks = self.0.looks();
+        // Without a user nobody looks, and then nobody knows.
+        let is_old = looks.last.is_some_and(|last| last.elapsed() > LOOK * 2);
+        looks.since.filter(|_| !is_old)
     }
 
     /// A server in use may be wrong from `out` on, or is good.
     pub(crate) fn looked(&self, out: Option<Instant>) {
+        let (lost, now) = (self.lost(), Instant::now());
         let mut looks = self.0.looks();
+        looks.last = Some(now);
         if let Some(out) = out {
             // Another one can have been good since then.
-            looks.since = looks.since.or(looks.good.max(Some(out)));
+            looks.since = lost.or(looks.good.max(Some(out)));
         } else {
-            *looks = Looks {
-                good: Some(Instant::now()),
-                since: None,
-            };
+            (looks.good, looks.since) = (Some(now), None);
         }
     }
 
@@ -494,6 +507,12 @@ impl Client {
         let servers = servers.iter().map(|&s| s.to_owned()).collect();
         let rng = kiyome_testkit::SeededRng::new(1);
         self.0.servers.set(servers, None, &rng);
+    }
+
+    /// The next calls go to `other`; those that wait at `addr` stay.
+    #[cfg(test)]
+    pub(crate) fn prefer(&self, addr: &str, other: &str) {
+        self.0.servers.prefer(addr, other);
     }
 
     /// Draws the server to ask anew, as an agent does.
@@ -619,7 +638,7 @@ impl Client {
                     waited = true;
                     Err(CallError::Io(io::Error::other(GONE)))
                 }
-                why = Followed::watch(followed.as_deref().filter(|_| follows)) => {
+                why = Followed::watch(followed.as_deref(), &addr, follows) => {
                     waited = true;
                     Err(CallError::Io(io::Error::other(why)))
                 }

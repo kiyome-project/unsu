@@ -42,6 +42,9 @@ const TOO_OLD: Duration = Duration::from_secs(40);
 /// What the two looks take with which a server is back, on a busy machine: one with the next change, and one
 /// 5 s later. Less than that between two failures does not count (ruling M12-Q25).
 const LOOKS: Duration = Duration::from_secs(15);
+/// How long an agent has an `Age` that draws a server anew and gets one that is silent: 10 s for the look at it,
+/// 5 s until the next one is sure (ruling M12-Q25), and 10 s for a busy machine.
+const DRAWN: Duration = Duration::from_secs(25);
 /// How long a reader with an index may be without an answer: an election, and a wait that ends at a server
 /// that is gone. In a cut it is that much longer at the agent that is cut off.
 const SPEECHLESS: Duration = Duration::from_secs(90);
@@ -611,8 +614,10 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
                 age > 0 || !streams,
                 "c2 is cut off and shows {old:?} with Age 0"
             );
-            let (_, age, _) = cached("c1");
-            assert_eq!(age, 0, "c1 is not cut off");
+            // It can have drawn the server that is cut off a moment ago.
+            wait_until("c1, which is not cut off, to have Age 0", DRAWN, || {
+                cached("c1").1 == 0
+            });
             lock(&all.ways).apart.clear();
         }
     }

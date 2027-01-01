@@ -140,6 +140,9 @@ async fn go_on(
     tell: &watch::Sender<Option<Sight>>,
 ) {
     let (mut good, mut bad) = (None, 0_u32);
+    // Whether another server has a leader, and when they were asked.
+    let (mut other, mut others_asked) = (Other::Unasked, None::<Instant>);
+    let mut was_woken = false;
     // Since when it is in contact again, after a bad look.
     let mut back = None;
     let first = Instant::now();
@@ -183,6 +186,12 @@ async fn go_on(
             is_silent: said == Contact::Silent && bad > 1,
             other: Other::Unasked,
         };
+        let is_early = was_woken && others_asked.is_some_and(|asked| asked.elapsed() < LOOK);
+        if bad == 0 {
+            others_asked = None;
+        } else if is_early {
+            sight.other = other.clone();
+        }
         tell.send_replace(Some(sight.clone()));
         client.looked(sight.out().map(|out| out.max(first)));
         if sight.is_silent {
@@ -190,9 +199,13 @@ async fn go_on(
             server.follow.forget(addr);
         }
         // Not in each election: who uses the server stays for a second look.
-        if bad > 1 || is_first && bad > 0 {
-            let other = client.other_leader(addr).await;
-            sight.other = other.map_or(Other::Nobody, Other::Leads);
+        if !is_early && (bad > 1 || is_first && bad > 0) {
+            others_asked = Some(Instant::now());
+            other = client
+                .other_leader(addr)
+                .await
+                .map_or(Other::Nobody, Other::Leads);
+            sight.other = other.clone();
             tell.send_replace(Some(sight));
         }
         let next = at
@@ -201,9 +214,12 @@ async fn go_on(
             } else {
                 LOOK
             };
-        tokio::select! {
-            () = sleep_until(next) => {}
-            () = again.notified() => sleep_until(at + APART).await,
-        }
+        was_woken = tokio::select! {
+            () = sleep_until(next) => false,
+            () = again.notified() => {
+                sleep_until(at + APART).await;
+                true
+            }
+        };
     }
 }
