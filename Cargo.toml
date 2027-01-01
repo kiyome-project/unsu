@@ -143,6 +143,15 @@ module_name_repetitions = "allow"
 # Keep link memory low inside the dev VM.
 debug = "line-tables-only"
 
+# The simulated clusters spend most of their time in these: their tests take about a third of the CPU time. All
+# crates ("*") would gain no more and take three times the CPU time to build, with the macros and build scripts.
+[profile.dev.package]
+kiyome-raft.opt-level = 1
+openraft.opt-level = 1
+redb.opt-level = 1
+tokio.opt-level = 1
+turmoil.opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
