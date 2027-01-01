@@ -2,6 +2,7 @@
 //! machines of its state ([`Ttl`], [`Counter`], [`Critical`]), and what runs it ([`Runs`]). When a
 //! check runs and whose it is, the caller knows, who has the clock (ruling M9-Q15).
 
+pub mod alias;
 mod count;
 mod docker;
 mod grpc;

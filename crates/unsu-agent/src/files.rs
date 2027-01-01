@@ -7,7 +7,6 @@ use indexmap::IndexMap;
 use unsu_config::{Definition, InFile};
 use unsu_state::fold;
 
-use crate::local::{NEVER_DROPPED, never_dropped};
 use crate::{Change, Local, Now, Refusal, Scripts, Source};
 
 /// Checks `defs` as the start of an agent with these `scripts` does, and gives its warnings. A check may
@@ -20,18 +19,12 @@ pub fn check_files(defs: Vec<InFile>, scripts: Scripts) -> Result<Vec<String>, R
         monotonic: Duration::ZERO,
         wall: 0,
     };
-    let without = defs.iter().filter(|new| never_dropped(&new.def) > 0);
-    let without: Vec<_> = without
-        .map(|new| format!("{new}: {NEVER_DROPPED}"))
-        .collect();
-    // It logs the same.
+    // The start says once more what it logs.
     let quiet = tracing::subscriber::NoSubscriber::default();
     let done = tracing::subscriber::with_default(quiet, || {
         register(&mut Local::default(), defs, scripts, now, false)
     });
-    let (_, mut warnings) = done?;
-    warnings.extend(without);
-    Ok(warnings)
+    Ok(done?.1)
 }
 
 /// Registers `defs` in `local`, which has what was stored, and gives the warnings. Of two with the same
