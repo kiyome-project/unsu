@@ -2,7 +2,7 @@
 
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -37,7 +37,8 @@ pub trait Runs: Send + Sync {
 /// M11-Q10).
 pub struct Runner {
     net: Arc<dyn Net>,
-    tls: Connector,
+    /// Each run takes the one of its beginning.
+    tls: RwLock<Arc<Connector>>,
     docker: Docker,
     scripts: Scripts,
     /// Whether the agent stops. Each run of a program has a receiver until its group has ended.
@@ -54,7 +55,7 @@ impl Runner {
         let host = std::env::var("DOCKER_HOST").unwrap_or_default();
         Ok(Self {
             net,
-            tls,
+            tls: RwLock::new(Arc::new(tls)),
             docker: Docker::new(&host),
             scripts: Scripts::default(),
             stops: watch::Sender::new(false),
@@ -66,6 +67,11 @@ impl Runner {
     pub fn docker_host(mut self, host: &str) -> Self {
         self.docker = Docker::new(host);
         self
+    }
+
+    /// Uses `tls` for each run from now on (ruling M13-Q13).
+    pub fn replace_tls(&self, tls: Connector) {
+        *self.tls.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(tls);
     }
 
     /// Kills the groups of all scripts that run, and waits at most 1 s for their end; none starts after it.
@@ -90,18 +96,20 @@ impl Runs for Runner {
     fn run<'a>(&'a self, plan: &'a Plan) -> Pin<Box<dyn Future<Output = State> + Send + 'a>> {
         let net = &*self.net;
         let deadline = Instant::now() + plan.timeout;
-        let tls = &self.tls;
+        let tls = Arc::clone(&self.tls.read().unwrap_or_else(PoisonError::into_inner));
         match &plan.probe {
-            Probe::Http { .. } => Box::pin(http::run(net, tls, plan, deadline)),
+            Probe::Http { .. } => {
+                Box::pin(async move { http::run(net, &tls, plan, deadline).await })
+            }
             Probe::Tcp { addr, tls: how } => {
-                Box::pin(tcp::run(net, tls, addr, how.as_ref(), deadline))
+                Box::pin(async move { tcp::run(net, &tls, addr, how.as_ref(), deadline).await })
             }
             Probe::Udp { addr } => Box::pin(udp::run(net, addr, deadline)),
             Probe::Grpc { addr, tls: how } => {
-                Box::pin(grpc::run(net, tls, addr, how.as_ref(), deadline))
+                Box::pin(async move { grpc::run(net, &tls, addr, how.as_ref(), deadline).await })
             }
             Probe::H2Ping { addr, tls: how } => {
-                Box::pin(h2ping::run(net, tls, addr, how.as_ref(), deadline))
+                Box::pin(async move { h2ping::run(net, &tls, addr, how.as_ref(), deadline).await })
             }
             Probe::Script { args } => Box::pin(async move {
                 let (scripts, stops) = (self.scripts.clone(), self.stops.subscribe());

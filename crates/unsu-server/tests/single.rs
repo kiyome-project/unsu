@@ -26,6 +26,7 @@ use kiyome_raft::openraft::storage::{RaftLogStorage as _, RaftLogStorageExt as _
 use kiyome_raft::openraft::{
     BasicNode, CommittedLeaderId, Entry, EntryPayload, LogId, Membership, SnapshotMeta, Vote,
 };
+use kiyome_rpc::rustls::ClientConfig;
 use kiyome_rpc::rustls::pki_types::ServerName;
 use kiyome_rpc::{ClientTls, Preamble, RequestHeader, ResponseHeader, TurmoilNet, ValueReader};
 use kiyome_testkit::{FakeClock, SeqIdGen};
@@ -1961,6 +1962,81 @@ fn gossip_stream_byte_is_closed_without_a_reply() {
         let (error, body) = other.call("Status.Leader", &kiyome_rpc::EMPTY_MAP).await?;
         assert_eq!(error, "");
         assert_eq!(kiyome_codec::from_slice::<String>(&body)?, "s1:8300");
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: WIRE-006, SEC-001
+// ruling: M13-Q13
+#[test]
+fn the_rpc_port_has_the_new_certificate() {
+    let (old, new) = (Pki::new(), Pki::new());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_owned();
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        let opts = |pki: &Pki, more: &str| {
+            let hcl = format!("bootstrap = true\n{}", pki.hcl(more));
+            ServerOptions::from_config(config(&path, "", &hcl), &SeqIdGen::default()).unwrap()
+        };
+        let first = opts(&old, "");
+        let tls = first.tls.clone().unwrap();
+        let replace = |more: &str| tls.replace(&opts(&new, more).tls.unwrap());
+        let logs = support::capture::Logs::default();
+        let server = start_with(first, &logs).await?.unwrap();
+        let wait = Duration::from_secs(1);
+        // Whether the connection is there and stays. The server may ping it.
+        let lives = async |io: &mut kiyome_rpc::BoxIo| {
+            let ended = async { while !matches!(io.read(&mut [0; 64]).await, Ok(0) | Err(_)) {} };
+            tokio::time::timeout(wait, ended).await.is_err()
+        };
+        let dial = async |tls: Option<ClientTls>| {
+            let preamble = Preamble { tls, byte: 0x04 };
+            let io = kiyome_rpc::dial(&TurmoilNet, &addr(1), &preamble, wait).await;
+            match io {
+                Ok(mut io) => lives(&mut io).await.then_some(io),
+                Err(_) => None,
+            }
+        };
+        // Inside of 0x03 and as native TLS (rpc.md §8.4).
+        let forms = |config: Arc<ClientConfig>| {
+            let mut native = (*config).clone();
+            native.alpn_protocols = vec![b"consul/rpc-multi".to_vec()];
+            let server_name = ServerName::try_from("server.dc1.consul").unwrap();
+            [(Some(0x03), config), (None, Arc::new(native))].map(|(byte, config)| {
+                Some(ClientTls {
+                    byte,
+                    config,
+                    server_name: server_name.clone(),
+                })
+            })
+        };
+        let mut plain = dial(None).await.expect("plain");
+        for form in forms(old.stranger()) {
+            assert!(dial(form).await.is_some());
+        }
+        replace("");
+        for form in forms(old.stranger()) {
+            assert!(dial(form).await.is_none());
+        }
+        let strangers = forms(new.stranger());
+        for form in &strangers {
+            assert!(dial(form.clone()).await.is_some());
+        }
+        replace("verify_incoming = true");
+        assert!(dial(None).await.is_none());
+        for form in strangers {
+            assert!(dial(form).await.is_none());
+        }
+        for form in forms(new.client("client.dc1.consul")) {
+            assert!(dial(form).await.is_some());
+        }
+        // What was there keeps its rights.
+        assert!(lives(&mut plain).await);
+        replace("");
+        assert!(dial(None).await.is_some());
+        server.shutdown().await;
         Ok(())
     });
     sim.run().unwrap();

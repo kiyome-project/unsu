@@ -1051,3 +1051,63 @@ async fn replay(agent: &str, dns: Dns) -> [usize; 2] {
     );
     [87 - kept, kept]
 }
+
+// req: DNS-001, DNSS-003
+// ruling: M13-Q13
+#[tokio::test]
+async fn dns_answers_during_the_change() {
+    let (server, _dir) = server().await;
+    let (one, two) = (Recursor::start(1).await, Recursor::start(2).await);
+    let config =
+        |hcl: &str| support::config(Path::new("/unused"), "", &format!("{}{hcl}", common::DC));
+    let with =
+        |of: &Recursor, ttl: &str| config(&recursors(&[of.addr], &format!("node_ttl = \"{ttl}\"")));
+    let dns = dns(&server, &recursors(&[one.addr], "node_ttl = \"1s\""));
+    let (_dns, udp, tcp) = listen(dns.clone()).await;
+    let web = a("web-1.node.consul");
+    let ttl = |m: &Message| m.answers.first().map(|r| r.ttl);
+    assert_eq!(ttl(&over_udp(udp, &web).await), Some(1));
+    assert_eq!(
+        data(&over_udp(udp, &a("ok.test")).await),
+        found("10.60.0.1")
+    );
+
+    // It waits for the first recursor, in vain. The second, which would answer, is for those after it.
+    let mut late = waiting(tcp, &a("1slow.test")).await;
+    timeout(BOUND, async {
+        while !one.got().iter().any(|g| g.name().starts_with("1slow")) {
+            sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    dns.replace(with(&two, "2s"));
+    assert_eq!(ttl(&over_udp(udp, &web).await), Some(2));
+    assert_eq!(ttl(&over_tcp(tcp, &web).await), Some(2));
+    assert_eq!(
+        data(&over_udp(udp, &a("ok.test")).await),
+        found("10.60.0.2")
+    );
+    assert_failed(&next(&mut late).await);
+
+    // Nobody goes without an answer, and each has one state.
+    let asking = tokio::spawn(async move {
+        for _ in 0..300 {
+            let m = over_udp(udp, &web).await;
+            assert_eq!(data(&m), found("10.9.0.1"));
+            assert!(matches!(ttl(&m), Some(1 | 2)));
+        }
+    });
+    while !asking.is_finished() {
+        dns.replace(with(&one, "1s"));
+        dns.replace(with(&two, "2s"));
+        sleep(Duration::from_millis(1)).await;
+    }
+    asking.await.unwrap();
+
+    // Without recursors RA is not set.
+    dns.replace(config(""));
+    let m = over_udp(udp, &a("ok.test")).await;
+    assert!(!m.metadata.recursion_available);
+    assert_eq!(data(&m), (ResponseCode::Refused, vec![]));
+}

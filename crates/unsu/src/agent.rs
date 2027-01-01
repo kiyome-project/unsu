@@ -29,7 +29,7 @@ use unsu_agent::{Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream};
 use unsu_checks::{Places, Runner, SOCKETS, System, TlsFiles};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
-use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
+use unsu_config::{Config, Flags, Format, Live, Loaded, Secret, Source, Sources, load};
 use unsu_dns::{Dns, DnsServer};
 use unsu_http::{Api, HttpServer, Listener};
 use unsu_server::{
@@ -942,7 +942,7 @@ impl Agent {
         let plain = http.into_iter().map(|tcp| Listener { tcp, tls: None });
         let secure = https.into_iter().map(|tcp| Listener {
             tcp,
-            tls: tls.clone(),
+            tls: tls.clone().map(Live::from),
         });
         let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
         let cache = Cache::new(node.upstream(), Arc::clone(&config), env.clone());

@@ -28,7 +28,7 @@ use unsu_structs::{
     CoordinateUpdateRequest, DeregisterRequest, PreparedQueryRequest, RegisterRequest,
 };
 
-const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
+pub const DC: &str = "datacenter = \"unsu-ref\"\nnode_name = \"node-1\"\n";
 
 /// The same with the datacenter of `fixtures/dns/m6/run.sh`.
 const M6: &str = "datacenter = \"m6\"\nnode_name = \"node-1\"\n";

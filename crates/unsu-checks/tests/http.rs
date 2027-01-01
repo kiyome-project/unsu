@@ -15,7 +15,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 use tokio::time::Instant;
-use unsu_checks::{Plan, Status, TlsFiles};
+use unsu_checks::{Connector, Plan, Status, TlsFiles};
 
 const MS: Duration = Duration::from_millis(1);
 
@@ -922,7 +922,9 @@ async fn tls_is_the_recorded_one() {
         ("== agent ca", pki.files(false)),
     ] {
         let net = target(&pki);
-        let runner = runner_with(&net, files);
+        // ruling: M13-Q13: another agent's until a reload.
+        let runner = runner_with(&net, Pki::new("10.0.0.9").files(true));
+        runner.replace_tls(Connector::new(files).unwrap());
         let rows = http_rows("c1tls-1.txt", agent);
         assert_eq!(rows.len(), 4);
         let seen = recorded_tls(agent);

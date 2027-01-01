@@ -996,12 +996,14 @@ impl Server {
             runtime: tokio::runtime::Handle::current(),
             raft_budget: Arc::new(Semaphore::new(RAFT_BUDGET)),
         }));
+        let refused = Rare::default();
         let serving = Serving::new(
             Arc::downgrade(&server.0),
             Arc::clone(&server.0.listener_budget),
             Arc::clone(&server.0.raft_budget),
             &cfg,
             opts.tls.as_ref(),
+            refused.clone(),
         );
         let listening = kiyome_rpc::serve(
             net,
@@ -1009,7 +1011,7 @@ impl Server {
             Arc::new(dispatch_table()),
             listener_config(&cfg, opts.tls.as_ref(), server.metrics()),
             serving,
-            log_reports(),
+            log_reports(refused),
             server.0.stop.clone(),
         );
         *server.listener() = Some(tokio::spawn(listening));
