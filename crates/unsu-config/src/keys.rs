@@ -91,6 +91,8 @@ const KEYS: &[Key] = &[
     Key("disable_coordinates", Ty::Bool, U),
     Key("disable_update_check", Ty::Bool, I),
     Key("enable_debug", Ty::Bool, I),
+    Key("version", Ty::Str, I),
+    Key("peering.enabled", Ty::Bool, I),
     // §5.2: ports and addresses
     Key("ports.dns", Ty::Int, U),
     Key("ports.http", Ty::Int, U),

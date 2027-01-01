@@ -158,7 +158,7 @@ pub(crate) fn check_pairs(c: &Config) -> Result<(), ConfigError> {
 fn no_https_pair() -> ConfigError {
     // unsu text
     ConfigError::Invalid(
-        "tls.https: cert_file and key_file must be set when ports.https is above 0".to_owned(),
+        "tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1".to_owned(),
     )
 }
 

@@ -678,7 +678,7 @@ fn https_without_a_certificate_refuses_the_start() {
     };
     assert_eq!(
         e(""),
-        "tls.https: cert_file and key_file must be set when ports.https is above 0"
+        "tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1"
     );
     let pki = Pki::new();
     assert_eq!(

@@ -1368,7 +1368,7 @@ fn https_needs_a_certificate() {
     // unsu text
     assert_eq!(
         refusal(&with("")),
-        "tls.https: cert_file and key_file must be set when ports.https is above 0"
+        "tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1"
     );
     for one in ["cert_file", "key_file"] {
         assert_eq!(
