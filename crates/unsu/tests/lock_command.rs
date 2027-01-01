@@ -867,44 +867,69 @@ fn one_that_starts_while_the_others_end_is_found() {
     assert_eq!(went_on, Vec::<String>::new());
 }
 
-// req: LOCK-001: a shell blocks its signals while it starts a program, so SIGTERM ends it only after that.
-#[test]
-fn one_that_blocks_its_signals_while_it_starts_another_leaves_none() {
-    let place = Place::new();
+/// Ends `unsu lock` by `signal`, `after` a moment, while `many` start one program after the other, as a shell
+/// does, and block their signals for `blocked` seconds at each start. Gives those that went on.
+fn went_on(
+    place: &Place,
+    signal: Signal,
+    many: u32,
+    blocked: &str,
+    after: Duration,
+) -> Vec<String> {
+    let name = format!("{signal}{many}.{}", after.as_millis());
     let text = "echo >> \"$1\"\nsleep 0.02\nkill -0 $2 || { sleep 0.5; echo > \"$1.late\"; }\n";
-    fs::write(place.file("work"), text).unwrap();
-    // As a shell does, but it takes 0.1 s.
-    let text =
-        "use POSIX; my ($work, $log) = @ARGV; my $term = POSIX::SigSet->new(SIGTERM); my $id = $$;
+    fs::write(place.file(&format!("{name}.work")), text).unwrap();
+    let text = "use POSIX; my ($work, $log, $blocked) = @ARGV;
+                my $term = POSIX::SigSet->new(SIGTERM); my $id = $$;
                 while (1) {
-                    sigprocmask(SIG_BLOCK, $term); select(undef, undef, undef, 0.1);
+                    sigprocmask(SIG_BLOCK, $term); select(undef, undef, undef, $blocked);
                     my $new = fork; sigprocmask(SIG_UNBLOCK, $term);
                     exec 'timeout', '60', 'sh', $work, $log, $id if !$new;
                     waitpid($new, 0);
                 }";
-    fs::write(place.file("starter"), text).unwrap();
-    // Each round at another moment. SIGKILL: the guard ends them.
-    let round = |signal: Signal, n: u32| {
-        let name = format!("{signal}{n}");
-        let (log, late) = (place.file(&name), place.file(&format!("{name}.late")));
-        let script = format!("exec perl F/starter F/work F/{name}");
-        let mut child = place.lock(&[&name, &script]).spawn().unwrap();
-        wait_until("the work", BOUND, || log.exists());
-        let unsu = Pid::from_raw(child.id().try_into().unwrap());
-        let guard = guard_of(unsu);
-        std::thread::sleep(TOLD + n * S / 50);
-        kill(unsu, signal).unwrap();
-        child.wait().unwrap();
-        wait_until("the end of the guard", BOUND, || !is_there(guard));
-        std::thread::sleep(S);
-        late.exists().then_some(name)
+    fs::write(place.file(&format!("{name}.starter")), text).unwrap();
+    let script = format!(
+        "for i in $(seq {many}); do perl F/{name}.starter F/{name}.work F/{name}.$i {blocked} & done; wait"
+    );
+    let mut child = place.lock(&[&name, &script]).spawn().unwrap();
+    let logs = |end: &str| {
+        let name = |i: u32| format!("{name}.{i}{end}");
+        let names = (1..=many).map(name);
+        names.filter(|n| place.file(n).exists()).collect::<Vec<_>>()
     };
-    let some = |signal| (0..8).filter_map(|n| round(signal, n)).collect::<Vec<_>>();
+    wait_until("the work", BOUND, || logs("").len() == many as usize);
+    let unsu = Pid::from_raw(child.id().try_into().unwrap());
+    let guard = guard_of(unsu);
+    std::thread::sleep(TOLD + after);
+    kill(unsu, signal).unwrap();
+    child.wait().unwrap();
+    wait_until("the end of the guard", BOUND, || !is_there(guard));
+    std::thread::sleep(S);
+    logs(".late")
+}
+
+// req: LOCK-001: a shell blocks its signals while it starts a program, so SIGTERM ends it only after that.
+#[test]
+fn one_that_blocks_its_signals_while_it_starts_another_leaves_none() {
+    let place = Place::new();
+    // Each round at another moment. SIGKILL: the guard ends them.
+    let some = |signal| {
+        let round = |n| went_on(&place, signal, 1, "0.1", n * S / 50);
+        (0..8).flat_map(round).collect::<Vec<_>>()
+    };
     let went_on = std::thread::scope(|scope| {
         let by_guard = scope.spawn(|| some(Signal::SIGKILL));
         (some(Signal::SIGTERM), by_guard.join().unwrap())
     });
     assert_eq!(went_on, (vec![], vec![]));
+}
+
+// req: LOCK-001: to let one finish its start must not let the others begin the next one.
+#[test]
+fn many_that_start_others_leave_none() {
+    let place = Place::new();
+    let round = |n| went_on(&place, Signal::SIGTERM, 20, "0.005", n * S / 100);
+    assert_eq!((0..3).flat_map(round).collect::<Vec<_>>(), [""; 0]);
 }
 
 // req: LOCK-001: one that blocks SIGTERM for good takes nothing from the time of grace of the others.
