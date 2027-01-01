@@ -47,7 +47,7 @@ both @ d1gone|d1noleader @ . @ answer @ 500 rpc error .*(failed to g|EOF).* @ 50
 both @ d1gone|d1noleader @ health/service/.*(server is back|server that hangs|follows to)|(server is back|server that hangs|without a server).*health/service @ backend @ streaming @ blocking-query @ Q14: after three failures it asks, and tries the stream again after 2 to 3 min
 both @ d1gone|d1noleader @ (server is back|server that hangs).*health/service @ leader @ false @ true @ Q14: as that call says, where Consul never says it of a stream
 both @ d1gone|d1noleader @ (server is back|server that hangs).*health/service @ contact @ 0 @ more @ Q14: as that call says, where Consul never says it of a stream
-both @ d1gone|d1noleader @ health/service/.* follows to @ after @ within 40 s @ within 5 s @ Q14: the second way is there before the stream
+both @ d1gone|d1noleader @ health/service/.* follows to @ after @ within 40 s @ within 5 s @ Q14: the second way is there before the stream (not in each run)
 
 # Keys (cache.md 2)
 both @ d1time @ health/service/keys.cached&(tag|filter|node-meta|passing) @ answer @ 200 MISS @ 200 HIT @ Q8: one view for a service, whatever part of it is read
@@ -60,6 +60,9 @@ both @ d1idle @ (25|45|60|78) minutes later @ answer @ 200 HIT @ 200 MISS @ Q11:
 # The hash (cache.md 7)
 consul @ d2 @ the same service elsewhere @ equal to the first @ .* @ .True, True, False, False. @ Q7: the third is that of a server of Consul, whose hash is made in another way
 both @ d2 @ wait=-1s @ answer @ 0 no answer: timed out @ 200 @ Q7: a negative wait is the default of 5 min
+
+# The network of the lab
+both @ d2 @ the waiter meanwhile$ @ took @ .* @ the network lost the answer @ the sockets of c1 show it: given by the agent, not acknowledged by the one who asked; the lab asks again (not in each run)
 
 # DNS (cache.md 6)
 both @ d1dns @ q.query.consul @ .* @ .* @ .*192.0.2.[89]|new|within 6 s @ Q4: without cache_max_age each lookup asks, and the last answer goes on for max_stale
