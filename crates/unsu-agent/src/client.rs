@@ -159,7 +159,17 @@ impl Followed {
     /// blocking call with the contact that it had when that came, so the looks know better since when, and
     /// one that says that it has a leader may not have yet what it missed.
     pub(crate) fn out(&self, said: Option<Instant>) -> Option<Instant> {
-        self.look.as_ref().and_then(|look| look.out()).or(said)
+        let Some(look) = &self.look else {
+            return said;
+        };
+        let is_told = look
+            .sight
+            .borrow()
+            .as_ref()
+            .is_some_and(|sight| sight.is_told);
+        // A look that may not read does not learn since when, but the answer says it (rpc.md §9.23).
+        let older = |out: Instant| said.filter(|_| !is_told).map_or(out, |said| said.min(out));
+        look.out().map(older).or(said)
     }
 
     /// The server says that it has a leader.

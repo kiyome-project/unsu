@@ -1985,6 +1985,8 @@ mod tests {
         restarted: Vec<String>,
         /// How often each was looked at.
         looks: BTreeMap<String, usize>,
+        /// Those where nobody may read a key without a token (rpc.md §9.23).
+        denies: Vec<String>,
         /// A blocking call is answered with the contact that the server had when it came.
         is_consul: bool,
         /// How long an answer takes.
@@ -2106,6 +2108,13 @@ mod tests {
             let is_silent = || servers.with(|w| w.silent.contains(&self.0));
             if is_silent() {
                 std::future::pending::<()>().await;
+            }
+            if method == "Status.Leader" {
+                let leads = servers.with(|w| !w.lost.contains_key(&self.0));
+                return Ok(kiyome_codec::to_vec(if leads { "a:8300" } else { "" }).unwrap());
+            }
+            if method == "KVS.Get" && servers.with(|w| w.denies.contains(&self.0)) {
+                return Err("Permission denied: anonymous token lacks permission".into());
             }
             if method == "KVS.Get" {
                 return Ok(kiyome_codec::to_vec(&servers.says(&self.0)).unwrap());
@@ -2661,6 +2670,41 @@ mod tests {
                 let now = get(&cache, service("web"), Ask::default()).await;
                 assert_eq!(now, Ok((last, NOW)));
             }
+        }
+    }
+
+    // req: CACHE-001 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn who_may_not_look_learns_the_age_from_the_answer() {
+        // The server that it begins at, or one that it comes to later. One of Consul answers with the contact
+        // of when the call came, 10 s before.
+        for (denies, is_consul) in [("a", false), ("a", true), ("b", false), ("b", true)] {
+            let (servers, cache) = start(1);
+            let Upstream::Client(client) = &cache.0.agent else {
+                panic!("no client");
+            };
+            servers.with(|w| (w.denies, w.is_consul) = (vec![denies.into()], is_consul));
+            servers.lose("a", S * 600, 10, 1);
+            servers.lose("b", S * 600, 10, 1);
+            let lost = Instant::now() - S * 600;
+            get(&cache, service("web"), Ask::default()).await.unwrap();
+            sleep(S * 55).await;
+            client.prefer("a", denies);
+            let low = if is_consul { S * 11 } else { S };
+            read_for(&cache, S * 400, |_, value, age| {
+                let since = lost.elapsed();
+                let is_right = age + low >= since && age <= since + S;
+                assert!(
+                    value == 1 && is_right,
+                    "{denies} {is_consul} {since:?}: {age:?}"
+                );
+            })
+            .await;
+            servers.tell(|w| w.lost.clear());
+            servers.change();
+            sleep(KNOWN).await;
+            let now = get(&cache, service("web"), Ask::default()).await;
+            assert_eq!(now, Ok((2, NOW)), "{denies} {is_consul}");
         }
     }
 
