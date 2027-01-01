@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """D2: ?hash= and X-Consul-ContentHash (docs/protocol/cache.md 7). d2.py RUN, 14 minutes"""
-import json, sys, threading, time
+import json, queue, sys, threading, time
 from common import Lab, line, load, podman, read, service
 
 S = "agent/service/web"
@@ -93,7 +93,14 @@ with Lab("d2", 176, sys.argv[1]) as lab:
     q = lab.send("c1", f"/v1/{S}?hash={h}&wait=20s")
     time.sleep(1)
     lab.signal("s1", "KILL", "no server")
-    lab.say(f"the waiter meanwhile: {line(q.get())}")
+    try:
+        a = q.get(timeout=30)
+    except queue.Empty:
+        # Once it never came (nightly run 53120361391): with bytes in tx_queue the agent has answered, and the network lost it.
+        pid = podman("inspect", "--format", "{{.State.Pid}}", lab.pre + "c1").strip()
+        lab.say("no answer after 30 s; the sockets of c1:\n" + podman("unshare", "cat", f"/proc/{pid}/net/tcp"))
+        a = q.get()
+    lab.say(f"the waiter meanwhile: {line(a)}")
     lab.say("=== how long without wait=, and with one that is too long")
     qs = {q: lab.send("c1", f"/v1/{S}?hash={h}{q}", timeout=1500) for q in ("", "&wait=0s", "&wait=-1s", "&wait=", "&wait=20m")}
     for q, a in qs.items():
