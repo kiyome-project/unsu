@@ -61,6 +61,11 @@ class Bench:
         self.lab.say(f"   in {n}: {text}" + "".join("\n           | " + l for l in out.splitlines()))
         return out
 
+    def up(self, n):
+        """Until the agent n answers; whether it has a server is no matter for its checks."""
+        while self.lab.get(n, "/v1/agent/checks", timeout=5).code != 200:
+            time.sleep(0.1)
+
     def watch(self, *agents, every=0.05):
         """Keeps every status and Output of each check of the agents, with the time."""
         def loop(n):
@@ -82,6 +87,13 @@ class Bench:
                 time.sleep(every)
         for n in agents:
             threading.Thread(target=loop, args=(n,), daemon=True).start()
+
+    def away(self, n):
+        """To be called between the end of an agent and its start: `watch` itself does not see it if one question waits from before to after, and notes only
+        what is new, so that a check that is as before would have no row after the start."""
+        for h in self.seen.get(n, {}).values():
+            if h[-1][1] not in ("no answer", "gone"):
+                h.append((time.time(), "no answer", ""))
 
     def reg(self, n, name, definition, service=None, q=""):
         """Registers a check, on a service of the same name if service; a definition may hold {T} for the target's address."""

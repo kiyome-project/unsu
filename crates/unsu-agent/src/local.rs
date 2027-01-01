@@ -207,7 +207,11 @@ impl Asked {
                 state,
                 generation,
             }),
-            Self::Alias => Kind::Alias(state, had),
+            // Each look gives an output; without one it was stored before its first (ruling M11-Q20).
+            Self::Alias => {
+                let had = had && !state.output.is_empty();
+                Kind::Alias(state, had)
+            }
         }
     }
 }
@@ -773,7 +777,9 @@ impl Local {
                 Refusal::Invalid(text.to_owned())
             })?,
         };
-        let old = self.checks.get(&key).filter(|c| c.service == service);
+        // ruling: M11-Q22: also if it was of another service.
+        let old = self.checks.get(&key);
+        let is_moved = old.is_some_and(|c| c.service != service);
         let old = old.map(|c| (c.state().cloned(), c.kind.clone()));
         // Whatever its type was (rulings M11-Q2 and M11-Q6).
         let last = self.last.get(&key).filter(|l| l.service == service);
@@ -797,7 +803,7 @@ impl Local {
         let kind = match (asked, old) {
             (Asked::Ttl(ttl), Some(Kind::Ttl(old))) => Kind::Ttl(old.again(ttl, now.monotonic)),
             // The same runner (ruling M11-Q9).
-            (Asked::Run(plan, counter), Some(Kind::Run(old))) if *old.plan == plan => {
+            (Asked::Run(plan, counter), Some(Kind::Run(old))) if *old.plan == plan && !is_moved => {
                 Kind::Run(Run { counter, ..old })
             }
             (asked, _) => {

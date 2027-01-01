@@ -362,7 +362,11 @@ fn no_script_of_a_check_outlives_the_agent() {
         }
         let (code, log) = agent.ended();
         assert_eq!(code, Some(1), "{log}");
-        assert!(!pids.iter().any(|pid| runs(pid)), "{leaves}: {log}");
+        // The agent waits for the program it started, but only signals the rest of its group: a busy machine takes
+        // a while to end that. By itself it would sleep for longer than this waits.
+        wait_until("the end of the script", BOUND, || {
+            !pids.iter().any(|pid| runs(pid))
+        });
     }
 }
 

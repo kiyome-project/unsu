@@ -65,7 +65,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
   - Open questions: OQ-03, OQ-06 and OQ-09 are resolved.
 
 ## Phase 2 — Agents + mixed clusters
-- Client agent: local state, anti-entropy, all check types, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring. The agent cache serves the HTTP API and DNS; its entries for proxies (CA roots, leaf certificates, discovery chains, intentions) are Phase 4, what a token may see of it is Phase 3.
+- Client agent: local state, anti-entropy, all check types but OS services, agent cache, streaming backend, DNS on agents, events, watches, `exec`, `maint`, `reload`, cloud auto-join (aws, azure, gce, k8s), gossip keyring. The agent cache serves the HTTP API and DNS; its entries for proxies (CA roots, leaf certificates, discovery chains, intentions) are Phase 4, what a token may see of it is Phase 3.
 - Wire compatibility: Go agents → unsu servers and unsu agents → Go servers (WIRE-001/002).
 - **Exit:** mixed-cluster suite green. Crash-restart suite green. Go `api` SDK suite ≥ 70 % pass. consul-template and envconsul suites green for KV and catalog.
 
@@ -83,6 +83,7 @@ Each phase ends with exit criteria verified by CI and by traceability reports. P
 ## Phase 5 — Hardening & GA
 - Performance NFRs, chaos/linearizability suites, security review/pentest, fuzzing campaign, docs site, packaging. Windows and macOS client agents (no transparent proxy).
 - Load spread evenly: subscriptions of agents after a rolling restart (the server that came back last has none), and the reads of all agents at the same moment after a restore.
+- Checks of OS services: systemd on Linux, the service manager on Windows (decided by the owner on 2026-12-31).
 - A rate for new subscriptions of one address, and refusals of them that end no connection when the message of the call comes late ([operating](../operating.md): `its client asked too much`).
 - **Exit (1.0 GA):** 100 % of MUST requirements traced to passing tests. NFR-1…8 met. No open P0/P1 issues. External security audit closed.
 

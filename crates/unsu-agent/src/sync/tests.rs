@@ -19,6 +19,8 @@ use crate::client::Client;
 use crate::local::tests::{ALL, HASHES, at, check, own, service};
 use crate::servers::Servers;
 
+mod crash;
+
 const S: Duration = Duration::from_secs(1);
 /// Longer than any time between two full syncs.
 const FULL: Duration = Duration::from_secs(125);
@@ -346,11 +348,11 @@ fn config(hcl: &str) -> Arc<Config> {
     Arc::new(load(&sources).unwrap().config)
 }
 
-struct Set {
+struct Set<S = Memory> {
     agent: Agent,
     stub: Stub,
     servers: Arc<Servers>,
-    store: Arc<Memory>,
+    store: Arc<S>,
     runs: Arc<Fixed>,
 }
 
@@ -383,13 +385,13 @@ async fn agent_that_runs(
     set.await.unwrap()
 }
 
-async fn start(
+async fn start<S: Store + 'static>(
     stub: Stub,
-    store: Memory,
+    store: S,
     hcl: &str,
     definitions: Vec<Definition>,
     script: impl FnMut(&Plan) -> Answer + Send + 'static,
-) -> Result<Set, ChangeError> {
+) -> Result<Set<S>, ChangeError> {
     let cfg = config(hcl);
     let servers = Arc::new(Servers::fixed(vec!["a".to_owned()]));
     let client = Client::new(stub.clone(), Arc::clone(&cfg), None, Arc::clone(&servers));
@@ -433,7 +435,7 @@ async fn agent(hcl: &str) -> Set {
     set
 }
 
-impl Set {
+impl<S> Set<S> {
     async fn put(&self, def: ServiceDefinition) {
         self.agent.register(def.into(), false).await.unwrap();
     }

@@ -18,8 +18,11 @@
 #[path = "support/agent.rs"]
 mod agent;
 mod support;
+#[path = "support/targets.rs"]
+mod targets;
 
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -28,6 +31,7 @@ use agent::{Agent, BOUND, unsu, wait_until, with_flags};
 use kiyome_xtask::fixtures::{HttpTransport, Transport as _};
 use nix::sys::signal::Signal;
 use serde_json::{Value, json};
+use targets::Targets;
 use tempfile::TempDir;
 
 const CONSUL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/mixed/bin/consul");
@@ -71,9 +75,15 @@ fn put(agent: &Agent, path: &str, body: &Value) -> String {
     answer
 }
 
-/// Starts `program` with `args`, and waits until its API answers.
-fn start(program: Program, ports: [u16; 5], args: &[&str], tmp: &Path) -> Agent {
-    let cmd = match program {
+/// Starts `program` with `args` and `env`, and waits until its API answers.
+fn start(
+    program: Program,
+    ports: [u16; 5],
+    args: &[&str],
+    env: Option<(&str, String)>,
+    tmp: &Path,
+) -> Agent {
+    let mut cmd = match program {
         Unsu => with_flags(unsu(), ports, args, tmp),
         Consul => {
             let mut cmd = Command::new(CONSUL);
@@ -84,6 +94,7 @@ fn start(program: Program, ports: [u16; 5], args: &[&str], tmp: &Path) -> Agent 
             with_flags(cmd, ports, &args, tmp)
         }
     };
+    cmd.envs(env);
     let mut agent = Agent::run(cmd, ports);
     wait_until("the API", BOUND, || {
         let ended = agent.exited().is_some();
@@ -130,6 +141,18 @@ impl Cluster {
     /// The agent `name`, the `i`th of the cluster, with its data of before. Its ports are below those that the
     /// system gives to connections, and nobody else is in the container.
     fn agent(&self, program: Program, i: u16, name: &str, args: &[&str]) -> Agent {
+        self.agent_with(program, i, name, args, None)
+    }
+
+    /// As [`Cluster::agent`], with a variable for its environment.
+    fn agent_with(
+        &self,
+        program: Program,
+        i: u16,
+        name: &str,
+        args: &[&str],
+        env: Option<(&str, String)>,
+    ) -> Agent {
         let ports = std::array::from_fn(|n| self.port + 10 * i + u16::try_from(n).unwrap());
         let (node, data) = (
             format!("-node={name}"),
@@ -138,7 +161,7 @@ impl Cluster {
         let mut all = vec![node.as_str(), data.as_str()];
         all.extend(self.join.iter().map(String::as_str));
         all.extend(args);
-        start(program, ports, &all, self.dir.path())
+        start(program, ports, &all, env, self.dir.path())
     }
 
     /// The one that all servers name.
@@ -258,6 +281,56 @@ fn a_client_agent_of_unsu_at_consul_servers() {
 #[ignore = "needs the program of Consul"]
 fn a_client_agent_of_consul_at_unsu_servers() {
     a_life(Consul, Unsu, 20_100);
+}
+
+// req: CHK-001, WIRE-001, AE-001
+#[test]
+#[ignore = "needs the program of Consul"]
+fn checks_of_every_type_at_consul_servers() {
+    let all = Cluster::of(Consul, 20_400);
+    let targets = Targets::start(Ipv4Addr::LOCALHOST.into());
+    let docker = Some(("DOCKER_HOST", targets.docker_host()));
+    let c1 = all.agent_with(Unsu, 4, "c1", &["-enable-script-checks"], docker);
+    let file = all.dir.path().join("there");
+    std::fs::write(&file, "is there").unwrap();
+    let args = json!(["sh", "-c", "cat \"$0\" || exit 2", file]);
+    let mut checks = targets.checks();
+    checks.push(json!({"CheckID": "script", "Name": "script", "Args": args, "Interval": "1s"}));
+    checks.push(json!({"CheckID": "ttl", "Name": "ttl", "TTL": "1h", "Status": "passing"}));
+    let web = json!({"Name": "web", "Checks": checks});
+    put(&c1, "/v1/agent/service/register", &web);
+    let alias = json!({"CheckID": "alias", "Name": "alias", "AliasService": "web"});
+    let front = json!({"Name": "front", "Check": alias});
+    put(&c1, "/v1/agent/service/register", &front);
+
+    let types = [
+        "alias", "docker", "grpc", "h2ping", "http", "script", "tcp", "ttl", "udp",
+    ];
+    for id in types {
+        all.wait(id, Some("passing"));
+    }
+    let found = all.get("/v1/health/node/c1");
+    let text = |c: &Value, key: &str| c[key].as_str().unwrap().to_owned();
+    let found: BTreeMap<_, _> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (text(c, "CheckID"), c))
+        .collect();
+    for id in types {
+        assert_eq!(found[id]["Type"], id, "{}", found[id]);
+    }
+    assert_eq!(text(found["script"], "Output"), "is there");
+    assert!(text(found["http"], "Output").ends_with("200 OK Output: up"));
+
+    std::fs::remove_file(&file).unwrap();
+    for id in ["script", "alias"] {
+        all.wait(id, Some("critical"));
+    }
+    all.wait("http", Some("passing"));
+    assert_eq!(targets.asked().len(), 6, "{:?}", targets.asked());
+    put(&c1, "/v1/agent/service/deregister/web", &Value::Null);
+    all.wait("http", None);
 }
 
 /// An agent that is there for so long is not ended for its name any more.

@@ -17,15 +17,15 @@
 
 | Type | Implementation | Notes |
 |---|---|---|
-| HTTP(S) | `reqwest`, own TLS config per check | `method`, `header`, `body`, `tls_server_name`, `tls_skip_verify`, `disable_redirects`, output limit, status mapping (2xx passing, 429 warning) |
+| HTTP(S) | `hyper`, `rustls` | `method`, `header`, `body`, `tls_server_name`, `tls_skip_verify`, `disable_redirects`, output limit, status mapping (2xx passing, 429 warning) |
 | TCP / UDP | tokio sockets | `tcp_use_tls` |
-| gRPC | `tonic` health protocol | `grpc_use_tls`, service name in the address |
+| gRPC | the health protocol on `h2` | `grpc_use_tls`, service name in the address |
 | H2PING | `h2` ping frame | `h2ping_use_tls` |
-| Script | `tokio::process` | Only when `enable_script_checks` / `enable_local_script_checks` allows it; timeout and kill as Consul |
-| Docker | `bollard` exec | `docker_container_id`, `shell` |
+| Script | `tokio::process` | Only when `enable_script_checks` / `enable_local_script_checks` allows it; the timeout kills its process group, as Consul |
+| Docker | its API on `hyper`, no crate for it | `docker_container_id`, `shell` |
 | TTL | timer in agent | `/v1/agent/check/{pass,warn,fail,update}` |
 | Alias | watches another service/node locally or via blocking RPC | |
-| OS service | systemd D-Bus on Linux (`zbus`), service manager on Windows | |
+| OS service | **Phase 5:** systemd on Linux, service manager on Windows | until then refused, as Consul does on Linux (decided by the owner on 2026-12-31; M11-Q8) |
 
 - **CHK-001** Common semantics: `interval`, `timeout`, `success_before_passing`, `failures_before_warning`, `failures_before_critical`, initial `status`, `notes`, output truncation (`max_output_size`). The state machine is pure and table-tested with a fake clock.
 - **CHK-002** Every runner reads the network through injected traits, so unit tests need no sockets; system tests run against real targets.

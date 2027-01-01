@@ -1123,9 +1123,9 @@ fn sent_again_a_check_that_stays_keeps_its_status() {
     let left = ["_service_maintenance:web", "new", "other", "Stays"];
     assert_eq!(ids(&l).1, left);
 
-    // For another service it is another check.
+    // Also for another service (ruling M11-Q22).
     put(&mut l, check("stays", "db")).unwrap();
-    assert_eq!(state(&l, "stays"), (Status::Critical, ""));
+    assert_eq!(state(&l, "stays"), (Status::Passing, "fine"));
 }
 
 // req: AE-002

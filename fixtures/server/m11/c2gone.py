@@ -53,6 +53,7 @@ with Lab("c2gone", 137, sys.argv[1]) as lab:
         if now > 45 and not killed:
             killed = True
             lab.signal("a2", "KILL", f"{now:.1f} s after the registration")
+            b.away("a2")
             lab.start("a2")
         time.sleep(0.2)
     names = [n for n in b.answers if n != "restart"]

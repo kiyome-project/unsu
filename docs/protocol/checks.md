@@ -119,6 +119,7 @@ Connects, sends nothing, closes. `passing`, `TCP connect 10.92.131.1:8003: Succe
 - SERVING (1): `passing`, `gRPC check 10.92.131.1:8010/g-1: success`.
 - All other values `critical`: `gRPC 10.92.131.1:8010/g-2 serving status: NOT_SERVING`, and `UNKNOWN`, `SERVICE_UNKNOWN`, for an unknown number the number.
 - Errors `critical`: `rpc error: code = NotFound desc = not here`, `code = Unimplemented desc = ...`; too late `rpc error: code = DeadlineExceeded desc = context deadline exceeded`, and ` while waiting for connections to become ready` behind it if the connection hangs; refused `rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.92.131.1:8009: connect: connection refused"`.
+- A connection that the target resets is `critical` too, with one of these, by the moment (case `grpc-resets` of `fixtures/server/m11/logs/c1-1.txt` and `c1-2.txt`): `rpc error: code = Unavailable desc = connection error: desc = "error reading server preface: connection reset by peer"`; the same with `"transport: failed to write client preface: write tcp 10.92.141.11:59013->10.92.141.1:8005: write: connection reset by peer"`; `rpc error: code = Unavailable desc = write tcp ...: write: broken pipe`, or `write: connection reset by peer`.
 
 ### 5.4 H2PING
 
@@ -177,7 +178,7 @@ Measured against `fakedocker.py`, not against Docker.
 - 404: `create exec failed for unknown container missing`. 409: `create exec failed since container stopped is paused or stopped`. No Docker: `create exec failed for container x: Post "http://%2Fvar%2Frun%2Fdocker.sock/containers/x/exec": dial unix /var/run/docker.sock: connect: no such file or directory`.
 - `Shell` beside `ScriptArgs` changes nothing. `DockerContainerID` without a script: 400 `Invalid check: TTL must be > 0 for TTL checks`.
 
-**An OS service on Linux does not exist in Consul 2.1.1**: over HTTP 500 `not implemented`, in a file exit 1 with `Failed to register check 'os1': not implemented`. unsu's runner for systemd (spec 06 §3) has nothing to be compared with.
+**An OS service on Linux does not exist in Consul 2.1.1**: over HTTP 500 `not implemented`, in a file exit 1 with `Failed to register check 'os1': not implemented`. unsu does the same until Phase 5; its runner for systemd (spec 06 §3) will have nothing to be compared with.
 
 ## 8. Aliases (C1)
 
@@ -270,16 +271,16 @@ While one waits, the agent answers reads at once. **Every other registration wai
 
 ## 13. For M11 to decide
 
-What Consul does here is hardly wanted. The plan has to say for each whether unsu does the same:
+What Consul does here is hardly wanted. What unsu does is in the plan of M11, by the ruling behind each:
 
-1. UDP that stops for good at the first lost answer (5.2), Docker without a timeout (7).
-2. The runner that stays when the type changes (11).
-3. An alias that sees itself (8).
-4. A registration that waits for a running HTTP request (11).
-5. A script whose result still counts after its check was replaced (11).
-6. `critical` after every restart (12): unsu's agent keeps the state of checks.
-7. An HTTP check that passes though its body hangs (3.2).
-8. OS services: no such check on Linux (7).
+1. UDP that stops for good at the first lost answer (5.2), Docker without a timeout (7). M11-Q1: both keep their timeout.
+2. The runner that stays when the type changes (11). M11-Q2: it ends.
+3. An alias that sees itself (8). M11-Q3, Q20: it does not.
+4. A registration that waits for a running HTTP request (11). M11-Q4: it does not wait.
+5. A script whose result still counts after its check was replaced (11). M11-Q5: it counts for nobody.
+6. `critical` after every restart (12): unsu's agent keeps the state of checks. M11-Q6.
+7. An HTTP check that passes though its body hangs (3.2). M11-Q7: as in Consul.
+8. OS services: no such check on Linux (7). M11-Q8: refused, Phase 5.
 
 ## 14. Not tried
 

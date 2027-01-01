@@ -32,7 +32,10 @@ uuid.workspace = true
 
 [dev-dependencies]
 assert_cmd.workspace = true
+# a target for checks of gRPC and HTTP/2
+h2.workspace = true
 hickory-proto.workspace = true
+http.workspace = true
 kiyome-codec.workspace = true
 # large snapshots for `snapshot inspect`
 kiyome-snapshot.workspace = true

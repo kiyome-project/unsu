@@ -111,7 +111,8 @@ async fn ask(
     let scheme = if how.is_some() { "https" } else { "http" };
     let http2 = timeout_at(deadline, Http2::new(opened)).await;
     let http2 = http2.map_err(|_| not_ready())?;
-    let (mut http2, send) = http2.map_err(|e| error("Unavailable", short(&e.to_string())))?;
+    let (mut http2, send) = http2
+        .map_err(|why| unavailable(&format!("transport: failed to write client preface: {why}")))?;
     let call = call(&send, scheme, name.unwrap_or(target), service, deadline);
     let answer = timeout_at(deadline, http2.run(call)).await;
     let is_ready = http2.is_ready();

@@ -1,9 +1,12 @@
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use unsu_checks::Status::{Critical, Passing, Warning};
 use unsu_structs::{NodeService, NodeServices};
 
 use super::*;
 use crate::local::tests::{ALL, ROUNDS, SCANS, at, check, def_of, own, service};
+use crate::local::{Last, Saved, Service};
 use crate::{Change, Definition, Ended, Scripts, Source};
 
 const NONE: &str = "No checks found.";
@@ -170,10 +173,10 @@ fn aliases_of_nodes() {
         });
         let node = Node {
             name: "a2".to_owned(),
-            is_own,
             checks,
             services,
         };
+        l.own = if is_own { "a2" } else { "a1" }.to_owned();
         l.see_node("a2", &Ok(node), at(1));
         ["node", "far", "none"].map(|id| shows(&l, id))
     };
@@ -238,13 +241,38 @@ fn aliases_of_nodes() {
     assert_eq!(shows(&l, "node"), (Critical, text));
     assert_eq!((statuses.checks.len(), outputs.checks.len()), (2, 1));
     assert!(statuses.urgent && !outputs.urgent);
-    let needs = |id, checks: &[HealthCheck]| lacks(l.check(id).unwrap(), checks);
+    let needs = |id, checks: &[HealthCheck]| lacks(&l, "a2", l.check(id).unwrap(), checks);
     let some = [far("passing")];
     let who = ["node", "far", "none"];
     assert_eq!(who.map(|id| needs(id, &some)), [false, false, true]);
     assert_eq!(who.map(|id| needs(id, &[])), [true; 3]);
     // The others are not of this node.
     assert_eq!(shows(&l, "other"), (Critical, String::new()));
+}
+
+// req: CHK-001 (checks.md §8)
+#[test]
+fn aliases_of_another_agent_count_where_they_are_checks() {
+    let mut l = Local::default();
+    for (id, service) in [("node", ""), ("far", "far")] {
+        let alias = json!({"AliasNode": "a2", "AliasService": service});
+        put(&mut l, own(id, "", alias), 0);
+    }
+    let mut see = |of| {
+        let node = Node {
+            name: "a2".to_owned(),
+            checks: vec![
+                of_node("f1", "far", "passing", "ttl"),
+                of_node("serfHealth", "", "passing", ""),
+                of_node("al", of, "critical", "alias"),
+            ],
+            services: None,
+        };
+        l.see_node("a2", &Ok(node), at(1));
+        ["node", "far"].map(|id| shows(&l, id).0)
+    };
+    assert_eq!(see("x"), [Passing; 2]);
+    assert_eq!(see(""), [Critical; 2]);
 }
 
 // req: CHK-001 (ruling M11-Q3)
@@ -389,6 +417,96 @@ fn a_new_alias_is_no_failure_for_others() {
         beat(&mut l, "any", Warning, "", 2);
         assert_eq!(both(&l), [Critical; 2], "{one}");
     }
+}
+
+// req: CHK-001 (ruling M11-Q20)
+#[test]
+fn a_new_alias_leaves_the_others_their_first_look() {
+    let mut l = Local::default();
+    l.own = "a1".to_owned();
+    let of = |name: &str| json!({"AliasNode": "a1", "AliasService": name});
+    put(&mut l, service("", "one", &[]), 0);
+    put(&mut l, service("", "two", &[]), 0);
+    put(&mut l, own("first", "one", of("two")), 0);
+    put(&mut l, own("second", "two", of("one")), 0);
+    let checks = || {
+        let all = [("first", "one"), ("second", "two")];
+        let all = all.map(|(id, service)| of_node(id, service, "critical", "alias"));
+        all.to_vec()
+    };
+    // What the servers have of each is no result, so it is not enough.
+    for id in ["first", "second"] {
+        assert!(lacks(&l, "a1", l.check(id).unwrap(), &checks()), "{id}");
+    }
+    let ids = ["one", "two"].map(|id| (id.to_owned(), None::<NodeService>));
+    let node = Node {
+        name: "a1".to_owned(),
+        checks: checks(),
+        services: Some(IndexedNodeServices {
+            node_services: Some(Box::new(NodeServices {
+                services: Some(ids.into_iter().collect()),
+                ..NodeServices::default()
+            })),
+            ..IndexedNodeServices::default()
+        }),
+    };
+    l.see_node("a1", &Ok(node), at(1));
+    for id in ["first", "second"] {
+        assert_eq!(shows(&l, id), (Passing, NONE.to_owned()));
+    }
+}
+
+// req: CHK-001, AGT-003 (ruling M11-Q20)
+#[test]
+fn a_restart_makes_no_result_of_a_new_alias() {
+    let restarted = |l: &Local| {
+        let check = |(_, c): (&String, &Check)| {
+            let last = Last {
+                state: State {
+                    status: c.status(),
+                    output: c.output().to_owned(),
+                },
+                expires: c.expires,
+                service: c.service.clone(),
+            };
+            Check {
+                kind: Kind::after_restart(&c.def, last, at(0)).unwrap(),
+                ..c.clone()
+            }
+        };
+        let saved = Saved {
+            services: l.services().map(|(_, s)| Service::clone(s)).collect(),
+            checks: l.checks().map(check).collect(),
+            last: BTreeMap::new(),
+        };
+        let mut l = Local::restore(saved);
+        let mut change = Change {
+            urgent: true,
+            ..Change::default()
+        };
+        l.follow_aliases(&mut change, at(0));
+        l
+    };
+    let mut l = Local::default();
+    for name in ["web", "front"] {
+        put(&mut l, service("", name, &[]), 0);
+    }
+    put(&mut l, own("far", "web", json!({"AliasNode": "a2"})), 0);
+    put(
+        &mut l,
+        own("near", "front", json!({"AliasService": "web"})),
+        0,
+    );
+    let mut l = restarted(&l);
+    assert_eq!(
+        ["far", "near"].map(|id| shows(&l, id).0),
+        [Critical, Passing]
+    );
+    l.see_node("a2", &Err("x".to_owned()), at(1));
+    l.follow_aliases(&mut Change::default(), at(1));
+    assert_eq!(shows(&l, "near").0, Critical);
+    // What it saw is one.
+    assert_eq!(shows(&restarted(&l), "near").0, Critical);
 }
 
 // req: CHK-001 (ruling M11-Q20)
@@ -567,8 +685,17 @@ fn critical_for_too_long() {
         beat(&mut other, "c", Critical, "", 51);
         assert_eq!(reaped(&other, 50 + secs), []);
         assert_eq!(reaped(&other, 51 + secs).len(), 1);
+        let mut moved = l.clone();
         put(&mut l, dropped("c", "web", ttl(), after), 60);
         assert_eq!(reaped(&l, 1_000), []);
+        // Another service has the old status, but not what was found for the old one (ruling M11-Q22).
+        put(&mut moved, service("", "db", &[]), 60);
+        put(&mut moved, dropped("c", "db", ttl(), after), 60);
+        assert_eq!(shows(&moved, "c"), (Critical, "new".to_owned()));
+        assert_eq!(reaped(&moved, 1_000), []);
+        beat(&mut moved, "c", Critical, "", 70);
+        assert_eq!(reaped(&moved, 69 + secs), []);
+        assert_eq!(reaped(&moved, 70 + secs)[0].0, "db");
     }
     for never in ["0s", "-1m"] {
         let mut l = web(never, ttl());
@@ -599,6 +726,10 @@ fn critical_for_too_long() {
         l.apply(vec![ended], at(secs));
     }
     assert_eq!((reaped(&l, 63), reaped(&l, 64)), (vec![], gone(MIN)));
+    put(&mut l, service("", "db", &[]), 50);
+    put(&mut l, dropped("c", "db", run(), "1m"), 50);
+    assert_eq!(shows(&l, "c").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
     // An alias; the look at the registration is its first result.
     let mut l = web("1m", json!({"AliasService": "nope"}));
     assert_eq!((reaped(&l, 59), reaped(&l, 60)), (vec![], gone(MIN)));
@@ -614,7 +745,6 @@ fn critical_for_too_long() {
     let no_node = || {
         Ok(Node {
             name: "a2".to_owned(),
-            is_own: false,
             checks: vec![],
             services: Some(IndexedNodeServices::default()),
         })
@@ -670,10 +800,10 @@ fn what_nobody_found_removes_nothing() {
             };
             let node = Node {
                 name: "a1".to_owned(),
-                is_own: true,
                 checks: l.checks().map(of).collect(),
                 services: None,
             };
+            l.own = "a1".to_owned();
             l.see_node("a1", &Ok(node), at(secs));
             l.follow_aliases(&mut Change::default(), at(secs));
         };
@@ -721,4 +851,29 @@ fn what_nobody_found_removes_nothing() {
         assert_eq!(shows(&l, "alias").0, Critical, "{of_servers}");
         assert_eq!(reaped(&l, 1_000), []);
     }
+}
+
+// req: CHK-001 (ruling M11-Q21)
+#[test]
+fn what_nobody_found_is_not_found_behind_an_alias_either() {
+    let ttl = |ttl: &str| json!({"TTL": ttl});
+    let mut l = in_front(ttl("1h"), json!({}));
+    put(&mut l, own("well", "web", ttl("1h")), 0);
+    beat(&mut l, "well", Passing, "", 0);
+    put(&mut l, service("", "outer", &[]), 0);
+    let far = json!({"AliasService": "front"});
+    put(&mut l, dropped("far", "outer", far, "1m"), 0);
+    // `c` has no result yet.
+    assert_eq!(shows(&l, "far").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
+    beat(&mut l, "c", Critical, "", 10);
+    assert_eq!((reaped(&l, 69).len(), reaped(&l, 70).len()), (0, 2));
+    // Its result is gone: that the alias was critical by it does not count.
+    put(&mut l, own("c", "web", ttl("2h")), 20);
+    assert_eq!(shows(&l, "far").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
+    // A service that is not there was found.
+    l.deregister("web").unwrap();
+    l.follow_aliases(&mut Change::default(), at(30));
+    assert_eq!((reaped(&l, 89).len(), reaped(&l, 90).len()), (0, 2));
 }
