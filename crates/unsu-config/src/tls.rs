@@ -5,26 +5,21 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::client::{
-    ClientSessionMemoryCache, ClientSessionStore, ResolvesClientCert, Resumption,
-    Tls12ClientSessionValue, Tls13ClientSessionValue, WebPkiServerVerifier,
-};
+use rustls::client::{ResolvesClientCert, Resumption, WebPkiServerVerifier};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::server::{
-    ClientHello, ResolvesServerCert, ServerSessionMemoryCache, StoresServerSessions,
-    WebPkiClientVerifier,
+    ClientHello, NoServerSessionStorage, ResolvesServerCert, WebPkiClientVerifier,
 };
 use rustls::sign::CertifiedKey;
 use rustls::version::{TLS12, TLS13};
 use rustls::{
-    ClientConfig, DigitallySignedStruct, DistinguishedName, NamedGroup, RootCertStore,
-    ServerConfig, SignatureScheme, SupportedProtocolVersion,
+    ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore, ServerConfig,
+    SignatureScheme, SupportedProtocolVersion,
 };
 
 use crate::config::{Config, Tls, check_tls_min_version};
@@ -58,18 +53,9 @@ impl RpcTls {
     }
 
     /// Takes the certificate with its key, the CAs and `verify_incoming` of `new` for each handshake
-    /// from now on (ruling M13-Q13). Connections that are there stay as they are, and no session goes
-    /// on with what was before.
+    /// from now on (ruling M13-Q13). Connections that are there stay as they are.
     pub fn replace(&self, new: &Self) {
-        let new = new.keys.now();
-        self.keys.set(RpcKeys {
-            own: new.own.clone(),
-            clients: Arc::clone(&new.clients),
-            servers: Arc::clone(&new.servers),
-            verify_incoming: new.verify_incoming,
-            handshake_timeout: new.handshake_timeout,
-            sessions: Sessions::after(new.handshake_timeout),
-        });
+        self.keys.set(new.keys.now());
     }
 }
 
@@ -164,8 +150,6 @@ fn with_keys(
         clients,
         servers,
         verify_incoming: t.verify_incoming,
-        handshake_timeout: c.limits.rpc_handshake_timeout,
-        sessions: Sessions::after(Duration::ZERO),
     });
     let current = Arc::new(Current(keys.clone()));
     let mut server = ServerConfig::builder_with_provider(Arc::clone(&provider))
@@ -173,14 +157,16 @@ fn with_keys(
         .map_err(&invalid)?
         .with_client_cert_verifier(Arc::clone(&current) as _)
         .with_cert_resolver(Arc::clone(&current) as _);
-    server.session_storage = Arc::clone(&current) as _;
+    // ruling: M13-Q20: a session that goes on shows no certificate, so new CAs would not count for it.
+    server.session_storage = Arc::new(NoServerSessionStorage {});
+    server.send_tls13_tickets = 0;
     let mut client = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(versions)
         .map_err(&invalid)?
         .dangerous()
         .with_custom_certificate_verifier(Arc::clone(&current) as _)
-        .with_client_cert_resolver(Arc::clone(&current) as _);
-    client.resumption = Resumption::store(current);
+        .with_client_cert_resolver(current);
+    client.resumption = Resumption::disabled();
     Ok(RpcTls {
         server: Arc::new(server),
         client: Arc::new(client),
@@ -213,36 +199,6 @@ pub struct RpcKeys {
     clients: Arc<dyn ClientCertVerifier>,
     servers: Arc<dyn ServerCertVerifier>,
     verify_incoming: bool,
-    /// `limits.rpc_handshake_timeout`.
-    handshake_timeout: Duration,
-    sessions: Sessions,
-}
-
-/// The sessions of these keys: one that goes on shows no certificate again, so they end with the keys.
-struct Sessions {
-    server: Arc<ServerSessionMemoryCache>,
-    client: ClientSessionMemoryCache,
-    /// Before it a session can be that of a handshake which began with the keys before, and is not
-    /// kept.
-    from: Instant,
-}
-
-impl Sessions {
-    /// As many as rustls keeps without this.
-    const KEPT: usize = 256;
-
-    fn after(time: Duration) -> Self {
-        let now = Instant::now();
-        Self {
-            server: ServerSessionMemoryCache::new(Self::KEPT),
-            client: ClientSessionMemoryCache::new(Self::KEPT),
-            from: now.checked_add(time).unwrap_or(now),
-        }
-    }
-
-    fn keep(&self) -> bool {
-        Instant::now() >= self.from
-    }
 }
 
 /// Asks for the keys of now at each step of a handshake, as kiyome-rpc takes the configs only once. A
@@ -355,72 +311,6 @@ impl ServerCertVerifier for Current {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.0.now().servers.supported_verify_schemes()
-    }
-}
-
-impl StoresServerSessions for Current {
-    fn put(&self, key: Vec<u8>, value: Vec<u8>) -> bool {
-        let sessions = &self.0.now().sessions;
-        sessions.keep() && sessions.server.put(key, value)
-    }
-
-    fn get(&self, key: &[u8]) -> Option<Vec<u8>> {
-        self.0.now().sessions.server.get(key)
-    }
-
-    fn take(&self, key: &[u8]) -> Option<Vec<u8>> {
-        self.0.now().sessions.server.take(key)
-    }
-
-    fn can_cache(&self) -> bool {
-        self.0.now().sessions.keep()
-    }
-}
-
-impl ClientSessionStore for Current {
-    fn set_kx_hint(&self, server_name: ServerName<'static>, group: NamedGroup) {
-        self.0.now().sessions.client.set_kx_hint(server_name, group);
-    }
-
-    fn kx_hint(&self, server_name: &ServerName<'_>) -> Option<NamedGroup> {
-        self.0.now().sessions.client.kx_hint(server_name)
-    }
-
-    fn set_tls12_session(&self, server_name: ServerName<'static>, value: Tls12ClientSessionValue) {
-        let sessions = &self.0.now().sessions;
-        if sessions.keep() {
-            sessions.client.set_tls12_session(server_name, value);
-        }
-    }
-
-    fn tls12_session(&self, server_name: &ServerName<'_>) -> Option<Tls12ClientSessionValue> {
-        self.0.now().sessions.client.tls12_session(server_name)
-    }
-
-    fn remove_tls12_session(&self, server_name: &ServerName<'static>) {
-        self.0
-            .now()
-            .sessions
-            .client
-            .remove_tls12_session(server_name);
-    }
-
-    fn insert_tls13_ticket(
-        &self,
-        server_name: ServerName<'static>,
-        value: Tls13ClientSessionValue,
-    ) {
-        let sessions = &self.0.now().sessions;
-        if sessions.keep() {
-            sessions.client.insert_tls13_ticket(server_name, value);
-        }
-    }
-
-    fn take_tls13_ticket(
-        &self,
-        server_name: &ServerName<'static>,
-    ) -> Option<Tls13ClientSessionValue> {
-        self.0.now().sessions.client.take_tls13_ticket(server_name)
     }
 }
 

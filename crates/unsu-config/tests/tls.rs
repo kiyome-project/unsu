@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use common::server_hcl;
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
-use rustls::ProtocolVersion;
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::version::{TLS12, TLS13};
+use rustls::{ClientConfig, HandshakeKind, ProtocolVersion, ServerConfig};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 use unsu_config::{Config, RpcTls, checks_tls, https_tls, load, no_own_certificate, rpc_tls};
@@ -956,7 +956,7 @@ async fn verify_incoming_counts_for_new_connections() {
     let pki = Pki::new();
     for versions in [&[&TLS12], &[&TLS13]] {
         let tls = rpc(&pki, "");
-        // One client, which keeps the sessions it is given: none of them gets in afterwards.
+        // One client, which would keep a session: none gets it in afterwards.
         let client = pki.client(None, versions);
         for _ in 0..2 {
             handshake(&tls, Arc::clone(&client)).await.unwrap();
@@ -969,34 +969,51 @@ async fn verify_incoming_counts_for_new_connections() {
     }
 }
 
-// req: SEC-001
-// ruling: M13-Q13
-#[tokio::test]
-async fn a_handshake_across_a_change_leaves_no_session() {
-    let pki = Pki::new();
-    let tls = rpc(&pki, "");
-    let client = pki.client(None, &[&TLS13]);
+/// One connection with a byte each way, so that a ticket sent after the handshake arrives.
+/// How each side began it: server, client.
+async fn kinds(server: &Arc<ServerConfig>, client: &Arc<ClientConfig>) -> [HandshakeKind; 2] {
     let (server_io, client_io) = tokio::io::duplex(64 << 10);
-    let accept = TlsAcceptor::from(Arc::clone(&tls.server)).accept(server_io);
-    let connect = TlsConnector::from(Arc::clone(&client));
-    let connect = connect.connect(tls.server_name.clone(), client_io);
-    // The server has asked for no certificate and waits for the end of the handshake.
-    let mut accept = Box::pin(accept);
-    let mut connect = Box::pin(connect);
-    std::future::poll_fn(|cx| {
-        assert!(connect.as_mut().poll(cx).is_pending());
-        assert!(accept.as_mut().poll(cx).is_pending());
-        std::task::Poll::Ready(())
-    })
-    .await;
-    tls.replace(&rpc(&pki, "    verify_incoming = true"));
-    let (accepted, connected) = tokio::join!(accept, connect);
-    // That connection is one of before, and the session it got is none.
-    if let (Ok(mut server), Ok(mut connected)) = (accepted, connected) {
-        server.write_all(b"x").await.unwrap();
-        connected.read_u8().await.unwrap();
+    let accept = TlsAcceptor::from(Arc::clone(server)).accept(server_io);
+    let name = ServerName::try_from("server.dc1.consul").unwrap();
+    let connect = TlsConnector::from(Arc::clone(client)).connect(name, client_io);
+    let (server, client) = tokio::join!(accept, connect);
+    let (mut server, mut client) = (server.unwrap(), client.unwrap());
+    server.write_all(b"x").await.unwrap();
+    client.read_u8().await.unwrap();
+    client.write_all(b"x").await.unwrap();
+    server.read_u8().await.unwrap();
+    [
+        server.get_ref().1.handshake_kind().unwrap(),
+        client.get_ref().1.handshake_kind().unwrap(),
+    ]
+}
+
+// req: SEC-001
+// ruling: M13-Q20
+#[tokio::test]
+async fn no_session_goes_on_so_a_new_ca_counts_for_everyone() {
+    let (a, b) = (Pki::new(), Pki::new());
+    for versions in [&[&TLS12], &[&TLS13]] {
+        let verify = "    verify_incoming = true";
+        let tls = rpc(&a, verify);
+        // Peers that keep and give sessions, as rustls does by itself.
+        let client = a.client(Some(&a), versions);
+        let peer = https_pair(&https(&a.block("https", &a.path("key.pem"), "")), &a);
+        for _ in 0..2 {
+            for (server, client) in [(&tls.server, &client), (&peer.server, &tls.client)] {
+                let kinds = kinds(server, client).await;
+                assert_eq!(kinds, [HandshakeKind::Full; 2], "{versions:?}");
+            }
+        }
+        // That peer does give sessions: without this the lines above would say nothing.
+        kinds(&peer.server, &client).await;
+        let again = kinds(&peer.server, &client).await;
+        assert_eq!(again, [HandshakeKind::Resumed; 2], "{versions:?}");
+
+        tls.replace(&rpc(&b, verify));
+        handshake(&tls, client).await.unwrap_err();
+        handshake(&peer, Arc::clone(&tls.client)).await.unwrap_err();
     }
-    handshake(&tls, client).await.unwrap_err();
 }
 
 // req: SEC-001
