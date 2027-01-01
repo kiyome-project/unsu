@@ -124,27 +124,6 @@ fn a_check_id_of_two_services_is_said() {
     assert_eq!(check_files(defs, Scripts::default()).unwrap(), texts);
 }
 
-// req: AE-002, CHK-001 (ruling M9-Q21)
-#[test]
-fn what_has_no_effect_is_said_without_an_agent() {
-    let mut web = service("", "web", &["a", "b"]);
-    web.checks.as_mut().unwrap()[1].deregister_critical_service_after = 1;
-    let mut alone = check("c", "");
-    if let Definition::Check(own) = &mut alone {
-        own.check.deregister_critical_service_after = 1;
-    }
-    let warnings = check_files(
-        vec![file("a", web), file("b", alone), file("b", check("d", ""))],
-        Scripts::default(),
-    );
-    let text = "DeregisterCriticalServiceAfter has no effect in unsu yet: the service stays";
-    let of = |what: &str| format!("{what}: {text}");
-    assert_eq!(
-        warnings.unwrap(),
-        [of("a: service \"web\""), of("b: check \"c\"")]
-    );
-}
-
 // req: AE-002, CHK-001
 #[test]
 fn a_definition_that_is_refused_names_its_file() {

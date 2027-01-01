@@ -7,6 +7,8 @@ use super::*;
 thread_local! {
     /// How often the tags of a service were counted, which is long work with many of them.
     pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many services [`crate::alias`] had its aliases look at.
+    pub(crate) static ROUNDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often all checks were gone through to count those of a service.
     pub(crate) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often the hash of a service was made.
@@ -1387,7 +1389,7 @@ fn a_registration_stops_at_the_limit_not_behind_it() {
 
 // req: CHK-001 (ruling M9-Q18)
 #[test]
-fn what_is_not_built_yet_is_one_line_for_a_registration() {
+fn a_short_time_to_deregister_is_one_line_for_a_registration() {
     let file = tempfile::NamedTempFile::new().unwrap();
     let to = file.reopen().unwrap();
     let log = tracing_subscriber::fmt()
@@ -1414,7 +1416,7 @@ fn what_is_not_built_yet_is_one_line_for_a_registration() {
     let log = std::fs::read_to_string(file.path()).unwrap();
     let lines: Vec<_> = log.lines().collect();
     assert_eq!(lines.len(), 2, "{log}");
-    assert!(lines[0].ends_with("of=\"web\" checks=3"), "{log}");
+    assert!(lines[0].contains(" check=\"a\" others=2 "), "{log}");
     assert!(lines[1].len() < 800, "{log}");
 }
 

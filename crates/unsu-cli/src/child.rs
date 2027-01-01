@@ -830,11 +830,17 @@ mod tests {
             sleep(LOOK).await;
             child.tree.look();
         }
+        // Until the first signal it works on, for as long as a look takes on this host.
+        child.tree.stop(STOP / 10, true).await;
+        let began = Instant::now();
+        while !Process::read(child.pid.as_raw()).is_some_and(|p| p.is_stopped) {
+            assert!(began.elapsed() < 2 * STOP, "it works on");
+            sleep(LOOK).await;
+        }
         for is_term in [true, false] {
             let before = size();
             child.tree.stop(STOP / 10, is_term).await;
-            let more = size() - before;
-            assert!(more < 50, "{more} {is_term}");
+            assert_eq!(size(), before, "{is_term}");
         }
         child.tree.signal(Signal::SIGKILL);
         child.wait().await.expect("its end");

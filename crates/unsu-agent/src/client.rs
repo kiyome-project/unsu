@@ -31,7 +31,7 @@ pub const NO_ADDRESSES: &str = "resolver error: resolver produced no addresses";
 
 /// Why a request to a server that is gone from the pool was given up.
 // unsu text
-const GONE: &str = "the server is gone from the pool";
+pub(crate) const GONE: &str = "the server is gone from the pool";
 
 /// After the error of a write that a server may have got.
 // unsu text

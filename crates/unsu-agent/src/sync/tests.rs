@@ -56,10 +56,16 @@ struct Catalog {
     services: BTreeMap<String, NodeService>,
     checks: BTreeMap<String, HealthCheck>,
     fault: Option<Fault>,
+    /// Whether a write that fails by it is done all the same.
+    is_done: bool,
     /// The writes that were tried: what they are about.
     writes: Vec<String>,
     /// The reads: whether they were stale.
     reads: Vec<bool>,
+    /// The checks of other nodes, and their index.
+    others: BTreeMap<String, (u64, Vec<HealthCheck>)>,
+    /// The questions about them: the node, or the node and the index from which it waits.
+    asked: Vec<(String, Option<u64>)>,
     /// How long each call takes.
     takes: Duration,
 }
@@ -97,8 +103,15 @@ impl Catalog {
         if let Some(fault) = &mut self.fault
             && let Some(reply) = fault(method, body)
         {
+            if self.is_done && !matches!(method, NODE_READ | CHECK_READ) {
+                self.does(method, body);
+            }
             return reply;
         }
+        Ok(self.does(method, body))
+    }
+
+    fn does(&mut self, method: &str, body: &[u8]) -> Vec<u8> {
         match method {
             NODE_READ => {
                 let services = self.services.values().cloned().collect();
@@ -110,7 +123,7 @@ impl Catalog {
                     },
                     ..IndexedNodeServiceList::default()
                 };
-                Ok(kiyome_codec::to_vec(&list).unwrap())
+                kiyome_codec::to_vec(&list).unwrap()
             }
             CHECK_READ => {
                 let checks = IndexedHealthChecks {
@@ -118,11 +131,11 @@ impl Catalog {
                     health_checks: Some(self.checks.values().cloned().collect()),
                     ..IndexedHealthChecks::default()
                 };
-                Ok(kiyome_codec::to_vec(&checks).unwrap())
+                kiyome_codec::to_vec(&checks).unwrap()
             }
             "Catalog.Register" => {
                 self.register(kiyome_codec::from_slice(body).unwrap());
-                Ok(vec![0xc0])
+                vec![0xc0]
             }
             _ => {
                 let r: DeregisterRequest = kiyome_codec::from_slice(body).unwrap();
@@ -132,7 +145,7 @@ impl Catalog {
                     self.services.remove(&r.service_id);
                     self.checks.retain(|_, c| c.service_id != r.service_id);
                 }
-                Ok(vec![0xc0])
+                vec![0xc0]
             }
         }
     }
@@ -208,9 +221,63 @@ impl Stub {
     }
 }
 
+impl Stub {
+    /// The answer for another node, which waits for a new index if it has to.
+    async fn other(&self, method: &str, r: NodeSpecificRequest) -> Reply {
+        assert!(r.allow_stale && r.max_stale_duration == 15_000_000_000);
+        assert_eq!(r.datacenter, "dc1");
+        let services = method != CHECK_READ;
+        let index = (!services).then_some(r.min_query_index);
+        self.at(|c| c.asked.push((r.node.clone(), index)));
+        let end = Instant::now() + Duration::from_nanos(r.max_query_time.unsigned_abs());
+        loop {
+            if self.at(|c| c.fault.is_some()) {
+                return Err("No cluster leader".to_owned());
+            }
+            let found = self.at(|c| c.others.get(&r.node).cloned());
+            let is_there = found.is_some();
+            let (index, checks) = found.unwrap_or((1, Vec::new()));
+            if services {
+                let all = unsu_structs::IndexedNodeServices {
+                    node_services: is_there.then(Box::default),
+                    ..unsu_structs::IndexedNodeServices::default()
+                };
+                return Ok(kiyome_codec::to_vec(&all).unwrap());
+            }
+            if index != r.min_query_index || Instant::now() >= end {
+                let checks = IndexedHealthChecks {
+                    known_leader: true,
+                    index,
+                    health_checks: Some(checks),
+                    ..IndexedHealthChecks::default()
+                };
+                return Ok(kiyome_codec::to_vec(&checks).unwrap());
+            }
+            sleep(S / 20).await;
+        }
+    }
+
+    /// Another node with one check of its own.
+    fn node_is(&self, node: &str, index: u64, status: &str) {
+        let check = HealthCheck {
+            check_id: "serfHealth".to_owned(),
+            name: "serf".to_owned(),
+            status: status.to_owned(),
+            ..HealthCheck::default()
+        };
+        self.at(|c| c.others.insert(node.to_owned(), (index, vec![check])));
+    }
+}
+
 impl Router for Stub {
     async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> kiyome_rpc::Reply {
         sleep(self.at(|c| c.takes)).await;
+        if matches!(&*method, CHECK_READ | "Catalog.NodeServices") {
+            let r: NodeSpecificRequest = kiyome_codec::from_slice(&body).unwrap();
+            if r.node != "n1" {
+                return self.other(&method, r).await.map_err(Into::into);
+            }
+        }
         self.at(|c| c.call(&method, &body)).map_err(Into::into)
     }
 }
@@ -1295,4 +1362,320 @@ async fn a_beat_costs_a_waiter_nothing() {
     let woken = waiters.join_all().await;
     assert_eq!(woken.len(), 1000);
     assert!(woken.iter().all(|at| *at == start));
+}
+
+fn alias_of(id: &str, node: &str) -> Definition {
+    own(
+        id,
+        "",
+        serde_json::json!({"AliasNode": node, "Status": "passing"}),
+    )
+}
+
+fn shown(set: &Set, id: &str) -> (Status, String) {
+    let local = set.agent.local();
+    let check = local.check(id).unwrap();
+    (check.status(), check.output().to_owned())
+}
+
+// req: CHK-001 (ruling M11-Q15)
+#[tokio::test(start_paused = true)]
+async fn one_question_for_a_node() {
+    let set = agent("").await;
+    set.stub.node_is("far", 7, "passing");
+    let asked = || set.stub.at(|c| std::mem::take(&mut c.asked));
+    for i in 0..100 {
+        let alias = alias_of(&format!("a{i}"), if i % 2 == 0 { "far" } else { "FAR" });
+        set.agent.register(alias, false).await.unwrap();
+    }
+    sleep(S).await;
+    let all = |want: (Status, &str)| {
+        let want = (want.0, want.1.to_owned());
+        (0..100).all(|i| shown(&set, &format!("a{i}")) == want)
+    };
+    assert!(all((Status::Passing, "All checks passing.")));
+    // Once for the first, and once more for those that came while it waited.
+    let first = asked();
+    assert!((2..20).contains(&first.len()), "{first:?}");
+    assert_eq!(first.last().unwrap(), &("far".to_owned(), Some(7)));
+    // At rest it is one a minute.
+    sleep(S * 600).await;
+    assert!((9..=10).contains(&asked().len()));
+    set.stub.node_is("far", 8, "critical");
+    sleep(S / 5).await;
+    let fails = "Aliased check \"serf\" failing: ";
+    assert!(all((Status::Critical, fails)));
+    assert_eq!(asked(), [("far".to_owned(), Some(8))]);
+    // The state went back to an older one: what waits for a newer index would wait for long.
+    set.stub.node_is("far", 3, "passing");
+    sleep(S).await;
+    assert!(all((Status::Passing, "All checks passing.")));
+
+    set.stub.fails(|_, _| None);
+    sleep(S * 30).await;
+    let (status, output) = shown(&set, "a3");
+    assert_eq!(status, Status::Critical);
+    let why = "Failure checking aliased node or service: ";
+    assert!(
+        output.starts_with(why) && output.ends_with("No cluster leader"),
+        "{output}"
+    );
+    assert!(asked().len() <= 31);
+    set.stub.heals();
+    sleep(S * 3).await;
+    assert!(all((Status::Passing, "All checks passing.")));
+
+    // The question ends with the last of them.
+    for i in 0..100 {
+        set.agent.deregister_check(&format!("a{i}")).await.unwrap();
+    }
+    asked();
+    sleep(S * 200).await;
+    assert_eq!(asked(), []);
+}
+
+// req: CHK-001 (ruling M11-Q15)
+#[tokio::test(start_paused = true)]
+async fn a_node_that_is_not_there_is_critical() {
+    let set = agent("").await;
+    set.agent
+        .register(alias_of("a", "nope"), false)
+        .await
+        .unwrap();
+    sleep(S).await;
+    let gone = (Status::Critical, "Node nope could not be found".to_owned());
+    assert_eq!(shown(&set, "a"), gone);
+    assert_eq!(set.stub.at(|c| c.checks["a"].status.clone()), "critical");
+    set.stub.node_is("nope", 5, "passing");
+    sleep(S / 5).await;
+    let well = (Status::Passing, "All checks passing.".to_owned());
+    assert_eq!(shown(&set, "a"), well);
+    // To another node, whose answer it gets at once.
+    set.stub.node_is("other", 5, "warning");
+    set.agent
+        .register(alias_of("a", "other"), false)
+        .await
+        .unwrap();
+    sleep(S / 5).await;
+    assert_eq!(shown(&set, "a").0, Status::Warning);
+    set.agent.shutdown().await;
+    set.stub.at(|c| c.asked.clear());
+    sleep(S * 100).await;
+    assert_eq!(set.stub.at(|c| c.asked.len()), 0);
+}
+
+// req: CHK-001
+#[tokio::test(start_paused = true)]
+async fn a_stored_alias_looks_at_the_start() {
+    let mut old = Local::default();
+    let alias = own("a", "", serde_json::json!({"AliasService": "nope"}));
+    let done = old.register(alias, false, Source::Api, ALL, at(0));
+    done.unwrap();
+    let stored = vec![old.check("a").unwrap().clone()];
+    let set = agent_that_runs(stored, "", |_| says(Status::Passing, "")).await;
+    let none = "Service nope could not be found on node ".to_owned();
+    assert_eq!(shown(&set, "a"), (Status::Critical, none));
+}
+
+/// The service `web` with a TTL check, which drops it after a minute.
+fn dropped() -> ServiceDefinition {
+    let mut web = service("", "Web", &["c"]);
+    web.checks.as_mut().unwrap()[0].deregister_critical_service_after = 1;
+    web
+}
+
+// req: CHK-001, AGT-003 (checks.md §10)
+#[tokio::test(start_paused = true)]
+async fn a_removal_is_a_deregistration() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let to = StdMutex::new(file.reopen().unwrap());
+    let log = tracing_subscriber::fmt().with_ansi(false).with_writer(to);
+    let _log = tracing::subscriber::set_default(log.finish());
+    let set = agent("").await;
+    set.put(dropped()).await;
+    let alias = own("alias", "", serde_json::json!({"AliasService": "web"}));
+    set.agent.register(alias, false).await.unwrap();
+    sleep(S).await;
+    set.beat("c", Status::Critical, "").await;
+    set.store.took();
+    sleep(S * 59).await;
+    assert!(set.agent.local().service("web").is_some());
+    sleep(S * 32).await;
+    assert!(set.agent.local().service("web").is_none());
+    assert_eq!(set.stub.at(|c| c.services.len()), 0);
+    assert_eq!(
+        set.stub.at(|c| c.checks["alias"].status.clone()),
+        "critical"
+    );
+    let ids = ["web", "alias", "c"].map(str::to_owned).to_vec();
+    assert!(set.store.took().contains(&(ids, true)));
+    let log = std::fs::read_to_string(file.path()).unwrap();
+    let text = "deregistered service with critical health due to exceeding health check's \
+                'deregister_critical_service_after' timeout service=\"Web\" check=\"c\" \
+                timeout=1m0s";
+    assert_eq!(log.matches(text).count(), 1, "{log}");
+    let text = "check has deregister interval below minimum";
+    assert_eq!(log.matches(text).count(), 1, "{log}");
+}
+
+// req: CHK-001, AGT-003 (ruling M11-Q21)
+#[tokio::test(start_paused = true)]
+async fn an_outage_of_the_servers_removes_nothing() {
+    let set = agent("").await;
+    set.stub.node_is("far", 7, "passing");
+    set.put(service("", "web", &[])).await;
+    let json = serde_json::json!({"AliasNode": "far", "DeregisterCriticalServiceAfter": "1m"});
+    set.agent
+        .register(own("a", "web", json), false)
+        .await
+        .unwrap();
+    sleep(S * 200).await;
+    set.stub.fails(|_, _| Some(Err(NO_LEADER.to_owned())));
+    sleep(S * 200).await;
+    assert_eq!(shown(&set, "a").0, Status::Critical);
+    assert!(set.agent.local().service("web").is_some());
+    // The time begins with the first answer that has something wrong.
+    set.stub.node_is("far", 8, "critical");
+    set.stub.heals();
+    sleep(S * 55).await;
+    assert!(set.agent.local().service("web").is_some());
+    assert!(shown(&set, "a").1.starts_with("Aliased check"));
+    sleep(S * 40).await;
+    assert!(set.agent.local().service("web").is_none());
+}
+
+// req: CHK-001 (ruling M11-Q15)
+#[tokio::test(start_paused = true)]
+async fn an_alias_of_a_node_waits_for_the_first_server() {
+    let set = agent("").await;
+    set.stub.node_is("far", 7, "passing");
+    let passing = serde_json::json!({"AliasNode": "far", "Status": "passing"});
+    let none = || set.servers.set(Vec::new(), None, &SeededRng::new(1));
+    let one = || {
+        let servers = vec!["a".to_owned()];
+        set.servers.set(servers, None, &SeededRng::new(1));
+    };
+    none();
+    set.agent
+        .register(own("a", "", passing), false)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        sleep(S * 6).await;
+        let now = shown(&set, "a");
+        assert_eq!(now.0, Status::Passing, "{}", now.1);
+        one();
+        sleep(S * 3).await;
+        assert_eq!(shown(&set, "a").1, "All checks passing.");
+        // The question that waits ends with its server; the next one finds none.
+        none();
+    }
+    // `rpc_hold_timeout`, and the pause after the try before.
+    sleep(S * 10).await;
+    let (status, output) = shown(&set, "a");
+    assert_eq!(status, Status::Critical);
+    assert!(output.ends_with(unsu_rpc::NO_SERVERS), "{output}");
+}
+
+// req: CHK-001
+#[tokio::test(start_paused = true)]
+async fn a_look_that_removes_nothing_wakes_nobody() {
+    let set = agent("").await;
+    set.put(service("", "web", &[])).await;
+    let json = serde_json::json!({"TTL": "10h", "DeregisterCriticalServiceAfter": "1h"});
+    set.agent
+        .register(own("c", "web", json), false)
+        .await
+        .unwrap();
+    set.beat("c", Status::Critical, "").await;
+    sleep(S * 5).await;
+    let mut seen = set.agent.0.seen.subscribe();
+    seen.mark_unchanged();
+    sleep(S * 100).await;
+    assert!(!seen.has_changed().unwrap());
+}
+
+// req: CHK-001
+#[tokio::test(start_paused = true)]
+async fn a_new_registration_beats_the_removal() {
+    let set = agent("").await;
+    let began = Instant::now() - S;
+    for seed in 0..1_000_u64 {
+        set.put(dropped()).await;
+        set.beat("c", Status::Critical, "").await;
+        // To the look that removes it: the first one that is a minute later or more.
+        let look = began.elapsed().as_secs() / 30 * 30 + 90;
+        tokio::time::sleep_until(began + Duration::from_secs(look)).await;
+        for _ in 0..seed % 8 {
+            tokio::task::yield_now().await;
+        }
+        set.put(dropped()).await;
+        assert!(set.agent.local().service("web").is_some());
+        sleep(S * 31).await;
+        assert!(set.agent.local().service("web").is_some(), "{seed}");
+    }
+}
+
+/// Nobody can tell whether a write was done that had no commit in time, or whose connection broke. The
+/// next sync looks: what was done is not sent again, and what was not is not forgotten.
+// req: AE-001, CHK-001 (rulings M11-Q9, M11-Q15)
+#[tokio::test(start_paused = true)]
+async fn a_write_that_may_have_been_done() {
+    use serde_json::json;
+    // The second is that of the client agent.
+    for error in [NO_COMMIT, "EOF; the write may have been done"] {
+        for is_done in [false, true] {
+            let fails = |_: &Plan| says(Status::Critical, "");
+            let set = agent_that_runs(Vec::new(), "", fails).await;
+            let register = async |def| set.agent.register(def, false).await.unwrap();
+            set.put(service("old", "old", &[])).await;
+            set.put(service("db", "db", &[])).await;
+            let critical = json!({
+                "TCP": "h:1", "Interval": "5s", "DeregisterCriticalServiceAfter": "1m"
+            });
+            register(own("bad", "old", critical)).await;
+            register(own("ttl", "db", json!({"TTL": "10h"}))).await;
+            set.beat("ttl", Status::Passing, "").await;
+            register(own("alias", "", json!({"AliasService": "db"}))).await;
+            sleep(S * 20).await;
+            let status = || set.stub.at(|c| c.checks["alias"].status.clone());
+            assert_eq!(status(), "passing");
+
+            set.stub.at(|c| c.is_done = is_done);
+            let error = format!("{FORWARDED}{error}");
+            set.stub
+                .fails(move |m, _| (!m.contains("Node")).then(|| Err(error.clone())));
+            set.stub.writes();
+            set.beat("ttl", Status::Warning, "").await;
+            // The removal comes meanwhile. Without a commit a sync ends with its first write.
+            sleep(S * 200).await;
+            assert!(set.agent.local().service("old").is_none());
+            let writes = || {
+                let mut writes = set.stub.writes();
+                writes.sort();
+                writes
+            };
+            let all = [
+                r#"drop "old" """#,
+                r#"put - ["alias"]"#,
+                r#"put db ["ttl"]"#,
+            ];
+            let tried = writes();
+            assert!(
+                if is_done {
+                    tried == all
+                } else {
+                    tried.len() > 3
+                },
+                "{tried:?}"
+            );
+
+            set.stub.heals();
+            sleep(S * 31).await;
+            let left = if is_done { &[][..] } else { &all };
+            assert_eq!(writes(), left, "{is_done}");
+            assert_eq!(status(), "warning");
+            assert_eq!(set.stub.at(|c| c.ids().join(" ")), "db alias ttl");
+        }
+    }
 }

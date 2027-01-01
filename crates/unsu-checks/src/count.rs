@@ -60,7 +60,7 @@ impl Counter {
 /// Since when a check is critical by a result, for `DeregisterCriticalServiceAfter` (`checks.md` §10).
 /// Times are monotonic, since any fixed point. A check that was registered or started just now has the
 /// default.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Critical(Option<Duration>);
 
 impl Critical {
@@ -68,6 +68,12 @@ impl Critical {
     #[must_use]
     pub fn step(self, status: Status, now: Duration) -> Self {
         Self((status == Status::Critical).then(|| self.0.unwrap_or(now)))
+    }
+
+    /// Whether it is critical by a result.
+    #[must_use]
+    pub fn is_running(self) -> bool {
+        self.0.is_some()
     }
 
     /// Whether it is critical for `after` or longer.
