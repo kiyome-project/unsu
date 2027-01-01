@@ -13,7 +13,7 @@ use crate::Local;
 use crate::local::{CONSUL, SERF_HEALTH, ports};
 
 /// The node of the agent, as the catalog should have it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Own {
     /// Its name.
     pub name: String,

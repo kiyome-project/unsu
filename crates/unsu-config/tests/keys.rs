@@ -333,3 +333,30 @@ fn a_config_of_the_suite() {
         "tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1"
     );
 }
+
+// req: CHK-001 (agent-operations.md §14, ruling M13-Q18)
+#[test]
+fn the_most_of_an_output() {
+    let of = |text: &str| {
+        let loaded = load(&hcl(text)).unwrap();
+        let c = loaded.config;
+        (
+            c.check_output_max_size,
+            c.discard_check_output,
+            loaded.warnings,
+        )
+    };
+    assert_eq!(of(""), (4096, false, vec![]));
+    let small = "check_output_max_size = 10\ndiscard_check_output = true";
+    assert_eq!(of(small), (10, true, vec![]));
+    assert_eq!(of("check_output_max_size = 1048576").0, 1 << 20);
+    let (most, _, warnings) = of("check_output_max_size = 2147483647");
+    assert_eq!((most, warnings.len()), (1 << 20, 1), "{warnings:?}");
+    for none in ["0", "-1"] {
+        let refused = err(&hcl(&format!("check_output_max_size = {none}")));
+        let want = "check_output_max_size must be positive, to discard check output use the \
+                    discard_check_output flag";
+        assert!(refused.contains(want), "{refused}");
+    }
+    err(&hcl("check_output_max_size = \"x\""));
+}

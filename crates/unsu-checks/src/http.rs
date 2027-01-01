@@ -45,8 +45,14 @@ struct Ask<'a> {
     tls: &'a Tls,
 }
 
-/// One run of `plan`, an HTTP check.
-pub(crate) async fn run(net: &dyn Net, tls: &Connector, plan: &Plan, deadline: Instant) -> State {
+/// One run of `plan`, an HTTP check, with at most `most` bytes of the body.
+pub(crate) async fn run(
+    net: &dyn Net,
+    tls: &Connector,
+    plan: &Plan,
+    most: usize,
+    deadline: Instant,
+) -> State {
     let critical = |output| State {
         status: Status::Critical,
         output,
@@ -80,7 +86,7 @@ pub(crate) async fn run(net: &dyn Net, tls: &Connector, plan: &Plan, deadline: I
         Ok(answer) => answer,
         Err(why) => return critical(why),
     };
-    let body = answer.body(plan.output_max, deadline).await;
+    let body = answer.body(most, deadline).await;
     let status = answer.response.status();
     let reason = answer.response.extensions();
     let reason = match reason.get::<hyper::ext::ReasonPhrase>() {

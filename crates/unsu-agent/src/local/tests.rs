@@ -1740,6 +1740,25 @@ fn a_long_output_is_cut() {
     assert_eq!(beat(&"o".repeat(5000)), cut);
     let cut = format!("a{} ... (captured 4095 of 6001 bytes)", "ä".repeat(2047));
     assert_eq!(beat(&format!("a{}", "ä".repeat(3000))), cut);
+
+    // agent-operations.md §14: of the agent and the check the smaller number counts.
+    for (agent, of_check, kept) in [
+        (8000, 0, 8000),
+        (8000, 10, 10),
+        (8000, 9000, 8000),
+        (5, 0, 5),
+    ] {
+        let mut l = Local {
+            output_max: OutputMax(agent),
+            ..Local::default()
+        };
+        let def = json!({"TTL": "10m", "OutputMaxSize": of_check});
+        put(&mut l, own("c", "", def)).unwrap();
+        l.set_status("c", Status::Passing, &"o".repeat(12_500), at(0))
+            .unwrap();
+        let want = format!("{} ... (captured {kept} of 12500 bytes)", "o".repeat(kept));
+        assert_eq!(l.check("c").unwrap().output(), want);
+    }
 }
 
 // req: AGT-003

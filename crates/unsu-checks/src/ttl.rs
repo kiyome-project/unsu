@@ -46,6 +46,17 @@ impl Ttl {
         }
     }
 
+    /// The same check with the full time `ttl` since its last beat, if it is not over yet.
+    #[must_use]
+    pub fn retimed(self, ttl: Duration) -> Self {
+        let since = |ends: Duration| ends.saturating_sub(self.full);
+        Self {
+            full: ttl,
+            ends: self.ends.map(|ends| since(ends).saturating_add(ttl)),
+            ..self
+        }
+    }
+
     /// The check after `event` at `now`, and what is new. A beat counts, however late it is, also in
     /// the instant in which the time runs out.
     #[must_use]

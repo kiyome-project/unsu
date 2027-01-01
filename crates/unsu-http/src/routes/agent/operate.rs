@@ -1,4 +1,4 @@
-//! `/v1/agent/{join,leave,force-leave,monitor}` (agent-operations.md §3, §4).
+//! `/v1/agent/{join,leave,force-leave,monitor,reload}` (agent-operations.md §3, §4, §7).
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -29,6 +29,7 @@ pub(super) fn router() -> Router<Api> {
         .merge(slash_missing(FORCE_LEAVE))
         .merge(route("/v1/agent/leave", PUT, put(leave)))
         .merge(route("/v1/agent/monitor", GET, get(monitor)))
+        .merge(route("/v1/agent/reload", PUT, put(reload)))
 }
 
 /// `?wan`, or a 500 with `refusal` on a client, which has no such pool.
@@ -81,15 +82,27 @@ fn operate(api: &Api) -> Result<&dyn Operate, Response> {
     api.operate.as_deref().ok_or_else(none)
 }
 
-// ruling: M13-Q9
-async fn leave((State(api), ..): Args) -> Result<Response, Response> {
-    let operate = operate(&api)?;
+/// What `done` gives, unless the API ends before.
+async fn unless_it_ends<T>(api: &Api, done: impl Future<Output = T>) -> Result<T, Response> {
     tokio::select! {
         biased;
-        () = operate.leave() => Ok(no_content()),
+        done = done => Ok(done),
         // unsu text
         () = api.stopping().cancelled() => Err(failed("unsu: the agent ends already".to_owned())),
     }
+}
+
+// ruling: M13-Q9
+async fn leave((State(api), ..): Args) -> Result<Response, Response> {
+    unless_it_ends(&api, operate(&api)?.leave()).await?;
+    Ok(no_content())
+}
+
+// rulings: M13-Q1, M13-Q3
+async fn reload((State(api), ..): Args) -> Result<Response, Response> {
+    let done = unless_it_ends(&api, operate(&api)?.reload()).await?;
+    done.map_err(failed)?;
+    Ok(no_content())
 }
 
 // ruling: M13-Q7

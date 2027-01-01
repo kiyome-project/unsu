@@ -624,6 +624,7 @@ mod tests {
                 "/v1/agent/join/{*rest}",
                 "/v1/agent/leave",
                 "/v1/agent/members",
+                "/v1/agent/reload",
                 "/v1/agent/self",
                 "/v1/internal/service-virtual-ip",
                 "/v1/kv/{*rest}",

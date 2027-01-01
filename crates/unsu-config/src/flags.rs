@@ -90,6 +90,8 @@ pub struct Flags {
     pub log_rotate_duration: Option<String>,
     /// `-log-rotate-max-files`.
     pub log_rotate_max_files: Option<i64>,
+    /// `-check_output_max_size`.
+    pub check_output_max_size: Option<i64>,
 }
 
 impl Flags {
@@ -152,6 +154,10 @@ impl Flags {
         put(
             "log_rotate_max_files",
             self.log_rotate_max_files.map(Node::Int),
+        );
+        put(
+            "check_output_max_size",
+            self.check_output_max_size.map(Node::Int),
         );
         for (path, all) in [
             ("retry_join", &self.retry_join),

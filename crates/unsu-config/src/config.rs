@@ -104,6 +104,11 @@ pub struct Config {
     /// `check_update_interval`, 5 min (`golden/server.json`): how long a new output of a check waits
     /// for the catalog, half of it more or less (`agent.md` §2.2). A negative one counts as 0.
     pub check_update_interval: Duration,
+    /// `check_output_max_size`, 4096, and at most [`CHECK_OUTPUT_CEILING`]: the most bytes of an output
+    /// that are kept (agent-operations.md §14).
+    pub check_output_max_size: usize,
+    /// `discard_check_output`: every output is empty, but for those of TTL checks.
+    pub discard_check_output: bool,
     /// `session_ttl_min` (§9.2); unset, 0 and below mean 10 s (server.md §6.1; ruling M4d-Q102).
     /// Above 24 h, the largest TTL, it leaves no TTL that a session can have.
     pub session_ttl_min: Option<Duration>,
@@ -346,6 +351,13 @@ pub struct Performance {
     /// `leave_drain_time`, 5 s.
     pub leave_drain_time: Duration,
 }
+
+/// The bytes of an output that are kept without `check_output_max_size`, and by a check of a file that names
+/// no number of its own, whatever that is (agent-operations.md §14).
+pub(crate) const CHECK_OUTPUT: usize = 4096;
+
+/// The most that `check_output_max_size` can be (ruling M13-Q18).
+pub const CHECK_OUTPUT_CEILING: usize = 1 << 20;
 
 /// The decompressed `state.bin` that every server's restore apply accepts (ruling M4c-Q115).
 pub const RESTORE_MAX_BYTES_CEILING: u64 = 16 << 30;
@@ -838,6 +850,30 @@ pub(crate) fn check_recursors(c: &Config) -> Result<(), ConfigError> {
         ))),
         None => Ok(()),
     }
+}
+
+fn check_output_max_size(t: &Tree, warnings: &mut Vec<String>) -> Result<usize, ConfigError> {
+    let n: usize = match t.int("check_output_max_size") {
+        None => return Ok(CHECK_OUTPUT),
+        // agent-operations.md §14
+        Some(n) if n <= 0 => {
+            return Err(ConfigError::Invalid(
+                "check_output_max_size must be positive, to discard check output use the \
+                 discard_check_output flag"
+                    .to_owned(),
+            ));
+        }
+        Some(n) => usize::try_from(n).unwrap_or(usize::MAX),
+    };
+    // ruling: M13-Q18
+    if n > CHECK_OUTPUT_CEILING {
+        // unsu text
+        warnings.push(format!(
+            "check_output_max_size: {n} counts as {CHECK_OUTPUT_CEILING}, which is the most: every \
+             output goes into the catalog of all servers"
+        ));
+    }
+    Ok(n.min(CHECK_OUTPUT_CEILING))
 }
 
 /// `dns_config` and `recursors`, with a warning for recursors that take longer than unsu waits, and
@@ -1400,6 +1436,8 @@ pub(crate) fn build(
                 RESTORE_MAX_ELEMENTS_CEILING,
             )?,
         },
+        check_output_max_size: check_output_max_size(&t, warnings)?,
+        discard_check_output: t.bool("discard_check_output").unwrap_or(false),
         check_update_interval: t
             .dur("check_update_interval")?
             .unwrap_or(Duration::from_secs(300)),

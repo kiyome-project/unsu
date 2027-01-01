@@ -140,8 +140,7 @@ impl Config {
             retry_join: keep!(retry_join),
             retry_interval: keep!(retry_interval),
             retry_max: keep!(retry_max),
-            // No effect in unsu, so a restart would not help.
-            rejoin_after_leave: new.rejoin_after_leave,
+            rejoin_after_leave: keep!(rejoin_after_leave),
             raft_protocol: keep!(raft_protocol),
             raft_snapshot_threshold: keep!(raft_snapshot_threshold),
             raft_snapshot_interval: keep!(raft_snapshot_interval),
@@ -159,6 +158,8 @@ impl Config {
             },
             limits: limits(&old.limits, &new.limits, &mut kept),
             check_update_interval: keep!(check_update_interval),
+            check_output_max_size: keep!(check_output_max_size),
+            discard_check_output: new.discard_check_output,
             session_ttl_min: keep!(session_ttl_min),
             reconnect_timeout: keep!(reconnect_timeout),
             reconnect_timeout_wan: keep!(reconnect_timeout_wan),
@@ -386,7 +387,13 @@ mod tests {
             }
             // The row of M13-Q13.
             let live = key.starts_with("dns_config.")
-                || ["node_meta", "log_level", "recursors"].contains(&key)
+                || [
+                    "node_meta",
+                    "log_level",
+                    "recursors",
+                    "discard_check_output",
+                ]
+                .contains(&key)
                 || key == "limits.http_max_conns_per_client"
                 || ["ca_file", "ca_path", "cert_file", "key_file"]
                     .contains(&key.rsplit('.').next().unwrap())

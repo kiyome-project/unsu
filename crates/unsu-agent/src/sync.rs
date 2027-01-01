@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, Notify, mpsc, watch};
 use tokio::time::timeout;
 use tracing::{debug, error, info, warn};
 use unsu_checks::{Places, Runs, Status};
-use unsu_config::Config;
+use unsu_config::{Config, Live};
 use unsu_rpc::{NO_COMMIT, NO_LEADER, NO_SERVERS, Request};
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES, wait_time};
 use unsu_state::fold;
@@ -25,7 +25,7 @@ use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, Register
 
 use self::nodes::Nodes;
 use crate::files;
-use crate::local::Reaped;
+use crate::local::{OutputMax, Reaped};
 use crate::plan::{Op, Own, Remote, Unread, plan};
 use crate::sched::{Ended, RESULTS, Scheduler};
 use crate::store::{ChangeError, Store, StoreError, Unstored, change};
@@ -99,8 +99,9 @@ struct Inner {
     upstream: Upstream,
     store: Arc<dyn Store>,
     gossip: Gossip,
+    /// That of the start. What a reload changes of it is in `own`.
     cfg: Arc<Config>,
-    own: Own,
+    own: Live<Own>,
     env: Env,
     state: Mutex<State>,
     /// `state.local`, for those that only look.
@@ -139,6 +140,7 @@ impl Agent {
         let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
         local.own = fold(&cfg.node_name);
+        local.output_max = OutputMax(cfg.check_output_max_size);
         let mut unstored = Unstored::default();
         let (change, warnings) = files::register(&mut local, definitions, scripts, now, true)?;
         unstored.add(&change, true);
@@ -175,7 +177,7 @@ impl Agent {
             store,
             gossip,
             cfg,
-            own,
+            own: own.into(),
             env,
             seen: watch::Sender::new(local.clone()),
             state: Mutex::new(State {
@@ -224,6 +226,37 @@ impl Agent {
             local.register(def, replace_checks, Source::Api, scripts, now)
         })
         .await
+    }
+
+    /// Puts `definitions`, those of new config files, in the place of the old ones, and `own` in that of the
+    /// node: all at once, so nobody sees a part of it. See [`Local::replace_files`].
+    ///
+    /// # Errors
+    /// An agent would not start with them, or the store fails, and nothing changed.
+    pub async fn replace_files(
+        &self,
+        definitions: Vec<InFile>,
+        own: Own,
+    ) -> Result<(), ChangeError> {
+        // Those of the start: a reload opens no scripts (ruling M13-Q13).
+        let scripts = (&*self.0.cfg).into();
+        let (tell, warnings) = std::sync::mpsc::channel();
+        self.change(move |local, now| {
+            let (change, warnings) = local.replace_files(definitions, scripts, now)?;
+            let _ = tell.send(warnings);
+            Ok(change)
+        })
+        .await?;
+        for warning in warnings.iter().flatten() {
+            warn!("{warning}");
+        }
+        if *self.0.own.now() != own {
+            self.0.own.set(own);
+            // It was refused as another one.
+            self.0.state.lock().await.refused.remove(&Op::Node);
+            self.0.due.notify_one();
+        }
+        Ok(())
     }
 
     /// Removes the service `id` with its checks.
@@ -403,9 +436,11 @@ impl Agent {
                 // What was refused before is another entry now.
                 state.refused.retain(|op, _| !concerns(op, &changed));
             }
-            state.checks.follow(&changed, false);
-            agent.follow_nodes(state, &changed);
-            agent.changed(state, &changed);
+            if !changed.is_empty() {
+                state.checks.follow(&changed, false);
+                agent.follow_nodes(state, &changed);
+                agent.changed(state, &changed);
+            }
             Ok(())
         });
         done.await.map_err(|_| StoreError::Stopped)?
@@ -678,7 +713,9 @@ impl Agent {
     /// The catalog could not be read whole, and nothing was written; or there is no server or leader any
     /// more.
     async fn sync(&self, wrote: &mut Duration) -> Result<bool, String> {
-        let own = &self.0.own;
+        // The next sync has what a reload makes of it meanwhile.
+        let own = self.0.own.now();
+        let own = &*own;
         let mut now = self.now().monotonic;
         let mut any = now.saturating_sub(*wrote) > LAGS;
         let mut remote = self.read(any).await?;
@@ -783,7 +820,10 @@ impl Agent {
                 .chain(service.as_deref());
             services.any(|id| local.has_foreign_tags(id))
         };
-        local.lacks_tags(remote) || plan(local, remote, &self.0.own, &waiting).iter().any(sends)
+        local.lacks_tags(remote)
+            || plan(local, remote, &self.0.own.now(), &waiting)
+                .iter()
+                .any(sends)
     }
 
     /// The node in the catalog: of any server if it may be `stale`, else of the leader. Another one can
@@ -800,10 +840,11 @@ impl Agent {
     }
 
     async fn read_once(&self, stale: bool) -> Result<Result<Remote, Unread>, String> {
+        let own = self.0.own.now();
         let request = || {
             Box::new(NodeSpecificRequest {
                 datacenter: self.0.cfg.datacenter.clone(),
-                node: self.0.own.name.clone(),
+                node: own.name.clone(),
                 allow_stale: stale,
                 max_stale_duration: if stale { MAX_STALE } else { 0 },
                 ..NodeSpecificRequest::default()
@@ -811,7 +852,7 @@ impl Agent {
         };
         let services = self.ask(Request::CatalogNodeServiceList(request())).await?;
         let checks = self.ask(Request::HealthNodeChecks(request())).await?;
-        Ok(Remote::read(&self.0.own.name, services, checks))
+        Ok(Remote::read(&own.name, services, checks))
     }
 
     async fn ask<T: DeserializeOwned>(&self, request: Request) -> Result<T, String> {
@@ -828,7 +869,7 @@ impl Agent {
     /// Does `op` as [`Local`] is now: what changed since the plan was made is left to the next sync,
     /// which that change has asked for. Whether something was sent.
     async fn write(&self, op: &Op) -> Result<bool, String> {
-        let own = &self.0.own;
+        let own = self.0.own.now();
         let local = self.local();
         let gone = |service: &str, check: &str| {
             Request::CatalogDeregister(Box::new(DeregisterRequest {
@@ -857,7 +898,7 @@ impl Agent {
 
     /// The fields of the node that every registration has (`agent.md` §3).
     fn node(&self, token: String) -> RegisterRequest {
-        let own = &self.0.own;
+        let own = self.0.own.now();
         RegisterRequest {
             datacenter: self.0.cfg.datacenter.clone(),
             node: own.name.clone(),
@@ -883,9 +924,9 @@ impl Agent {
             let key = (Some(fold(&s.service.id)), s.token.expose().to_owned());
             parts.insert(key, Vec::new());
         }
+        let own = self.0.own.now();
         for id in checks {
-            if let (Some(c), Some(sent)) = (local.check(id), local.sent_check(id, &self.0.own.name))
-            {
+            if let (Some(c), Some(sent)) = (local.check(id), local.sent_check(id, &own.name)) {
                 let key = (c.service.clone(), c.token.expose().to_owned());
                 parts.entry(key).or_default().push(sent);
             }

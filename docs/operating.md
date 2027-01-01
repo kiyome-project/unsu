@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server, or as a client agent of servers: see "A client agent".
 
-The HTTP API does not have all of Consul's routes yet: `/v1/agent/reload`, `/v1/operator/keyring` and all below `/v1/event`, among others, answer 404. The services and checks of an agent are there, see "The services and checks of an agent".
+The HTTP API does not have all of Consul's routes yet: `/v1/operator/keyring` and all below `/v1/event`, among others, answer 404. The services and checks of an agent are there, see "The services and checks of an agent".
 
 ## A first cluster of three
 
@@ -292,7 +292,7 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 |---|---|
 | `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked |
-| all other commands of Consul, such as `acl` or `reload` | not there yet: they end with exit code 1 and what they wait for, as in `unsu reload is not supported yet: it needs ...`. Use the HTTP API |
+| all other commands of Consul, such as `acl` or `keyring` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keyring is not supported yet: it needs ...`. Use the HTTP API |
 
 ### Address, TLS and token
 
@@ -779,9 +779,17 @@ Prometheus can read `/v1/agent/metrics?format=prometheus` once `prometheus_reten
 
 The directory of `log_file` should belong to the user of the agent alone: who else may write there can take the log away or put another file in its place.
 
-## Changes to the config need a restart
+## Changes to the config
 
-unsu cannot reload anything yet. SIGHUP logs a warning and changes nothing. Restart the servers one at a time. Before the next one, wait until all of these are true:
+`unsu reload`, `PUT /v1/agent/reload` and SIGHUP read the config files again, with the flags of the start, which still win. **All of it comes into effect or nothing:** if the agent would not start with the new files, the answer is a 500 that says why, and nothing has changed. Consul carries out a part in some of these cases, and takes a bad `log_level` or an empty `data_dir` with a 200. After a SIGHUP only the log says what came of it.
+
+- **These change at once:** services and checks, `log_level`, `node_meta`, `dns_config`, `recursors`, `limits.http_max_conns_per_client`, `discard_check_output`, `verify_incoming`, and the certificates, keys and CAs of `tls`, also if only the files behind the same paths are new.
+- **All else needs a restart.** The log names the keys that differ, `these settings need a restart: ...`, and `/v1/agent/self` shows what is in effect. Scripts are among them: a reload never allows them.
+- **A service or a check that is as before is not touched**: a TTL goes on from its last beat, and a check with an interval keeps its turn. One that has changed keeps its status until its next result. What was registered over the API stays.
+- **Connections that are there keep their certificate and their rights**, whatever the new CA says. After a CA or a key has leaked, restart the agents, which closes them.
+- The files have 10 seconds to be read, then the reload fails: a dead network drive does not stop the agent.
+
+For the rest restart the servers one at a time. Before the next one, wait until all of these are true:
 
 - the restarted server answers `GET /v1/status/leader` with a leader, and
 - `GET /v1/status/peers`, asked of a server that **kept running**, lists the restarted server's address, and
@@ -815,7 +823,7 @@ retry_join = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
 - **A second agent with its name** ends with an error, once the pool has settled which of the two stays.
 - **After a crash, an agent that comes back with another address is such a second agent**, as when a container gets a new IP. In the first seconds after the crash it ends with exit code 1, some 3 s after its start. So let the supervisor start it again (`Restart=always`, or the restart policy of the container); its services and checks are kept in `data_dir`. **After that it runs, but its services are not in the catalog until some 35 to 60 s after the crash**, and its log says nothing of it: the others hold on to the old address for so long, at servers of unsu as at those of Consul. This was measured in a small cluster; a large one takes longer to find that the old agent has failed. After an ordinary stop it left, and any address is right. A Consul agent does not end in this case but stays out of the cluster until somebody restarts it.
 
-Not there yet: `reload` and `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
+Not there yet: `acl.tokens`, so it cannot work for Consul servers with ACLs. The log names the keys without effect at the start.
 
 ## What an agent keeps
 
@@ -944,8 +952,8 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 - **`agent/state.redb` in `data_dir` has what was registered over the API**, also the tokens of the definitions, in clear text: the file is 0600, so keep its backups as you keep a password. It is not in a snapshot of the cluster. Without it the agent starts with nothing, removes its services from the catalog, and warns that the file is not there, which is right once, after the update.
 - **An agent whose file is damaged does not start**, since it would remove its services from the catalog. Bring the file back from a backup of the stopped agent, or move it away and register the services again. A file that a later version wrote is refused too. **So an update cannot be taken back with this file:** from the version on that runs checks other than TTL, the file is of version 2, which older ones refuse. The first start of the new version raises it, even one that fails afterwards, for example for want of a port. Copy the file before the update, with the agent stopped.
 - **A TTL check goes on over a restart**: it keeps its status until its TTL has run out since the last beat, however long the agent was away. A kill can lose the last second or so of status changes, and with a slow disk some more: the check is back with the status from before, until the next beat. Up to a quarter of the TTL can be missing too, so a check with a beat just in time can turn critical early, until the next one.
-- **`service`, `services`, `check` and `checks` in the config files** are read at the start; a change of the files needs a restart, as there is no reload yet. A file can have several `services { }` blocks but only one `service { }`. A check of its own can name a service of any file with `service_id`.
-  - **What is no longer in the files goes from the catalog** with the first sync after the restart.
+- **`service`, `services`, `check` and `checks` in the config files** are read at the start and with each [reload](#changes-to-the-config). A file can have several `services { }` blocks but only one `service { }`. A check of its own can name a service of any file with `service_id`.
+  - **What is no longer in the files goes from the catalog** with the first sync after the restart or the reload.
   - **The same ID twice:** the last one counts, in the order of the files (in a file `services` before `service`, `checks` before `check`), and the log names both places. IDs that differ in case are the same. A check beside the services counts before one in a service. The same goes for two services whose checks have one ID: **the first service is without that check then**, and the log says so. Of two in the same service the last one counts, with a line in the log too.
   - **In a file and registered over the API:** the API changes the service until the restart. Then that of the file counts, the other is dropped with its checks, and the log says so. A service of a file that is deregistered over the API is back after a restart.
   - **After a restart** the checks of the files keep their status and output, as those that were registered over the API. One that is for another service since then starts anew, as its definition has it, `critical` without a `status`.
@@ -1015,7 +1023,7 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 ### What is as in Consul, and may surprise
 
 - **An HTTP check passes though its body hangs**, if the code was 200: the header was there in time. Give such a program a path that says how it is.
-- **Of a long answer the last 4096 bytes are in `Output`**, or `OutputMaxSize` if that is less. Nothing says that the beginning is missing; the output of a script has a line that does.
+- **Of a long answer the last 4096 bytes are in `Output`**, or `OutputMaxSize` if that is less. `check_output_max_size` changes the 4096, up to 1 MiB, which the catalog of all servers then has to hold; a check in a config file needs its own `output_max_size` too to have more than 4096. With `discard_check_output = true` nothing is kept, but for the texts of TTL checks. Nothing says that the beginning is missing; the output of a script has a line that does.
 - **A secret in the path or the query of a URL, or in the answer of the target, ends in `Output`**, and so in the catalog, for everybody who reads it. Put it into a `Header` of the check: that goes neither into an output nor into the catalog. It is in the agent's own store and in the config file.
 - **A URL that is none is taken**, and the check is `critical` when it runs.
 - **`tls.defaults` alone changes nothing for checks**, as said above.

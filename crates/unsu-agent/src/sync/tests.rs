@@ -5,6 +5,7 @@ use kiyome_rpc::{Net, Router, SessionConfig, serve_session};
 use kiyome_testkit::{SeededRng, SeqIdGen};
 use tokio::io::{AsyncReadExt as _, DuplexStream};
 use tokio::time::{Instant, sleep};
+use tokio_util::sync::CancellationToken;
 use unsu_checks::{Answer, Fixed, Plan};
 use unsu_config::{Source as From, Sources, load};
 use unsu_rpc::FORWARDED;
@@ -1680,4 +1681,158 @@ async fn a_write_that_may_have_been_done() {
             assert_eq!(set.stub.at(|c| c.ids().join(" ")), "db alias ttl");
         }
     }
+}
+
+fn in_a_file(defs: Vec<Definition>) -> Vec<InFile> {
+    let of = |def| InFile {
+        file: "a".to_owned(),
+        def,
+    };
+    defs.into_iter().map(of).collect()
+}
+
+impl Set {
+    async fn reload(&self, defs: Vec<Definition>) -> Result<(), ChangeError> {
+        let own = Own::clone(&self.agent.0.own.now());
+        self.agent.replace_files(in_a_file(defs), own).await
+    }
+}
+
+// req: ARC-6, AE-001, AGT-003 (ruling M13-Q2)
+#[tokio::test(start_paused = true)]
+async fn the_same_files_cost_nothing() {
+    let defs = || vec![service("web", "web", &["c"]).into(), asks("h")];
+    let script = |_: &Plan| says(Status::Passing, "ok");
+    let set = start(Stub::default(), Memory::default(), "", defs(), script);
+    let set = set.await.unwrap();
+    set.agent
+        .register(check("own", "web"), false)
+        .await
+        .unwrap();
+    sleep(S * 5).await;
+    set.stub.writes();
+    set.store.took();
+    let reads = set.stub.at(|c| c.reads.len());
+    let mut seen = set.agent.0.seen.subscribe();
+    seen.mark_unchanged();
+    for _ in 0..50 {
+        set.reload(defs()).await.unwrap();
+        sleep(S / 10).await;
+    }
+    assert_eq!(set.stub.writes(), <[String; 0]>::default());
+    assert_eq!(set.store.took(), []);
+    assert_eq!(set.stub.at(|c| c.reads.len()), reads);
+    // Whoever waits for a change goes on waiting, and the check has run each second.
+    let began: Vec<_> = set.runs.runs().iter().map(|r| r.began).collect();
+    assert!(began.windows(2).all(|w| w[1] == w[0] + S), "{began:?}");
+    assert!(began.len() >= 9, "{began:?}");
+
+    // The node is another one: the catalog has it at once.
+    let mut own = Own::clone(&set.agent.0.own.now());
+    own.meta.insert("rack".to_owned(), "7".to_owned());
+    let done = set.agent.replace_files(in_a_file(defs()), own).await;
+    done.unwrap();
+    sleep(S).await;
+    assert_eq!(set.stub.writes(), ["put - [] node"]);
+    let meta = set.stub.at(|c| c.node.clone().unwrap().meta.unwrap());
+    assert_eq!(meta["rack"], "7");
+    assert_eq!(set.store.took(), []);
+}
+
+// req: ARC-6, CHK-001 (ruling M13-Q2, M11-Q5)
+#[tokio::test(start_paused = true)]
+async fn a_changed_check_runs_anew_and_its_old_runner_ends() {
+    let asks = |addr: &str| own("h", "", serde_json::json!({"UDP": addr, "Interval": "10s"}));
+    let of = |plan: &Plan| match &plan.probe {
+        unsu_checks::Probe::Udp { addr } => addr.clone(),
+        _ => panic!("another probe"),
+    };
+    // The old one never ends by itself.
+    let script = move |plan: &Plan| match &*of(plan) {
+        "old" => Answer::Never,
+        _ => says(Status::Passing, "new"),
+    };
+    let set = start(
+        Stub::default(),
+        Memory::default(),
+        "",
+        vec![asks("old")],
+        script,
+    );
+    let set = set.await.unwrap();
+    sleep(S * 11).await;
+    set.reload(vec![asks("new")]).await.unwrap();
+    let at_reload = set.agent.now().monotonic;
+    sleep(S * 11).await;
+    let runs = set.runs.runs();
+    assert!(matches!(runs[0].end, unsu_checks::End::Dropped(at) if at == at_reload));
+    assert!(runs[1..].iter().all(|r| of(&r.plan) == "new"));
+    assert!(runs[1].began > at_reload && runs[1].began <= at_reload + S * 10);
+    assert_eq!(shown(&set, "h"), (Status::Passing, "new".to_owned()));
+    // And it ends with its file.
+    set.reload(Vec::new()).await.unwrap();
+    let count = set.runs.runs().len();
+    sleep(S * 30).await;
+    assert_eq!(set.runs.runs().len(), count);
+    assert_eq!(set.stub.at(|c| c.ids().join(" ")), "");
+}
+
+// req: ARC-6, AGT-003 (ruling M13-Q2)
+#[tokio::test(start_paused = true)]
+async fn a_registration_beside_a_reload_stays() {
+    let set = agent("").await;
+    let file = |i: usize| vec![service(&format!("f{}", i % 2), "f", &["k"]).into()];
+    for i in 0..50 {
+        let id = format!("r{i}");
+        let register = set.agent.register(service(&id, "r", &[]).into(), false);
+        let (a, b) = tokio::join!(set.reload(file(i)), register);
+        a.unwrap();
+        b.unwrap();
+        set.agent.deregister(&format!("f{}", i % 2)).await.unwrap();
+    }
+    let local = set.agent.local();
+    assert_eq!(local.services().count(), 50);
+    // A full disk costs the reload and nothing else.
+    set.store
+        .full
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(set.reload(file(0)).await.is_err());
+    assert_eq!(set.agent.local().services().count(), 50);
+    set.store
+        .full
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    set.reload(file(0)).await.unwrap();
+    assert_eq!(set.agent.local().services().count(), 51);
+}
+
+// req: ARC-6, API-001 (ruling M13-Q2)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_api_never_shows_less() {
+    let defs = |n: i64| {
+        let of = |i| {
+            let mut s = service(&format!("s{i}"), "s", &[&format!("c{i}")]);
+            s.port = n;
+            Definition::from(s)
+        };
+        (0..20).map(of).collect::<Vec<_>>()
+    };
+    let set = agent_with(Stub::default(), "", defs(0)).await.unwrap();
+    let (agent, done) = (set.agent.clone(), CancellationToken::new());
+    let ended = done.clone();
+    let look = tokio::task::spawn_blocking(move || {
+        let mut looks = 0;
+        while !ended.is_cancelled() {
+            let local = agent.local();
+            let ports: BTreeSet<_> = local.services().map(|(_, s)| s.service.port).collect();
+            let counts = (local.services().count(), local.checks().count());
+            assert_eq!((counts, ports.len()), ((20, 20), 1));
+            looks += 1;
+        }
+        looks
+    });
+    for n in 1..=100 {
+        set.reload(defs(n)).await.unwrap();
+    }
+    done.cancel();
+    assert!(look.await.unwrap() > 100);
 }

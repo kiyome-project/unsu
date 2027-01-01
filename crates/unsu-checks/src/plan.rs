@@ -23,7 +23,8 @@ pub struct Plan {
     pub interval: Duration,
     /// The most that a run takes.
     pub timeout: Duration,
-    /// The most bytes of an output that are kept.
+    /// The most bytes of an output that are kept, if [`Runner`](crate::Runner) does not keep less; 0 for what that
+    /// keeps.
     pub output_max: usize,
 }
 
@@ -96,8 +97,7 @@ pub struct Tls {
 
 impl Plan {
     /// A plan with the least interval and the timeout that counts (`checks.md` §2); zero is none, and a
-    /// negative time of a definition counts as that. An `output_max` of 0 or above [`OUTPUT_MAX`] is
-    /// that.
+    /// negative time of a definition counts as that.
     #[must_use]
     pub fn new(probe: Probe, interval: Duration, timeout: Duration, output_max: usize) -> Self {
         let mut plan = Self {
@@ -108,9 +108,6 @@ impl Plan {
         };
         if timeout.is_zero() {
             plan.timeout = Duration::from_secs(if plan.is_script() { 30 } else { 10 });
-        }
-        if !(1..=OUTPUT_MAX).contains(&output_max) {
-            plan.output_max = OUTPUT_MAX;
         }
         plan
     }
@@ -202,21 +199,6 @@ mod tests {
         for probe in [udp(), script(), docker()] {
             assert_eq!(timeout(probe.clone(), MS), MS);
             assert_eq!(timeout(probe, 60 * S), 60 * S);
-        }
-    }
-
-    // req: CHK-001 (checks.md §3.2)
-    #[test]
-    fn the_most_of_an_output() {
-        for (given, kept) in [
-            (0, 4096),
-            (1, 1),
-            (10, 10),
-            (4096, 4096),
-            (4097, 4096),
-            (9000, 4096),
-        ] {
-            assert_eq!(Plan::new(udp(), S, S, given).output_max, kept);
         }
     }
 

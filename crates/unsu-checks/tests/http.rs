@@ -441,6 +441,14 @@ async fn the_last_4096_bytes() {
         let (_, output) = run(&runner(&net), &plan).await;
         assert_eq!(output, format!("HTTP GET http://h/: 200 OK Output: {want}"));
     }
+    // agent-operations.md §14
+    for (max, kept) in [(0, 8000), (9000, 8000), (5000, 5000)] {
+        let net = Fake::always(vec![answer("200 OK", &long, "")]);
+        let plan = definition("http://h/", &json!({"OutputMaxSize": max}));
+        let (_, output) = run(&runner(&net).output_max(8000), &plan).await;
+        let want = &long[16000 - kept..];
+        assert_eq!(output, format!("HTTP GET http://h/: 200 OK Output: {want}"));
+    }
 }
 
 fn gzip(text: &[u8]) -> Vec<u8> {
