@@ -13,6 +13,10 @@ use crate::query::{Folds, MAX_REGEXP_LEN, REGEXP_NEST_LIMIT};
 /// that of the queries (unsu value).
 const SIZE_LIMIT: usize = 256 << 10;
 
+/// Of each automaton that a pattern builds while it searches, for each thread that it searches on. One that
+/// needs more is slower and finds the same (unsu value).
+const DFA_LIMIT: usize = 64 << 10;
+
 /// The most repeats, those of groups in groups multiplied (`events.md` §2.6).
 const REPEATS_MAX: u32 = 1000;
 
@@ -72,6 +76,7 @@ fn build(pattern: &str, folds: bool) -> Result<Regex, String> {
     }
     let mut builder = RegexBuilder::new(pattern);
     builder.size_limit(SIZE_LIMIT).nest_limit(REGEXP_NEST_LIMIT);
+    builder.dfa_size_limit(DFA_LIMIT);
     builder.build().map_err(|e| match e {
         regex::Error::CompiledTooBig(max) => {
             format!("unsu: the pattern compiles to more than {max} bytes")

@@ -738,3 +738,33 @@ async fn a_hard_pattern_holds_up_no_worker() {
     assert_eq!(events.list(None).events[0].name, "next");
     follow.abort();
 }
+
+// req: EVT-001
+#[test]
+fn kept_patterns_need_little_memory() {
+    const THREADS: usize = 4;
+    let used = || {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let line = status
+            .lines()
+            .find_map(|l| l.strip_prefix("VmRSS:"))
+            .unwrap();
+        line.trim()
+            .trim_end_matches(" kB")
+            .parse::<usize>()
+            .unwrap()
+            / 1024
+    };
+    let (local, _) = a_lot(2);
+    let mut patterns = Patterns::default();
+    let before = used();
+    for n in 0..16 {
+        // Each thread that searches has memory of its own, and the runtime takes any.
+        for _ in 0..THREADS {
+            let look = || patterns.mean(&hard(n), "n", &local);
+            let _ = std::thread::scope(|all| all.spawn(look).join());
+        }
+    }
+    let more = used().saturating_sub(before);
+    assert!(more < 24, "{more} MiB");
+}
