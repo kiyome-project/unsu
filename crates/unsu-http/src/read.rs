@@ -116,8 +116,10 @@ pub(crate) async fn read<T: Indexed>(
     build: impl Fn(&ReadParams) -> Request,
 ) -> Result<(HeaderMap, T, Charge), Response> {
     let call = |p: &ReadParams| {
-        let cached = p.cached;
-        let read = api.read::<T>(build(p), p.cached(), conn, move |e| failed(kind, cached, e));
+        let request = build(p);
+        // http-api.md §9.5: no other read of a query takes `?cached`.
+        let cached = p.cached && matches!(request, Request::PreparedQueryExecute(_));
+        let read = api.read::<T>(request, p.cached(), conn, move |e| failed(kind, cached, e));
         async {
             let (reply, charge, hit) = read.await?;
             Ok((reply, charge, hit, false))
