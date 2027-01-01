@@ -29,6 +29,7 @@ unsu-dns.workspace = true
 unsu-http.workspace = true
 unsu-server.workspace = true
 unsu-sys.workspace = true
+unsu-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

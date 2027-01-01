@@ -43,8 +43,7 @@ pub(super) fn router() -> Router<Api> {
             &[Method::GET, Method::POST],
             get(list).post(create),
         ))
-        .merge(route_by(BELOW, methods, one.clone()))
-        .merge(route_by(&format!("{BELOW}{{*rest}}"), methods, one))
+        .merge(route_by(BELOW, methods, one))
 }
 
 /// By the end of the decoded `rest`, which may hold slashes, and an empty name (http-api.md

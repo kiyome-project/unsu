@@ -3208,6 +3208,7 @@ dependencies = [
  "unsu-server",
  "unsu-structs",
  "unsu-sys",
+ "unsu-telemetry",
  "uuid",
 ]
 
@@ -3255,6 +3256,7 @@ dependencies = [
  "unsu-server",
  "unsu-state",
  "unsu-structs",
+ "unsu-telemetry",
  "unsu-testkit",
  "uuid",
  "yamux",
@@ -3484,6 +3486,7 @@ dependencies = [
  "unsu-state",
  "unsu-structs",
  "unsu-sys",
+ "unsu-telemetry",
  "unsu-testkit",
  "uuid",
  "yamux",
@@ -3607,6 +3610,12 @@ dependencies = [
 [[package]]
 name = "unsu-telemetry"
 version = "0.1.0"
+dependencies = [
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "unsu-testkit"

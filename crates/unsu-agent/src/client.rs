@@ -24,6 +24,7 @@ use unsu_server::{
     forwarder, least_wait, longest_wait, request_body, transfer_over,
 };
 use unsu_structs::{KeyRequest, SnapshotRequest, SnapshotResponse};
+use unsu_telemetry::metrics;
 
 use crate::cache::Meta;
 use crate::dial::Dialler;
@@ -611,6 +612,7 @@ impl Client {
         mut followed: Option<&mut Followed>,
         once: bool,
     ) -> Result<RawReply, Failed> {
+        metrics::count("client.rpc");
         self.name_datacenter(&mut request);
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;

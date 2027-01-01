@@ -632,7 +632,10 @@ mod tests {
                 let config = config(&c.dir(1), "", &format!("http_config {{ {hcl} }}"));
                 let request = Request::builder().method(method).uri(path).extension(conn);
                 let request = request.header("host", "localhost").body(Body::empty());
-                let app = router(Api::new(c.server(1).unwrap(), config, Gossip::default()));
+                let api = Api::new(c.server(1).unwrap(), config, Gossip::default());
+                // An answer without an end has one then.
+                api.stopping().cancel();
+                let app = router(api);
                 let (parts, body) = app.oneshot(request.unwrap()).await.unwrap().into_parts();
                 let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
                 // An archive is no text.

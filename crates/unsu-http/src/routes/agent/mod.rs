@@ -4,6 +4,7 @@
 mod check;
 mod health;
 mod maintenance;
+mod metrics;
 mod operate;
 mod service;
 
@@ -49,6 +50,7 @@ pub(super) fn router() -> Router<Api> {
         .merge(check::router())
         .merge(health::router())
         .merge(maintenance::router())
+        .merge(metrics::router())
         .merge(operate::router())
 }
 

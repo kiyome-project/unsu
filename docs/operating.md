@@ -740,6 +740,21 @@ unsu does not need the memory for its unpacked snapshot, only the time to read i
 
 `zcat raft/snapshots/<number>.snap | wc -c` in the data directory gives the unpacked size; the file with the highest number is the last snapshot. On disk snapshots stay compressed, the last two of them.
 
+## Metrics
+
+`/v1/agent/metrics` has the form of Consul, but four names only for now:
+
+| Name | What it is |
+|---|---|
+| `consul.HOST.runtime.alloc_bytes` (gauge) | **the resident memory of the process**, as `ps` shows it. In Consul it is what Go has allocated, which is less: an alert on that figure needs another threshold |
+| `consul.HOST.memberlist.node.instances` (gauge) | the members of each gossip pool, by `network` and `node_state` |
+| `consul.client.rpc` (counter) | the requests of this agent to a server |
+| `consul.api.http` (sample) | the milliseconds until the HTTP API had an answer, by `method` and `path`. A path ends where a name begins: `v1_kv_` is all keys |
+
+`HOST` is the name of the host, not that of the node; `telemetry { disable_hostname = true }` takes it out. Shown is the last interval of 10 seconds that is over. `/v1/agent/metrics/stream` gives each interval as it ends, to 16 readers at most.
+
+Prometheus can read `/v1/agent/metrics?format=prometheus` once `prometheus_retention_time` is above 0. The value itself has no effect: unsu keeps each figure until it ends. Summaries have `_sum` and `_count`, but no quantiles. All other keys of `telemetry` are accepted without an effect, and the log of the start names them.
+
 ## The log file
 
 The directory of `log_file` should belong to the user of the agent alone: who else may write there can take the log away or put another file in its place.

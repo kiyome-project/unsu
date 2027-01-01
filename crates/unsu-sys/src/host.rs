@@ -262,6 +262,29 @@ fn system() -> Host {
     host
 }
 
+/// The name of this host; empty if the system gives none.
+#[must_use]
+pub fn host_name() -> String {
+    uname().map_or_else(
+        |_| String::new(),
+        |name| name.nodename().to_string_lossy().into_owned(),
+    )
+}
+
+/// The resident memory of this process in bytes; 0 if the system does not say it.
+#[must_use]
+pub fn resident_memory() -> u64 {
+    let status = read("/proc/self/status");
+    // In KiB (proc_pid_status(5)).
+    let kib: u64 = number(
+        fields(&status, ':')
+            .get("VmRSS")
+            .copied()
+            .unwrap_or_default(),
+    );
+    kib.saturating_mul(1024)
+}
+
 fn boot_time(stat: &str) -> u64 {
     number(fields(stat, ' ').get("btime").copied().unwrap_or_default())
 }
@@ -395,6 +418,13 @@ mod tests {
     }
 
     // req: API-009
+    #[test]
+    fn this_process_and_its_host() {
+        assert!(resident_memory() > 100 << 10);
+        let name = read("/proc/sys/kernel/hostname");
+        assert_eq!(host_name(), name.trim_end());
+    }
+
     #[test]
     fn the_time_of_the_boot() {
         assert_eq!(

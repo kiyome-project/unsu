@@ -3,6 +3,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody as _, to_bytes};
@@ -22,23 +23,29 @@ use tokio::sync::Semaphore;
 use unsu_config::{Config, HttpConfig};
 use unsu_server::{LARGE, Permit};
 use unsu_structs::unprintable;
+use unsu_telemetry::metrics;
 
 use crate::budget::Charge;
 use crate::params::{Query, decode};
 use crate::{Api, ConnInfo};
 
+/// `body` as JSON with Go's numbers.
+pub(crate) fn encode<T: Serialize>(body: &T) -> serde_json::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    body.serialize(&mut Serializer::with_formatter(&mut out, Numbers))?;
+    Ok(out)
+}
+
 /// 200 with `body` as JSON (http-api.md §3.1), made under the permit of `charge`, which goes on
 /// with the answer.
 pub(crate) fn json<T: Serialize>(body: T, charge: Charge) -> Response {
-    let mut out = Vec::new();
     let encoded = charge.permit.run(|| {
         // Dropped there too.
         let body = body;
-        let mut encoder = Serializer::with_formatter(&mut out, Numbers);
-        body.serialize(&mut encoder)
+        encode(&body)
     });
     match encoded {
-        Ok(()) => charge.on(([(header::CONTENT_TYPE, "application/json")], out).into_response()),
+        Ok(out) => charge.on(([(header::CONTENT_TYPE, "application/json")], out).into_response()),
         // unsu text
         Err(_) => text(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -292,16 +299,32 @@ pub(crate) async fn unknown_path(uri: Uri) -> Response {
 ///
 /// A layer, since axum by itself answers HEAD with the GET handler.
 pub(crate) fn route(
-    path: &str,
+    path: &'static str,
     methods: &'static [Method],
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
-    route_by(path, move |_| methods, handler)
+    add(path, path, move |_| methods, handler)
 }
 
-/// [`route`] where the path decides on the methods: `methods` gives them for a request's.
+/// [`route_below`] where the path decides on the methods: `methods` gives them for a request's.
 pub(crate) fn route_by(
+    prefix: &'static str,
+    methods: impl Fn(&Uri) -> &'static [Method] + Copy + Send + Sync + 'static,
+    handler: MethodRouter<Api>,
+) -> Router<Api> {
+    let below = add(
+        &format!("{prefix}{{*rest}}"),
+        prefix,
+        methods,
+        handler.clone(),
+    );
+    add(prefix, prefix, methods, handler).merge(below)
+}
+
+/// `name` is the path in the metrics, without what a request chose.
+fn add(
     path: &str,
+    name: &'static str,
     methods: impl Fn(&Uri) -> &'static [Method] + Copy + Send + Sync + 'static,
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
@@ -315,7 +338,7 @@ pub(crate) fn route_by(
     });
     let handler = no_handler.merge(handler);
     let handler = handler.layer(from_fn(move |req: Request, next| {
-        known(methods(req.uri()), req, next)
+        known(name, methods(req.uri()), req, next)
     }));
     #[expect(clippy::disallowed_methods, reason = "with what every route shares")]
     Router::new().route(path, handler)
@@ -324,12 +347,11 @@ pub(crate) fn route_by(
 /// [`route`] for `prefix`, which ends in a slash, and every path below it; [`param`] or [`rest`]
 /// reads what follows.
 pub(crate) fn route_below(
-    prefix: &str,
+    prefix: &'static str,
     methods: &'static [Method],
     handler: MethodRouter<Api>,
 ) -> Router<Api> {
-    let below = route(&format!("{prefix}{{*rest}}"), methods, handler.clone());
-    route(prefix, methods, handler).merge(below)
+    route_by(prefix, move |_| methods, handler)
 }
 
 /// The 307 from `prefix` without its slash (http-api.md §9.3; agent-operations.md §3), bare as recorded.
@@ -339,7 +361,8 @@ pub(crate) fn slash_missing(prefix: &'static str) -> Router<Api> {
     Router::new().route(prefix.trim_end_matches('/'), to)
 }
 
-async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
+async fn known(name: &'static str, methods: &[Method], mut req: Request, next: Next) -> Response {
+    let (start, method) = (Instant::now(), method_name(req.method()));
     let gzip = accepts_gzip(req.headers());
     let (res, pretty) = match admit(methods, &req) {
         Ok(query) => {
@@ -359,7 +382,24 @@ async fn known(methods: &[Method], mut req: Request, next: Next) -> Response {
         let policy = HeaderName::from_static("x-consul-default-acl-policy");
         headers.insert(policy, HeaderValue::from_static("allow"));
     }
+    // ruling: M13-Q14
+    let labels = [("method", method), ("path", name)];
+    metrics::sample("api.http", labels, start.elapsed().as_secs_f64() * 1000.0);
     res
+}
+
+/// `method` for a metric: a client can send any word.
+fn method_name(method: &Method) -> &'static str {
+    match *method {
+        Method::GET => "GET",
+        Method::HEAD => "HEAD",
+        Method::PUT => "PUT",
+        Method::POST => "POST",
+        Method::DELETE => "DELETE",
+        Method::PATCH => "PATCH",
+        Method::OPTIONS => "OPTIONS",
+        _ => "OTHER",
+    }
 }
 
 /// The request's query, or the answer that needs no handler. The order of the checks is that of

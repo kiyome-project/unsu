@@ -3,12 +3,18 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Body;
+use axum::response::Response;
 use common::support::{self, Cluster, NodeOpts, SERF_WAN, wait_until};
 use common::{Host, assert_answer, get, on_host, recorded, request, same, send};
+use http_body_util::BodyExt as _;
 use serde_json::{Value, json};
+use tokio::time::timeout;
+use tower::ServiceExt as _;
 use unsu_http::{Api, router};
 
 const SELF: &str = "/v1/agent/self";
@@ -534,9 +540,7 @@ fn only_get() {
             }
         }
         // ruling: M5-Q4
-        for path in ["/v1/agent/metrics", "/v1/agent/self/"] {
-            assert_eq!(get(&host.app, path).await.status, 404, "{path}");
-        }
+        assert_eq!(get(&host.app, "/v1/agent/self/").await.status, 404);
     });
 }
 
@@ -581,4 +585,149 @@ fn a_stopped_pool_answers_500() {
         Ok(())
     });
     sim.run().unwrap();
+}
+
+const METRICS: &str = "/v1/agent/metrics";
+
+/// The entries of `kind` with this name.
+fn named<'a>(shown: &'a Value, kind: &str, name: &str) -> Vec<&'a Value> {
+    let all = shown[kind].as_array().unwrap().iter();
+    all.filter(|m| m["Name"] == name).collect()
+}
+
+// req: API-009 (agent-operations.md §5)
+#[test]
+fn a_path_is_a_template() {
+    on_host("", async |host| {
+        for i in 0..2_000 {
+            for path in ["kv", "health/node", "catalog/service"] {
+                get(&host.app, &format!("/v1/{path}/name-{i}?token=test-{i}")).await;
+            }
+            let r = request(&format!("M{i}"), &format!("/v1/session/info/{i}"));
+            assert_eq!(send(&host.app, r).await.status, 405);
+            get(&host.app, &format!("/v1/nope/{i}")).await;
+        }
+        let a = get(&host.app, METRICS).await;
+        assert_eq!(a.header("content-type"), Some("application/json"));
+        let shown = a.json();
+        let http = named(&shown, "Samples", "consul.api.http");
+        let labels: BTreeSet<_> = http.iter().map(|m| m["Labels"].to_string()).collect();
+        let want = [
+            ("GET", "v1_catalog_service_"),
+            ("GET", "v1_health_node_"),
+            ("GET", "v1_kv_"),
+            ("OTHER", "v1_session_info_"),
+        ];
+        let want = want.map(|(method, path)| json!({"method": method, "path": path}).to_string());
+        assert_eq!(labels, BTreeSet::from(want));
+        assert!(http.iter().all(|m| m["Count"] == 2_000), "{shown}");
+        // One for each read of a server; the 404 of a key is one too.
+        let rpc = named(&shown, "Counters", "consul.client.rpc");
+        assert_eq!(rpc[0]["Count"], 6_000);
+    });
+}
+
+// req: API-009 (agent-operations.md §5; `fixtures/server/m13/logs/e2metrics-1.txt`)
+#[test]
+fn prometheus_only_with_retention() {
+    let json = "application/json";
+    let text = "text/plain; version=0.0.4; charset=utf-8; escaping=underscores";
+    let off = "Prometheus is not enabled since its retention time is not positive";
+    for retention in [None, Some("1h")] {
+        let hcl = retention.map(|time| {
+            format!("telemetry {{ prometheus_retention_time = {time:?} disable_hostname = true }}")
+        });
+        on_host(&hcl.unwrap_or_default(), async move |host| {
+            unsu_telemetry::metrics::gauge("test.gauge", unsu_telemetry::metrics::NONE, 4.0);
+            for (format, accept, is_prometheus) in [
+                ("?format=prometheus", "", true),
+                ("?format=Prometheus", "", false),
+                ("", "", false),
+                ("?format=prometheus", "application/openmetrics-text", true),
+                ("?format=Prometheus", "application/openmetrics-text", true),
+                ("", "application/openmetrics-text; version=1.0.0,*/*", true),
+            ] {
+                let mut r = request("GET", &format!("{METRICS}{format}"));
+                if !accept.is_empty() {
+                    r.headers_mut().insert("accept", accept.parse().unwrap());
+                }
+                let a = send(&host.app, r).await;
+                let what = format!("{retention:?} {format} {accept}");
+                assert_eq!(a.status, 200, "{what}");
+                let (kind, reason) = (a.header("content-type"), a.header("x-consul-reason"));
+                if !is_prometheus {
+                    assert_eq!((kind, reason), (Some(json), None), "{what}");
+                    let host = unsu_sys::host_name();
+                    let name = match retention {
+                        None => format!("consul.{host}.test.gauge"),
+                        Some(_) => "consul.test.gauge".to_owned(),
+                    };
+                    assert_eq!(named(&a.json(), "Gauges", &name)[0]["Value"], 4, "{what}");
+                } else if retention.is_none() {
+                    let empty = Some("application/json; charset=utf-8");
+                    assert_eq!((kind, reason, a.text()), (empty, Some(off), ""), "{what}");
+                } else {
+                    assert_eq!((kind, reason), (Some(text), None), "{what}");
+                    assert!(a.text().contains("\nconsul_test_gauge 4\n"), "{}", a.text());
+                }
+            }
+            for path in [METRICS, "/v1/agent/metrics/stream"] {
+                let a = send(&host.app, request("PUT", path)).await;
+                assert_eq!(
+                    (a.status.as_u16(), a.header("allow")),
+                    (405, Some("OPTIONS,GET"))
+                );
+            }
+        });
+    }
+}
+
+// req: API-009 (agent-operations.md §5)
+#[test]
+fn a_stream_gives_one_object_for_each_interval() {
+    on_host("", async |host| {
+        let open = async || {
+            let r = request("GET", "/v1/agent/metrics/stream");
+            host.app.clone().oneshot(r).await.unwrap()
+        };
+        let mut all = Vec::new();
+        for _ in 0..16 {
+            all.push(open().await);
+        }
+        assert_eq!(open().await.status(), 429);
+        let mut stream = all.pop().unwrap();
+        // None, as recorded.
+        assert_eq!(stream.headers().get("content-type"), None);
+        drop(all);
+        assert_eq!(
+            open().await.status(),
+            200,
+            "the one that was refused left no trace"
+        );
+        let next = async |stream: &mut Response<Body>| {
+            let frame = timeout(Duration::from_secs(1), stream.body_mut().frame()).await;
+            let text = frame.ok()?.unwrap().unwrap().into_data().unwrap();
+            let text = String::from_utf8(text.to_vec()).unwrap();
+            assert!(
+                text.starts_with("{\n    \"Timestamp\": \"") && text.ends_with("\n}\n"),
+                "{text}"
+            );
+            let shown: Value = serde_json::from_str(&text).unwrap();
+            Some(shown["Timestamp"].as_str().unwrap()[11..19].to_owned())
+        };
+        unsu_telemetry::metrics::turn(1_003);
+        assert_eq!(next(&mut stream).await, None, "the first is not over");
+        unsu_telemetry::metrics::turn(1_010);
+        assert_eq!(next(&mut stream).await.as_deref(), Some("00:16:40"));
+        assert_eq!(next(&mut stream).await, None);
+        // A slow reader gets the newest, once.
+        for at in [1_020, 1_030, 1_040] {
+            unsu_telemetry::metrics::turn(at);
+        }
+        assert_eq!(next(&mut stream).await.as_deref(), Some("00:17:10"));
+        assert_eq!(next(&mut stream).await, None);
+        // It ends with the API.
+        host.api.stopping().cancel();
+        assert!(stream.body_mut().frame().await.is_none());
+    });
 }

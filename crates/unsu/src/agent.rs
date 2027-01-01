@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::{Context as _, anyhow};
 use clap::ArgMatches;
 use clap::builder::{PathBufValueParser, StringValueParser, TypedValueParser as _};
-use kiyome_core::Env;
+use kiyome_core::{Clock, Env};
 use kiyome_gossip::TokioTransport;
 use kiyome_rpc::TokioNet;
 use tempfile::TempDir;
@@ -23,6 +23,7 @@ use tokio::net::{TcpListener, TcpSocket, UdpSocket};
 use tokio::runtime::{Handle, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 use unsu_agent::{Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream};
 use unsu_checks::{Places, Runner, SOCKETS, System, TlsFiles};
@@ -35,6 +36,7 @@ use unsu_server::{
     Bootstrap, Gossip, GossipOptions, GossipSockets, NodeOptions, ServerNode, StartError,
     start_warnings,
 };
+use unsu_telemetry::metrics;
 
 use crate::logfile::LogFile;
 use crate::logging::{self, Form, Log};
@@ -651,6 +653,33 @@ async fn listen_gossip(
     Ok((sockets, lan, wan))
 }
 
+/// Measures this process and its gossip pools at the start and at the begin of each interval (ruling
+/// M13-Q14).
+async fn measure(gossip: Gossip, clock: Arc<dyn Clock>) {
+    #[expect(clippy::cast_precision_loss, reason = "a figure to look at")]
+    let set = |name, labels, value: u64| metrics::gauge(name, labels, value as f64);
+    loop {
+        let now = clock.now();
+        metrics::turn(now.as_second());
+        set(
+            "runtime.alloc_bytes",
+            metrics::NONE,
+            unsu_sys::resident_memory(),
+        );
+        for (wan, network) in [(false, "lan"), (true, "wan")] {
+            for (state, members) in gossip.statuses(wan).await.unwrap_or_default() {
+                let labels = [("network", network), ("node_state", state)];
+                set("memberlist.node.instances", labels, members as u64);
+            }
+        }
+        let length = metrics::INTERVAL * 1000;
+        let gone = clock.now().as_millisecond().rem_euclid(length);
+        clock
+            .sleep(Duration::from_millis((length - gone).unsigned_abs()))
+            .await;
+    }
+}
+
 /// Where `bound` listens, for the log.
 fn addresses(bound: &[TcpListener]) -> String {
     let addrs = bound.iter().filter_map(|l| l.local_addr().ok());
@@ -825,6 +854,8 @@ pub(crate) struct Agent {
     http: HttpServer,
     dns: DnsServer,
     process: Process,
+    /// See [`measure`].
+    measuring: JoinHandle<()>,
     /// Logs the line of the start.
     started: Box<dyn FnOnce() + Send>,
 }
@@ -915,12 +946,13 @@ impl Agent {
         });
         let api = Api::new(node.upstream(), Arc::clone(&config), node.gossip());
         let cache = Cache::new(node.upstream(), Arc::clone(&config), env.clone());
-        let process = Process::new(log);
+        let (process, clock) = (Process::new(log), Arc::clone(env.clock()));
         let api = api.with_operate(Arc::new(process.clone()));
         let api = api.with_own(own.clone()).with_cache(cache.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
         let dns = Dns::new(node.upstream(), Arc::clone(&config), env)?.with_cache(cache.clone());
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);
+        let measuring = tokio::spawn(measure(node.gossip(), clock));
         Ok(Self {
             config,
             node,
@@ -929,6 +961,7 @@ impl Agent {
             http,
             dns,
             process,
+            measuring,
             started,
         })
     }
@@ -965,6 +998,9 @@ impl Agent {
             }
             tokio::join!(self.http.shutdown(), self.dns.shutdown());
             self.cache.stop();
+            // It can hold a pool.
+            self.measuring.abort();
+            let _ = self.measuring.await;
             self.own.shutdown().await;
             self.node.shutdown(leave && !asked).await;
         };

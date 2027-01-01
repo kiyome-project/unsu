@@ -40,6 +40,7 @@ unsu-server = { path = "crates/unsu-server" }
 unsu-state = { path = "crates/unsu-state" }
 unsu-structs = { path = "crates/unsu-structs" }
 unsu-sys = { path = "crates/unsu-sys" }
+unsu-telemetry = { path = "crates/unsu-telemetry" }
 unsu-testkit = { path = "crates/unsu-testkit" }
 
 # runtime
