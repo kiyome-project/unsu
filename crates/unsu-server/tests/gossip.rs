@@ -445,6 +445,7 @@ fn a_leaving_server_is_seen_left_and_lagged_events_are_dropped() -> Result {
         let user = GossipEvent::User {
             name: "test".into(),
             payload: b"hook".to_vec(),
+            ltime: 7,
         };
         s1.inject(user.clone());
         tokio::time::sleep(Duration::from_millis(10)).await;

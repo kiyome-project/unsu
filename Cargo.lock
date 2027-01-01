@@ -3237,6 +3237,7 @@ dependencies = [
  "proptest",
  "rcgen",
  "redb",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -3338,6 +3339,7 @@ dependencies = [
  "unsu-agent",
  "unsu-api",
  "unsu-config",
+ "unsu-state",
  "unsu-structs",
 ]
 

@@ -215,7 +215,7 @@ fn new_leader_sends_the_new_leader_event() -> Result {
             loop {
                 match rx.recv().await {
                     // gossip.md §5, server.md §4 step 1
-                    Ok(GossipEvent::User { name, payload }) if name == "consul:new-leader" => {
+                    Ok(GossipEvent::User { name, payload, .. }) if name == "consul:new-leader" => {
                         return payload;
                     }
                     Ok(_) | Err(RecvError::Lagged(_)) => {}

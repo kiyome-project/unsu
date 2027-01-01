@@ -5,6 +5,7 @@ mod alias;
 mod cache;
 mod client;
 mod dial;
+mod events;
 mod files;
 mod local;
 mod look;
@@ -23,6 +24,9 @@ mod upstream;
 
 pub use cache::{Ask, Cache, Control, Figures, Health, Hit, Seen};
 pub use client::{Client, Failed, NO_ADDRESSES};
+pub use events::{
+    Event, Events, List, PAYLOAD_MAX, TooLong, Unclear, check_filters, decode, encode,
+};
 pub use files::check_files;
 pub use local::{
     Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Scripts, Service, Source, Target,

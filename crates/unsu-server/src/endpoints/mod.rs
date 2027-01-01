@@ -6,6 +6,7 @@ mod catalog;
 mod coordinate;
 mod filter;
 mod health;
+mod internal;
 mod kvs;
 mod near;
 mod operator;
@@ -49,6 +50,7 @@ pub use filter::EVALUATOR;
 pub(crate) use filter::{compile, evaluation_ends, keep};
 pub use health::chosen;
 pub(crate) use health::{Instance, many_checked, with_checks};
+pub use internal::USER_EVENT;
 pub(crate) use operator::Transfers;
 pub use operator::autopilot_defaults;
 pub(crate) use read::{LONG_RUN, pause};
@@ -762,6 +764,7 @@ impl Server {
             Request::OperatorFeatureGateSet(r) => self.feature_gate_set(r).await,
             Request::OperatorUsage(r) => Ok(self.usage(r).await?),
             Request::InternalKeyringOperation(r) => Ok(self.keyring_operation(&r.0).await?),
+            Request::InternalEventFire(r) => Ok(self.event_fire(r)?),
         }
     }
 

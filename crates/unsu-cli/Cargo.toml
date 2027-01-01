@@ -32,6 +32,8 @@ tokio-util.workspace = true
 unsu-agent.workspace = true
 unsu-api.workspace = true
 unsu-config.workspace = true
+# `event` reads the patterns as the agents do
+unsu-state.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]

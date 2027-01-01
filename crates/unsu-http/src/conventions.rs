@@ -27,6 +27,7 @@ use unsu_telemetry::metrics;
 
 use crate::budget::Charge;
 use crate::params::{Query, decode};
+use crate::routes::event::FIRE;
 use crate::{Api, ConnInfo};
 
 /// `body` as JSON with Go's numbers.
@@ -202,6 +203,10 @@ pub(crate) fn check_path(config: &Config, req: &Request) -> Result<(), Response>
     let filter = !config.disable_http_unprintable_char_filter;
     if filter && String::from_utf8_lossy(&decoded).contains(unprintable) {
         return Err(StatusCode::BAD_REQUEST.into_response());
+    }
+    // agent-operations.md §3.
+    if path == FIRE.trim_end_matches('/') {
+        return Err(redirect(req, FIRE.to_owned()));
     }
     let clean = clean(path);
     // `*` and an empty path are no paths.

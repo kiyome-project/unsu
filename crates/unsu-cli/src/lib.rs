@@ -9,6 +9,7 @@ mod child;
 pub mod command;
 mod debug;
 mod decode;
+mod event;
 mod feature;
 pub mod flags;
 pub mod global;

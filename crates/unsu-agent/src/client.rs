@@ -622,10 +622,12 @@ impl Client {
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let of_keyring = method == Method::InternalKeyringOperation;
-        // All but the list changes something too, so one server does it, and only once.
+        // All but the list changes something too, so one server does it, and only once. A second one
+        // would send an event once more.
         let changes_keys =
             matches!(&request, Request::InternalKeyringOperation(r) if r.0.operation != "list");
-        let write = method.class() == Class::Write || changes_keys;
+        let write =
+            method.class() == Class::Write || changes_keys || method == Method::InternalEventFire;
         let mut blocking = request.read_options().filter(|o| o.min_query_index > 0);
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));

@@ -34,3 +34,7 @@ Adddresses = "Adddresses"
 # Azure Kubernetes Service, and its command `az aks`: docs/protocol/auto-join.md.
 AKS = "AKS"
 aks = "aks"
+# Names of Unicode scripts and of a category: crates/unsu-state/src/go_regex.rs.
+Nd = "Nd"
+Tham = "Tham"
+Vai = "Vai"

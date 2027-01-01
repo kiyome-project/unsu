@@ -3,6 +3,7 @@
 mod agent;
 mod catalog;
 mod coordinate;
+pub(crate) mod event;
 mod health;
 mod internal;
 mod kv;
@@ -57,6 +58,7 @@ pub(crate) fn router() -> Router<Api> {
         .merge(session::router())
         .merge(coordinate::router())
         .merge(txn::router())
+        .merge(event::router())
         .merge(query::router())
         .merge(operator::router())
         .merge(snapshot::router())

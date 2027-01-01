@@ -557,6 +557,8 @@ pub enum GossipEvent {
         name: String,
         /// The Serf payload.
         payload: Vec<u8>,
+        /// Its time on the clock of the events.
+        ltime: u64,
     },
 }
 
@@ -571,6 +573,7 @@ impl GossipEvent {
             SerfEvent::User(u) => Self::User {
                 name: u.name,
                 payload: u.payload,
+                ltime: u.ltime,
             },
             _ => return None,
         })
@@ -766,6 +769,11 @@ impl<T: Transport> Membership<T> {
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<GossipEvent> {
         self.events.subscribe()
+    }
+
+    /// For [`Self::subscribe`] later; it does not keep the events alive.
+    pub(crate) fn weak_events(&self) -> broadcast::WeakSender<GossipEvent> {
+        self.events.downgrade()
     }
 
     /// Test hook: sends `ev` to the subscribers as the pump does.

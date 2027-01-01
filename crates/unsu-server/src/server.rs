@@ -10,7 +10,7 @@ use std::os::unix::fs::{
 };
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Env, IdGen, Rng};
@@ -51,6 +51,7 @@ use crate::gossip_view::Gossip;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
 use crate::keyring::Turns;
+use crate::leader::Members;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config, log_reports};
 use crate::propose::ProposeError;
 use crate::raft::{
@@ -818,6 +819,8 @@ pub(crate) struct Inner {
     pub(crate) strangers: Mutex<BTreeMap<String, Duration>>,
     /// With [`ServerOptions::pooled`]: what [`Server::may_join`] looks at.
     pub(crate) joining: Option<Joining>,
+    /// The LAN pool, once it runs. Weak: it must be the last to stop (ruling M4d-Q31).
+    pub(crate) lan: OnceLock<Weak<dyn Members>>,
     /// The leadership transfer, if one runs (rulings M4c-Q139, M4d-Q87).
     pub(crate) transfers: watch::Sender<Transfers>,
     /// Held while a transfer looks for a target that answers.
@@ -971,6 +974,7 @@ impl Server {
             health: Mutex::default(),
             strangers: Mutex::default(),
             joining: opts.pooled.then(Joining::default),
+            lan: OnceLock::new(),
             transfers: watch::Sender::default(),
             probing: tokio::sync::Mutex::default(),
             leaving: AtomicBool::new(false),

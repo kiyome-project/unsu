@@ -257,7 +257,7 @@ impl<T: Transport> ServerNode<T> {
         let state = Arc::new(LeaderState::default());
         let lan: Arc<dyn Members> = Arc::clone(membership.lan()) as _;
         server.look_at(&lan);
-        server.keyrings_from(Gossip::new(membership.lan(), membership.wan()));
+        server.keyrings_from(Gossip::new(&membership));
         if let Some(wan) = membership.wan() {
             // Weak: the pools must be the last to stop (ruling M4d-Q31).
             let (wan, dc) = (Arc::downgrade(wan), server.0.config.datacenter.clone());
@@ -362,8 +362,7 @@ impl<T: Transport> ServerNode<T> {
     /// The gossip pools as the agent's routes show them; it keeps neither alive.
     #[must_use]
     pub fn gossip(&self) -> Gossip {
-        let membership = &self.0.membership;
-        Gossip::new(membership.lan(), membership.wan())
+        Gossip::new(&self.0.membership)
     }
 
     /// Why the node must exit, once it must: `retry_join` ran out of attempts (`config.md`

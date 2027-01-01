@@ -19,6 +19,7 @@ kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
 redb.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -32,6 +32,8 @@
 "Txn.Apply response" = "TxnResponse"
 "Operator.FeatureGateGet request" = "FeatureGateGetRequest"
 "Operator.FeatureGateGet response" = "FeatureGateGetResponse"
+"Internal.EventFire request" = "EventFireRequest"
+"Internal.EventFire response" = "QueryMeta"
 # Phase 1 M2 task 6: the other routes of ../rpc.md section 5.1.
 "Status.Leader request" = "DCSpecificRequest"
 "Status.Leader response" = "string"

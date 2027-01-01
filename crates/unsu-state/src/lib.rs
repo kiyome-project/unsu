@@ -25,6 +25,7 @@ mod coordinate;
 mod data;
 mod error;
 mod gates;
+mod go_regex;
 mod kv;
 mod metadata;
 mod query;
@@ -39,6 +40,7 @@ pub use changes::{Changes, NodeChange, Object, changes};
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::{INSERTING_NODE, StateError};
 pub use gates::{FEATURE_GATES_STATE, FeatureGates};
+pub use go_regex::go_regex;
 pub use kv::KvRead;
 pub use query::{EXPANSION_GROWTH_MAX, expand_query};
 pub use restore::{

@@ -12,9 +12,11 @@ use kiyome_gossip::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::sync::broadcast;
 use unsu_structs::AgentMember;
 
 use crate::endpoints::{compile, evaluation_ends, keep};
+use crate::gossip::{GossipEvent, Membership};
 use crate::offload::{Kind, Permit, offload_on};
 
 type Keys<'a> = Pin<Box<dyn Future<Output = Result<KeyReport, PoolError>> + Send + 'a>>;
@@ -131,20 +133,28 @@ pub struct Own {
 pub struct Gossip {
     lan: Option<Weak<dyn View>>,
     wan: Option<Weak<dyn View>>,
+    events: Option<broadcast::WeakSender<GossipEvent>>,
 }
 
 impl Gossip {
-    /// The view of the pools `lan` and `wan`.
+    /// The view of the pools of `membership`.
     #[must_use]
-    pub fn new<T: Transport>(lan: &Arc<Pool<T>>, wan: Option<&Arc<Pool<T>>>) -> Self {
+    pub fn new<T: Transport>(membership: &Membership<T>) -> Self {
         let weak = |pool: &Arc<Pool<T>>| -> Weak<dyn View> {
             let pool: Weak<Pool<T>> = Arc::downgrade(pool);
             pool
         };
         Self {
-            lan: Some(weak(lan)),
-            wan: wan.map(weak),
+            lan: Some(weak(membership.lan())),
+            wan: membership.wan().map(weak),
+            events: Some(membership.weak_events()),
         }
+    }
+
+    /// The events of the LAN pool from now on, while it runs.
+    #[must_use]
+    pub fn events(&self) -> Option<broadcast::Receiver<GossipEvent>> {
+        Some(self.events.as_ref()?.upgrade()?.subscribe())
     }
 
     /// To be held over an `await` only by who ends before the pools do, as the requests of the HTTP API: a
@@ -435,6 +445,7 @@ mod tests {
         let gossip = Gossip {
             lan: Some(Arc::downgrade(&view)),
             wan: Some(Arc::downgrade(&view)),
+            events: None,
         };
         let noted = || std::mem::take(&mut *pool.0.lock().unwrap());
         let ask = |filter: Option<&'static str>| {

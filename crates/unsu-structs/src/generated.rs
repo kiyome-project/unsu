@@ -2125,6 +2125,102 @@ impl GoZero for EnvoyExtension {
     }
 }
 
+/// Go `EventFireRequest`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct EventFireRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `Payload`, Go type `[]byte`.
+    #[serde(rename = "Payload")]
+    pub payload: Option<Bytes>,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for EventFireRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("EventFireRequest", 15)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("Payload", &self.payload)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for EventFireRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.name.is_go_zero()
+            && self.payload.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
 /// Go `ExposeConfig` (`connect_proxy_config.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -8798,6 +8894,7 @@ pub fn reencode_msgpack(
         "DeregisterRequest" => go::<DeregisterRequest>(bytes),
         "DirEntry" => go::<DirEntry>(bytes),
         "EnvoyExtension" => go::<EnvoyExtension>(bytes),
+        "EventFireRequest" => go::<EventFireRequest>(bytes),
         "ExposeConfig" => go::<ExposeConfig>(bytes),
         "ExposePath" => go::<ExposePath>(bytes),
         "FeatureGate" => go::<FeatureGate>(bytes),

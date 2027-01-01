@@ -62,6 +62,15 @@ fields = [
   { embedded = true, type = "QueryOptions" },
 ]
 
+[types.EventFireRequest]
+evidence = "Internal.EventFire request (../events.md section 2.5; fixtures/server/m14/logs/f2rpc-1.txt): flattened query options plus Datacenter, Name, Payload; the name was chosen here. The reply is QueryMeta alone"
+fields = [
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "Payload", wire = "Payload", type = "[]byte", evidence = "the event in msgpack, as it goes to the gossip pool; taken as raw too" },
+  { embedded = true, type = "QueryOptions" },
+]
+
 [types.FeatureGateGetRequest]
 evidence = "Operator.FeatureGateGet request (Seq 2, 3): flattened query options plus Datacenter, Name, Node, NodeMetaFilters, PeerName, Source"
 fields = [
