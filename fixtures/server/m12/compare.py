@@ -142,7 +142,21 @@ def facts(path):
     return out
 
 
-def ages(path, server):
+def fits(age, gone, last, ago, noleader):
+    """Whether an `Age` is right `gone` seconds after the end of a server, `ago` seconds after the last event."""
+    if last == "back":
+        # It tries again after 30 s at most, and a server is looked at as often, and again 5 s later.
+        return age == 0 or near(age, gone) and ago < 40
+    if noleader:
+        # The server that is left is looked at every 30 s, with 10 s for its answer, whatever feeds the entry (M12-Q25).
+        return near(age, gone) or age <= gone < 45
+    if last == "STOP":
+        # Gossip finds that after some 12 s. It counts from the question of the last look that was answered, which a server that starts can hold for 10 s.
+        return gone - 15 < age < gone + 45
+    return near(age, gone)
+
+
+def ages(path):
     """What is wrong with the `Age` of unsu by the log's own times (M12-Q1): 0 while the agent follows, and without contact the time since the server ended. What is kept counts from its question."""
     lines = [line.rstrip("\n") for line in open(path)]
     events = [(float(m[1]), "back" if m[3] or m[2] == "CONT" else m[2]) for m in (re.match(r" *([\d.]+) (?:=== (KILL|STOP|CONT) to|   .*(leads again|a leader again))", x) for x in lines) if m]
@@ -162,22 +176,13 @@ def ages(path, server):
         if what.startswith(("query/", "catalog/datacenters")):
             right, lost = near(age, end - asked[what]), asked[what]
         else:
-            # The first end of a server since it was last seen to follow.
-            lost = next((t for t, e in events if e != "back" and follows.get(what, 0) < t <= end), end)
-            gone, last = end - lost, [(t, e) for t, e in events if t <= end][-1:]
-            right = near(age, gone)
-            if not last or last[0][1] == "back":
-                # It tries again after 30 s at most, and a subscription looks for a leader as often.
-                right = age == 0 or right and end - last[0][0] < 35
-            elif "noleader" in path:
-                # The server that is left says nothing of it: 80 s for a subscription, and for a request its time, 5 min 19 s, after which the answer says it. A server of Consul says how it was as
-                # the request came, so there it can be two (M12-Q23).
-                unaware = 85 if "health/" in what and "blocking-query" not in line else 325 if server == "unsu" else 645
-                right = right or age <= gone and gone < unaware
-            elif last[0][1] == "STOP":
-                # Gossip finds that after some 12 s.
-                right = right or gone - 15 < age < gone
-            if age == 0 and (not last or last[0][1] == "back"):
+            # The first end of a server since it was last seen to follow, or one after the server was back, as it can have followed unseen.
+            before = [(t, e) for t, e in events if t <= end]
+            ends = [t for i, (t, e) in enumerate(before) if e != "back" and t > follows.get(what, 0) and (i == 0 or before[i - 1][1] == "back" or before[i - 1][0] <= follows.get(what, 0))]
+            last = before[-1] if before else (end, "back")
+            lost = ends[0] if ends else end
+            right = any(fits(age, end - t, last[1], end - last[0], "noleader" in path) for t in ends or [end])
+            if age == 0 and last[1] == "back":
                 follows[what] = end
         if not right:
             wrong.append(f"{os.path.basename(path)}: {line[:60].strip()}: Age {age} cannot be right" + (f", {end - lost:.0f} s after the end" if lost < end else ""))
@@ -198,7 +203,7 @@ def main(server, cases):
     full = not cases  # an entry may belong to a case that is left out
     cases = cases or sorted({f.rsplit("-", 1)[0] for f in os.listdir(HERE + "/logs")})
     for case in cases:
-        broken += ages(f"{logs}/{case}-1.txt", server) if case in ("d1gone", "d1noleader") else []
+        broken += ages(f"{logs}/{case}-1.txt") if case in ("d1gone", "d1noleader") else []
         ours, theirs = facts(f"{logs}/{case}-1.txt"), [facts(f"{HERE}/logs/{case}-{i}.txt") for i in (1, 2)]
         for key in [k for k in dict.fromkeys([*theirs[0], *ours]) if k in ours or k in theirs[1]]:
             got = ours.get(key) or {"line": "none"}

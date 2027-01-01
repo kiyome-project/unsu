@@ -33,7 +33,7 @@ both @ d1gone|d1noleader @ s (without a (server|leader)|with a server that hangs
 both @ d1gone @ the server is back .*/service @ Age @ 0 @ \d+ @ Q1: what has not tried again yet still counts, for 30 s at most (compare.py looks at the number) (not in each run)
 both @ d1gone @ server is back.*(max-age|must-revalidate) @ answer @ 200 HIT @ 200 MISS @ Q3: what has no contact yet asks a server (not in each run)
 both @ d1noleader @ without a leader.*catalog/service/.*(max-age|must-revalidate) @ answer @ 200 HIT @ 200 MISS @ Q3: it is too old, and the server that is left answers (not in each run)
-both @ d1noleader @ (600 s without a leader.*catalog/) @ leader @ true @ false @ Q1: the blocking call came back from a server without a leader (not in each run)
+both @ d1noleader @ without a leader.*catalog/ @ leader @ true @ false @ Q25: the age counts, so a server is asked or was, and it says that it has no leader (not in each run)
 
 both @ d1gone @ 0.5 s without a server .*(max-age=0|must-revalidate) @ took @ 0.0\d @ .* @ Q2: it asks a server before it takes the old answer
 

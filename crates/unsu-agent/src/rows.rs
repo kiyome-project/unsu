@@ -195,6 +195,11 @@ impl Staged {
         &self.shown
     }
 
+    /// Whether a snapshot is under way.
+    pub fn is_partial(&self) -> bool {
+        self.next.is_some()
+    }
+
     /// About what all takes in memory.
     pub fn size(&self) -> usize {
         self.shown.size + self.next.as_ref().map_or(0, |rows| rows.size)

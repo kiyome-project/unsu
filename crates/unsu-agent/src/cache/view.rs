@@ -13,7 +13,7 @@ use unsu_structs::{CheckServiceNode, IndexedCheckServiceNodes, ServiceSpecificRe
 
 use super::{
     Account, Arc, Ask, BYTES, Cache, Content, Duration, Entries, Entry, FOLLOWING, Failed, Held,
-    Hit, Inner, Instant, Key, Mutex, OVERHEAD, Places, RawReply, Request, SocketAddr, State,
+    Hit, Inner, Instant, Key, Meta, Mutex, OVERHEAD, Places, RawReply, Request, SocketAddr, State,
     Streams, Told, Weak, after_error, decode_request, ever_longer, fresh, key, lock, name, random,
     sleep, sleep_until, wait_time, waiting, watch,
 };
@@ -157,13 +157,16 @@ impl Content for Viewed {
         let bytes = reply.len();
         let found: IndexedCheckServiceNodes = reply.decode(&permit)?;
         let rows = permit.run(|| Rows::of(found.nodes.unwrap_or_default(), found.index, bytes));
-        let (known_leader, contact) = (found.known_leader, found.last_contact);
+        let meta = Meta {
+            index: found.index,
+            known_leader: found.known_leader,
+            last_contact: found.last_contact,
+        };
         if rows.size > VIEW || !entry.has_room(cache, rows.size) {
             cache.has_no_room(&entry.key);
             // unsu text
             return Err("the cache has no room for the service".to_owned().into());
         }
-        let contact = if known_leader { 0 } else { contact };
         Ok(State {
             index: rows.index,
             body: Self {
@@ -171,9 +174,8 @@ impl Content for Viewed {
                 streamed: false,
             },
             asked_at,
-            contact: Duration::from_nanos(u64::try_from(contact).unwrap_or_default()),
-            // As in `Inner::state`.
-            since: (!known_leader).then(Instant::now),
+            since: meta.since(),
+            is_unsure: meta.is_unsure(),
         })
     }
 
@@ -195,6 +197,11 @@ impl Content for Viewed {
         let was_empty = std::mem::replace(&mut place.is_empty, is_empty);
         views.empty = views.empty + usize::from(is_empty) - usize::from(was_empty);
         was_empty || views.empty <= EMPTY || views.remove_oldest_empty()
+    }
+
+    fn keep(entry: &Entry<Self>) {
+        // The room is that of the new ones.
+        lock(&entry.held).resize(entry.size() + entry.kept_size(), usize::MAX);
     }
 
     async fn follow(entry: &mut Entry<Self>) {
@@ -355,9 +362,21 @@ impl Source {
 }
 
 impl Entry<Viewed> {
+    /// What an entry takes without rows.
+    fn size(&self) -> usize {
+        self.key.1.len() + OVERHEAD
+    }
+
+    /// The size of the rows that stay beside those of a server without a leader.
+    fn kept_size(&self) -> usize {
+        let told = self.told.borrow();
+        let kept = told.state.as_ref().filter(|_| told.is_kept);
+        kept.map_or(0, |state| state.body.rows.size)
+    }
+
     /// Whether there is room for rows of this size, which this entry then has.
     fn has_room(&self, cache: &Inner, size: usize) -> bool {
-        let size = size + self.key.1.len() + OVERHEAD;
+        let size = size + self.size();
         cache.grow(|| lock(&self.held).resize(size, BYTES))
     }
 
@@ -366,7 +385,7 @@ impl Entry<Viewed> {
         let is_there = self
             .told
             .send_if_modified(|told| told.state.take().is_some());
-        lock(&self.held).resize(self.key.1.len() + OVERHEAD, BYTES);
+        lock(&self.held).resize(self.size(), BYTES);
         is_there
     }
 
@@ -397,6 +416,8 @@ impl Entry<Viewed> {
         let mut out = reading.out_of_contact();
         let mut is_new = true;
         let mut why = None;
+        let mut heard = Instant::now();
+        reading.tells();
         loop {
             let Some(cache) = self.cache.upgrade() else {
                 return Why::NoRoom;
@@ -419,18 +440,28 @@ impl Entry<Viewed> {
                 next = reading.next() => next,
                 Ok(()) = out.changed() => {
                     let since = *out.borrow_and_update();
-                    self.told.send_modify(|told| {
-                        if let Some(state) = &mut told.state {
-                            state.since = since;
-                        }
+                    // The server has a leader again: its own rows are right.
+                    self.told.send_if_modified(|told| {
+                        is_new = since.is_none() && std::mem::take(&mut told.is_kept);
+                        !is_new && told.sees(since)
                     });
                     continue;
                 }
+                // "Forget all", and then nothing.
+                () = sleep_until(heard + SILENT), if staged.is_partial() => {
+                    self.told.send_modify(|told| told.break_off(heard));
+                    // unsu text
+                    return Lost::Again("the snapshot stopped".to_owned()).into();
+                }
             };
+            heard = Instant::now();
             // All that is there, so that a change in several messages is one.
             for taken in 1.. {
                 match next.map(|event| staged.take(event)) {
-                    Ok(Took::Whole) => is_new = true,
+                    Ok(Took::Whole) => {
+                        is_new = true;
+                        reading.tells();
+                    }
                     Ok(Took::More) => {}
                     Ok(Took::Bad(bad)) => why = Some(Lost::Again(bad.to_owned()).into()),
                     Err(lost) => why = Some(lost.into()),
@@ -460,27 +491,35 @@ impl Entry<Viewed> {
     /// snapshot.
     fn fits(&self, cache: &Inner, staged: &mut Staged) -> bool {
         staged.largest() <= VIEW
-            && (self.has_room(cache, staged.size())
+            && (self.has_room(cache, staged.size() + self.kept_size())
                 || staged.forget() && self.forget() && self.has_room(cache, staged.size()))
     }
 
     fn show_rows(&self, cache: &Inner, rows: Rows, since: Option<Instant>) -> bool {
-        let index = rows.index;
+        let (index, size) = (rows.index, rows.size);
         let before = self.told.borrow().state.as_ref().map(|state| state.index);
-        // As in `follow_by_calls`.
-        if before.is_some_and(|before| index < before) && index > 1 {
-            cache.index_fell();
-        }
-        let state = State {
+        let mut state = State {
             body: Viewed {
                 rows,
                 streamed: true,
             },
             index,
             asked_at: Instant::now(),
-            contact: Duration::ZERO,
             since,
+            is_unsure: false,
         };
+        let mut is_taken = true;
+        self.told.send_if_modified(|told| {
+            is_taken = told.takes(&mut state);
+            false
+        });
+        if !is_taken && self.has_room(cache, size + self.kept_size()) {
+            return true;
+        }
+        // As in `follow_by_calls`.
+        if is_taken && before.is_some_and(|before| index < before) && index > 1 {
+            cache.index_fell();
+        }
         Viewed::show(self, state)
     }
 
@@ -983,6 +1022,7 @@ mod tests {
                 say(respond, whole(20, &name, 82));
             }
         });
+        servers.with(|w| w.leaders.insert("c".into()));
         let cache = cache_of(servers.client(&["a", "b", "c"]), "");
         let names: Vec<_> = (0..300).map(|i| format!("s{i}")).collect();
         for name in &names {
@@ -1155,6 +1195,311 @@ mod tests {
             let now = get(&cache, of("web"), Ask::default(), true).await;
             assert_eq!(now, Ok((From::Stream, 9, vec![80], NOW)));
         }
+    }
+
+    /// The ports and the age that a reader of `web` gets.
+    async fn seen(cache: &Cache) -> (Vec<i64>, Duration) {
+        let (.., ports, hit) = get(cache, of("web"), Ask::default(), true).await.unwrap();
+        let age = match hit {
+            Hit::Hit { age } => age,
+            Hit::Miss => Duration::ZERO,
+        };
+        (ports, age)
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_new_view_knows_since_when_its_server_has_no_leader() {
+        for one_leads in [false, true] {
+            let servers = Servers::new(|name, respond| say(respond, whole(5, &name, 70)));
+            servers.with(|w| {
+                let cut = Instant::now() - S * 600;
+                w.leaders.clear();
+                w.led = ["a", "b"].map(|s| (s.to_owned(), cut)).into();
+                if one_leads {
+                    w.leaders.insert("b".into());
+                }
+            });
+            let cache = cache_of(servers.client(&["a", "b"]), "");
+            let start = Instant::now();
+            while start.elapsed() < S * 100 {
+                let (ports, age) = seen(&cache).await;
+                assert_eq!(ports, [70]);
+                let right = if one_leads {
+                    age.is_zero()
+                } else {
+                    age + S / 10 >= S * 600 + start.elapsed()
+                };
+                assert!(right, "{age:?} after {:?}", start.elapsed());
+                sleep(S).await;
+            }
+            let wants = if one_leads { "b" } else { "a" };
+            assert_eq!(servers.with(|w| w.opened.clone()), [wants]);
+        }
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn older_rows_of_a_server_without_a_leader_replace_none() {
+        let is_old = Arc::new(Mutex::new(false));
+        let old = Arc::clone(&is_old);
+        let servers = Servers::new(move |name, respond| {
+            let (index, port) = if *old.lock().unwrap() {
+                (5, 70)
+            } else {
+                (9, 80)
+            };
+            say(respond, whole(index, &name, port));
+        });
+        let cache = cache_of(servers.client(&["a", "b"]), "");
+        assert_eq!(seen(&cache).await.0, [80]);
+        sleep(S * 100).await;
+        *is_old.lock().unwrap() = true;
+        servers.with(|w| {
+            w.leaders.clear();
+            w.led.insert("b".into(), Instant::now() - S * 600);
+            w.down.insert("a".into());
+        });
+        let lost = Instant::now();
+        while lost.elapsed() < S * 200 {
+            sleep(S).await;
+            let (ports, age) = seen(&cache).await;
+            assert_eq!(ports, [80], "{:?}", lost.elapsed());
+            assert!(age + S >= lost.elapsed(), "{age:?} {:?}", lost.elapsed());
+            assert!(age <= lost.elapsed() + S, "{age:?} {:?}", lost.elapsed());
+        }
+        assert_eq!(servers.with(|w| w.opened.clone()), ["a", "b"]);
+        // Both are counted, and the older ones are right once their server has a leader.
+        let held = cache.figures().bytes;
+        servers.with(|w| w.leaders.insert("b".into()));
+        sleep(S * 31).await;
+        assert_eq!(seen(&cache).await, (vec![70], Duration::ZERO));
+        assert!(cache.figures().bytes < held);
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_breaks_forgets_no_bad_look() {
+        let servers = Servers::new(|name, respond| say(respond, whole(9, &name, 80)));
+        let client = servers.client(&["a", "b"]);
+        let cache = cache_of(client.clone(), "");
+        seen(&cache).await;
+        sleep(S * 91).await;
+        // The leader goes, one look sees it, and then the connection breaks.
+        servers.with(|w| w.leaders.clear());
+        let lost = Instant::now();
+        sleep(S * 55).await;
+        servers.with(|w| w.down.extend(["a", "b"].map(str::to_owned)));
+        sleep(S * 40).await;
+        let (_, age) = seen(&cache).await;
+        assert!(age + S >= lost.elapsed(), "{age:?} {:?}", lost.elapsed());
+
+        // Gossip finds a silent server before the PING does: nobody knows since when it is.
+        let servers = Servers::new(|name, respond| say(respond, whole(9, &name, 80)));
+        let client = servers.client(&["a", "b"]);
+        let cache = cache_of(client.clone(), "");
+        seen(&cache).await;
+        sleep(S * 91).await;
+        servers.with(|w| w.silent.extend(["a", "b"].map(str::to_owned)));
+        let lost = Instant::now();
+        sleep(S * 20).await;
+        client.known(&["b"]);
+        sleep(S / 10).await;
+        let (_, age) = seen(&cache).await;
+        assert!(age + S >= lost.elapsed(), "{age:?} {:?}", lost.elapsed());
+    }
+
+    /// Servers that send 80, and 81 each time that they are told to.
+    fn change_by(change: &Arc<Notify>) -> Servers {
+        let comes = Arc::clone(change);
+        Servers::new(move |name, respond| {
+            let comes = Arc::clone(&comes);
+            let mut body = answer(respond);
+            tokio::spawn(async move {
+                put(&mut body, whole(9, &name, 80)).await;
+                comes.notified().await;
+                let of = instance(&name, 81);
+                let own = of.service.as_ref().unwrap();
+                let health = ServiceHealth::present(of.node.as_ref().unwrap(), own, []);
+                let event = Event {
+                    index: 10,
+                    payload: Some(Payload::Health(health.into())),
+                };
+                put(&mut body, framed(&event).into()).await;
+                hold(body);
+            });
+        })
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_is_back_has_its_age_until_it_caught_up() {
+        // Wherever the looks fall.
+        for after in 0..31 {
+            let change = Arc::new(Notify::new());
+            let servers = change_by(&change);
+            let cache = cache_of(servers.client(&["a"]), "");
+            seen(&cache).await;
+            servers.with(|w| w.leaders.clear());
+            sleep(S * (60 + after)).await;
+            // It has heard from the leader, and then knows it, and has what it missed 3 s later.
+            servers.with(|w| w.led.insert("a".into(), Instant::now()));
+            sleep(S / 2).await;
+            servers.with(|w| w.leaders.insert("a".into()));
+            for _ in 0..30 {
+                let (ports, age) = seen(&cache).await;
+                assert_eq!(ports, [80]);
+                assert!(age >= S * 60, "{age:?}, {after}");
+                sleep(S / 10).await;
+            }
+            change.notify_one();
+            sleep(S * 7).await;
+            assert_eq!(seen(&cache).await, (vec![81], Duration::ZERO), "{after}");
+        }
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_was_cut_off_too_has_an_age_until_it_caught_up() {
+        let change = Arc::new(Notify::new());
+        let servers = change_by(&change);
+        let cache = cache_of(servers.client(&["a", "b"]), "");
+        seen(&cache).await;
+        sleep(S * 31).await;
+        servers.with(|w| w.silent.extend(["a", "b"].map(str::to_owned)));
+        sleep(S * 60).await;
+        // The agent comes to b for the first time, which has a leader again, and what it missed 3 s later.
+        servers.with(|w| {
+            w.silent.remove("b");
+        });
+        let back = Instant::now();
+        while servers.with(|w| !w.opened.contains(&"b".to_owned())) {
+            sleep(S / 10).await;
+            assert!(back.elapsed() < S * 60);
+        }
+        for _ in 0..30 {
+            let (ports, age) = seen(&cache).await;
+            assert_eq!(ports, [80]);
+            assert!(age >= S * 60, "{age:?}");
+            sleep(S / 10).await;
+        }
+        // For a and for b.
+        change.notify_waiters();
+        sleep(S * 7).await;
+        assert_eq!(seen(&cache).await, (vec![81], Duration::ZERO));
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_few_good_seconds_between_two_failures_count() {
+        for falls_silent in [false, true] {
+            let change = Arc::new(Notify::new());
+            let servers = change_by(&change);
+            let cache = cache_of(servers.client(&["a"]), "");
+            seen(&cache).await;
+            sleep(S * 31).await;
+            servers.with(|w| w.leaders.clear());
+            sleep(S * 91).await;
+            assert!(seen(&cache).await.1 > S * 30);
+            // Well for 6 s, in which no regular look falls.
+            servers.with(|w| w.leaders.insert("a".into()));
+            change.notify_one();
+            sleep(S * 6).await;
+            let well = Instant::now();
+            servers.with(|w| {
+                if falls_silent {
+                    w.silent.insert("a".into());
+                } else {
+                    w.leaders.clear();
+                }
+            });
+            sleep(S * 90).await;
+            let (ports, age) = seen(&cache).await;
+            assert_eq!(ports, [81]);
+            let since = well.elapsed();
+            assert!(
+                age + S >= since && age <= since + S * 6,
+                "{age:?} {since:?}"
+            );
+        }
+    }
+
+    // req: CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_new_snapshot_that_stops_ends_the_stream() {
+        let begun = Arc::new(Mutex::new(0));
+        let count = Arc::clone(&begun);
+        let servers = Servers::new(move |name, respond| {
+            let first = {
+                let mut count = count.lock().unwrap();
+                *count += 1;
+                *count == 1
+            };
+            let mut body = answer(respond);
+            tokio::spawn(async move {
+                put(&mut body, whole(9, &name, 80)).await;
+                if first {
+                    sleep(S * 100).await;
+                    let anew = Event {
+                        index: 0,
+                        payload: Some(Payload::StartAnew(true)),
+                    };
+                    put(&mut body, framed(&anew).into()).await;
+                    put(&mut body, one(20, &name, 81, 0).into()).await;
+                }
+                hold(body);
+            });
+        });
+        let cache = cache_of(servers.client(&["a"]), "");
+        seen(&cache).await;
+        sleep(S * 129).await;
+        assert_eq!(seen(&cache).await, (vec![80], Duration::ZERO));
+        assert_eq!(*begun.lock().unwrap(), 1);
+        sleep(S * 3).await;
+        assert_eq!(*begun.lock().unwrap(), 2);
+        assert_eq!(seen(&cache).await, (vec![80], Duration::ZERO));
+    }
+
+    // req: CACHE-001, CACHE-002 (ruling M12-Q25)
+    #[tokio::test(start_paused = true)]
+    async fn a_server_in_use_is_looked_at_once_in_30_s() {
+        // Streams, and calls that feed views: whoever uses it.
+        let servers = Servers::new(|name, respond| {
+            if name.starts_with('s') {
+                say(respond, whole(9, &name, 80));
+            } else {
+                refuse(respond, "12");
+            }
+        });
+        let cache = cache_of(servers.client(&["a", "b"]), "");
+        for i in 0..50 {
+            for name in [format!("s{i}"), format!("c{i}")] {
+                tell(&servers, &name, 9, 80);
+                cache.watch(&of(&name));
+            }
+        }
+        sleep(S * 600).await;
+        let looks = servers.with(|w| w.looks.clone());
+        assert!(looks["a"] <= 22, "{looks:?}");
+        assert_eq!(looks.get("b"), None);
+        // Not more often without a leader, but for the second look.
+        servers.with(|w| {
+            w.looks.clear();
+            w.leaders.clear();
+            w.health
+                .values_mut()
+                .for_each(|said| said.known_leader = false);
+        });
+        sleep(S * 600).await;
+        let looks = servers.with(|w| w.looks.clone());
+        assert!(looks.values().all(|n| (19..=23).contains(n)), "{looks:?}");
+        assert_eq!(looks.len(), 2);
+        // Nobody uses it any more.
+        drop(cache);
+        sleep(S * 400).await;
+        let before = servers.with(|w| w.looks["a"]);
+        sleep(S * 400).await;
+        assert_eq!(servers.with(|w| w.looks["a"]), before);
     }
 
     // req: CACHE-002 (ruling M12-Q18)
