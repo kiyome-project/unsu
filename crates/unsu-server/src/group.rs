@@ -16,7 +16,8 @@ use std::fs;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Rng};
@@ -28,6 +29,7 @@ use unsu_rpc::{GROUP_LEN, Group, group_hex, group_id};
 
 use crate::gossip::{GROUP_TAG, MemberView};
 use crate::leader::Members;
+use crate::offload::in_place;
 use crate::raft::{logged, sync_dir};
 use crate::reconcile::{ServerMember, server_member};
 use crate::server::write_aside;
@@ -39,8 +41,10 @@ use crate::{Server, StartError};
 pub(crate) struct GroupFile {
     path: Arc<Path>,
     group: Group,
-    /// Whether the file holds the ID. Held while the file is written.
-    stored: Arc<Mutex<bool>>,
+    /// Whether the file holds the ID.
+    stored: Arc<AtomicBool>,
+    /// Held while the file is written and synced: wait for it in [`in_place`] only.
+    writing: Arc<Mutex<()>>,
     /// See [`GroupFile::proposal`].
     drawn: Arc<OnceLock<[u8; GROUP_LEN]>>,
 }
@@ -80,7 +84,8 @@ impl GroupFile {
         Self {
             path: Arc::from(path),
             group,
-            stored: Arc::new(Mutex::new(stored)),
+            stored: Arc::new(AtomicBool::new(stored)),
+            writing: Arc::default(),
             drawn: Arc::default(),
         }
     }
@@ -98,11 +103,7 @@ impl GroupFile {
 
     /// Whether the ID is known and in the file.
     pub(crate) fn stored(&self) -> bool {
-        *self.lock()
-    }
-
-    fn lock(&self) -> MutexGuard<'_, bool> {
-        self.stored.lock().unwrap_or_else(PoisonError::into_inner)
+        self.stored.load(Ordering::SeqCst)
     }
 
     /// Draws a new ID and stores it, in place of a file that is there: for the founder of a
@@ -142,13 +143,15 @@ impl GroupFile {
         if self.stored() {
             return Ok(());
         }
-        let mut stored = self.lock();
-        if let Some(id) = self.group.get() {
-            write_aside(&self.path, format!("{}\n", group_hex(&id)).as_bytes())?;
-            self.sync()?;
-            *stored = true;
-        }
-        Ok(())
+        in_place(|| {
+            let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(id) = self.group.get() {
+                write_aside(&self.path, format!("{}\n", group_hex(&id)).as_bytes())?;
+                self.sync()?;
+                self.stored.store(true, Ordering::SeqCst);
+            }
+            Ok(())
+        })
     }
 
     /// Syncs the directory of the file.

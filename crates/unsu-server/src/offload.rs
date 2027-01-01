@@ -47,17 +47,24 @@ impl Permit {
 
     /// Runs `work`, long work off the runtime's threads. Until it ends, nothing else in the same
     /// task runs.
-    ///
-    /// A current-thread runtime, as the tests on turmoil have it, has no other thread to go on
-    /// with: there `work` runs as it is.
     pub fn run<T>(&self, work: impl FnOnce() -> T) -> T {
-        let elsewhere =
-            self.is_long() && Handle::current().runtime_flavor() != RuntimeFlavor::CurrentThread;
-        if elsewhere {
-            tokio::task::block_in_place(work)
+        if self.is_long() {
+            in_place(work)
         } else {
             work()
         }
+    }
+}
+
+/// Runs `work` here while the tasks of this worker go on at another thread: for what waits for a
+/// disk, or for a lock that is held meanwhile.
+///
+/// A current-thread runtime, as the tests on turmoil have it, has no other thread to go on with:
+/// there, and outside a runtime, `work` runs as it is.
+pub(crate) fn in_place<T>(work: impl FnOnce() -> T) -> T {
+    match Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
+        _ => work(),
     }
 }
 
