@@ -13,8 +13,6 @@
 mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kiyome_codec::Value;
@@ -1252,20 +1250,6 @@ fn cleanup_pending_at_a_transfer_runs_on_the_new_leader() {
 // req: RFT-005, RFT-006
 #[test]
 fn subsystems_wait_for_a_transfer_that_fails_and_then_go_on() {
-    // Another voter may call its own election at the very end of the bound. `rpc`'s pool is per
-    // thread, and does not outlive its simulation.
-    let run = |_| {
-        std::thread::spawn(a_failed_transfer_ends_with_the_same_leader)
-            .join()
-            .unwrap()
-    };
-    assert!((0..4).any(run));
-}
-
-/// `false` when another voter won an election first.
-fn a_failed_transfer_ends_with_the_same_leader() -> bool {
-    let same = Arc::new(AtomicBool::new(true));
-    let kept = Arc::clone(&same);
     let mut sim = sim(240);
     let opts = NodeOpts {
         n: 5,
@@ -1277,6 +1261,8 @@ fn a_failed_transfer_ends_with_the_same_leader() -> bool {
         let (leader, followers) = up(&c).await?;
         health_until(leader, false, 8 * INTERVAL, all_healthy(5)).await?;
         let (live, dead) = (followers[0], followers[3]);
+        let others =
+            [(0, 1), (0, 2), (1, 2)].map(|(a, b)| (host(followers[a]), host(followers[b])));
         let session = create_session(leader, &host(leader)).await?;
         tokio::time::sleep(Duration::from_secs(12)).await;
         let s = c.server(leader).unwrap();
@@ -1289,7 +1275,11 @@ fn a_failed_transfer_ends_with_the_same_leader() -> bool {
         });
         wait_until("the pause", || s.transferring()).await?;
         c.crash(dead);
-        // The others call no election before the bound: their timers are the lease and 5 to 10 s.
+        // The timers of the others are the lease and 5 to 10 s, so one can end just before the bound
+        // or the first heartbeat after it. Each then has its own vote and the leader's: 2 of 5.
+        for (a, b) in others.clone() {
+            turmoil::hold(a, b);
+        }
         let start = Instant::now();
         while s.transferring() {
             let done = work_done(&c, leader, &session, &host(live), dead);
@@ -1302,13 +1292,14 @@ fn a_failed_transfer_ends_with_the_same_leader() -> bool {
             "{:?}",
             start.elapsed()
         );
-        let answer = transfer.await?.unwrap_err();
-        if answer.starts_with("leadership transfer: another server leads") {
-            kept.store(false, Ordering::SeqCst);
-            return Ok(());
+        assert_eq!(transfer.await?.unwrap_err(), "leadership transfer timeout");
+        // Two heartbeat intervals.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        for (a, b) in others {
+            turmoil::release(a, b);
         }
-        assert_eq!(answer, "leadership transfer timeout");
-        assert_eq!(c.leader(&[leader, live]), Some(leader));
+        // One that was asking the others shows no leader until it has their answers.
+        assert_eq!(c.wait_leader(&[leader, live]).await?, leader);
         // server.md §10: autopilot's tick is 10 s; the first one may read health of the pause.
         within(Duration::from_secs(21), "the pending work", || {
             work_done(&c, leader, &session, &host(live), dead) == [true; 4]
@@ -1316,7 +1307,6 @@ fn a_failed_transfer_ends_with_the_same_leader() -> bool {
         .await
     });
     cc.run(&mut sim);
-    same.load(Ordering::SeqCst)
 }
 
 // req: RFT-005, RFT-004
