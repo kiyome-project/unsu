@@ -23,7 +23,7 @@ use crate::snapshot::{one_file, open, read};
 #[command(
     after_help = "No server is asked, and nothing is shown of a file that is cut or damaged. Private keys, \
                   tokens and passwords are shown as `hidden`: who needs them has the file. So are the \
-                  headers and the body of a check, and the user and the query of a URL. In free maps, such \
+                  headers and the body of a check, and what follows the `?` of a URL, or all of one with an `@`. In free maps, such \
                   as the metadata or the config of a proxy or a CA, only what has the name of a secret is \
                   hidden, and the arguments of a script are shown as they are. KV entries, sessions and prepared queries come without what is in them, as with Consul; `inspect` \
                   shows the names of keys. Of a type that unsu does not know only the size is shown."
@@ -196,61 +196,34 @@ fn hide(value: &mut Value, secret: bool) {
     }
 }
 
-/// `text` without the user, the values of the query and the fragment of each URL in it; `None` if it
-/// has none. An output of a check can hold one amid other words.
+/// `text` with `hidden` for what can hold a secret in each URL in it; `None` if it has none. An output of
+/// a check can hold one amid other words: it goes to the next blank there. Too much is hidden rather
+/// than a part of a wrong URL shown, such as one with a `/` or a `'` in its password.
+// ruling: M13-Q11b
 fn without_url_secrets(text: &str) -> Option<String> {
     let (mut before, mut rest) = text.split_once("://")?;
     let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
-    // A text that is a URL is one to its end, whatever stands in it.
+    // A text that is a URL is one to its end, blanks or not.
     let whole = before.trim().chars().all(scheme);
     let mut out = String::new();
     loop {
-        out.push_str(before);
-        out.push_str("://");
-        let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>');
-        let end = rest.find(ends).filter(|_| !whole);
+        let end = rest.find(char::is_whitespace).filter(|_| !whole);
         let (url, after) = rest.split_at(end.unwrap_or(rest.len()));
-        out.push_str(&shown_url(url));
+        let shown = match url.find(['?', '#']) {
+            _ if url.contains('@') => 0,
+            Some(at) => at + 1,
+            None => url.len(),
+        };
+        let hidden = if shown < url.len() { HIDDEN } else { "" };
+        for part in [before, "://", url.get(..shown).unwrap_or_default(), hidden] {
+            out.push_str(part);
+        }
         let Some(next) = after.split_once("://") else {
             out.push_str(after);
             return Some(out);
         };
         (before, rest) = next;
     }
-}
-
-/// What is shown of a URL, without its scheme.
-fn shown_url(url: &str) -> String {
-    let (host, rest) = url.split_at(url.find(['/', '?', '#']).unwrap_or(url.len()));
-    let (user, host) = host
-        .rsplit_once('@')
-        .map_or((false, host), |(_, h)| (true, h));
-    let port = host.rsplit_once(':').map_or("", |(_, port)| port);
-    if !port.ends_with(']') && !port.bytes().all(|b| b.is_ascii_digit()) {
-        // No port: a password with a `/` in it, for instance.
-        return HIDDEN.to_owned();
-    }
-    let mut out = if user {
-        format!("{HIDDEN}@{host}")
-    } else {
-        host.to_owned()
-    };
-    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
-    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
-    out.push_str(path);
-    for (i, pair) in query.split('&').enumerate().filter(|(_, p)| !p.is_empty()) {
-        out.push(if i == 0 { '?' } else { '&' });
-        if let Some((name, _)) = pair.split_once('=') {
-            out.push_str(name);
-            out.push('=');
-        }
-        out.push_str(HIDDEN);
-    }
-    if !fragment.is_empty() {
-        out.push('#');
-        out.push_str(HIDDEN);
-    }
-    out
 }
 
 /// The order of the names in `decode.stdout`. Those that are not recorded follow by name, and then

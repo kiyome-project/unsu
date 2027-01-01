@@ -171,19 +171,28 @@ fn decode_hides_what_a_check_sends() {
         (header("X-Api-Key"), r#""Header":{"X-Api-Key":["hidden"]}"#),
         (header("x"), r#""Header":{"x":["hidden"]}"#),
         (of(&|d| d.body = MARK.to_owned()), r#""Body":"hidden""#),
-        (url("http://u:MARK@h:80/a@b"), r#""http://hidden@h:80/a@b""#),
-        (url("https://MARK@[::1]/"), r#""https://hidden@[::1]/""#),
+        (url("http://h:80/a?"), r#""http://h:80/a?""#),
         (
-            url("http://h/p?token=MARK&b=\"MARK MARK&&MARK#MARK"),
-            r#""http://h/p?token=hidden&b=hidden&hidden#hidden""#,
+            url("http://h/p?token=MARK&b=\"MARK#MARK"),
+            r#""http://h/p?hidden""#,
         ),
-        // Wrong URLs, as somebody forgot to escape the password.
-        (url("http://u:a/MARK@h/"), r#""http://hidden""#),
-        (url("http://u:a?MARK@h/"), r#""http://hidden""#),
+        (url("http://h/p#MARK"), r#""http://h/p#hidden""#),
+        (url("http://h/?k=a'MARK"), r#""http://h/?hidden""#),
+        (url("http://u:MARK@h:80/"), r#""http://hidden""#),
+        (url("http://u:1/MARK@h/"), r#""http://hidden""#),
+        (url("http://MARK/x@h/"), r#""http://hidden""#),
+        (url("http://u:a MARK@h/"), r#""http://hidden""#),
         (raw(&proxy), r#""number_token":"hidden","plain":"shown""#),
         (
             checked(HealthCheckDefinition::default(), &output),
-            r#""Get \"http://hidden@h/?k=hidden\": no, and wss://h?hidden too""#,
+            r#""Get \"http://hidden no, and wss://h?hidden too""#,
+        ),
+        (
+            checked(
+                HealthCheckDefinition::default(),
+                &format!("HTTP GET http://u:a'{MARK}@h/: 200 OK"),
+            ),
+            r#""HTTP GET http://hidden 200 OK""#,
         ),
         // One looks for these in an archive.
         (
