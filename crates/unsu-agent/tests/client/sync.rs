@@ -536,3 +536,62 @@ fn no_commit_point_loses_a_service() {
         Ok(())
     });
 }
+
+// req: CHK-001 (checks.md §8; ruling M11-Q15)
+#[test]
+fn an_alias_follows_another_node() {
+    with_servers(600, 3, "", |c, a| async move {
+        let dir = tempfile::tempdir()?;
+        let client = of_client(&a, &c, dir.path(), "").await?;
+        let far = of_server(&c, 1, "").await?;
+        far.register(service("web"), false).await?;
+        for (id, service, node) in [("far", "web", host(1)), ("own", "", C1.to_owned())] {
+            let check = CheckType {
+                name: id.to_owned(),
+                alias_service: service.to_owned(),
+                alias_node: node,
+                ..CheckType::default()
+            };
+            let alias = unsu_agent::Definition::Check(Box::new(unsu_config::CheckDefinition {
+                service_id: String::new(),
+                token: String::new(),
+                check,
+            }));
+            client.register(alias, false).await?;
+        }
+        let is =
+            |id: &str, want: Status| client.local().check(id).is_some_and(|c| c.status() == want);
+        far.update_check("web-ttl", Status::Passing, "").await?;
+        within(5 * S, "the alias", || is("far", Status::Passing)).await?;
+        // The other alias is a check of this node, and passes.
+        within(3 * S, "that of the own node", || is("own", Status::Passing)).await?;
+        far.update_check("web-ttl", Status::Warning, "late").await?;
+        within(2 * S, "the warning", || is("far", Status::Warning)).await?;
+        let local = client.local();
+        let output = local.check("far").map(|c| c.output().to_owned());
+        assert_eq!(
+            output.as_deref(),
+            Some("Aliased check \"Service 'web' check\" failing: late")
+        );
+        // Whichever server the client asks, and while there is none for a moment.
+        for (i, status) in [(2, Status::Passing), (3, Status::Warning)] {
+            c.crash(i);
+            far.update_check("web-ttl", status, "").await?;
+            within(60 * S, "the alias", || is("far", status)).await?;
+            c.restart_node(i);
+            c.wait_leader(&c.all()).await?;
+        }
+        // And the service, which takes its check along.
+        far.deregister("web").await?;
+        within(30 * S, "the service to go", || is("far", Status::Critical)).await?;
+        let local = client.local();
+        let output = local.check("far").map(|c| c.output().to_owned());
+        let text = format!("Service web could not be found on node {}", host(1));
+        assert_eq!(output, Some(text));
+        // The own alias sees that one fail.
+        within(2 * S, "the own node", || is("own", Status::Critical)).await?;
+        // And not itself, which would hold it there.
+        client.deregister_check("far").await?;
+        within(3 * S, "the own node", || is("own", Status::Passing)).await
+    });
+}

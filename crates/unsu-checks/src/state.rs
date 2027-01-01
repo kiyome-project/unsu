@@ -1,7 +1,7 @@
 //! What a check shows.
 
-/// The status of a check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The status of a check, from the best to the worst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     /// `passing`
     Passing,

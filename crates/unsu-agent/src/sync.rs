@@ -20,9 +20,12 @@ use unsu_config::Config;
 use unsu_rpc::{NO_COMMIT, NO_LEADER, NO_SERVERS, Request};
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES, wait_time};
 use unsu_state::fold;
+use unsu_structs::go::duration::format_go_signed;
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
 
+use self::nodes::Nodes;
 use crate::files;
+use crate::local::Reaped;
 use crate::plan::{Op, Own, Remote, Unread, plan};
 use crate::sched::{Ended, RESULTS, Scheduler};
 use crate::store::{ChangeError, Store, StoreError, Unstored, change};
@@ -48,6 +51,9 @@ const STORE_EVERY: Duration = Duration::from_secs(1);
 
 /// The least time from one sync for the new status or output of a check to the next (ruling M11-Q14).
 const SYNC_EVERY: Duration = Duration::from_secs(1);
+
+/// How often the agent looks for services that are critical for too long (`checks.md` §10).
+const REAP_EVERY: Duration = Duration::from_secs(30);
 
 /// How often the log has the same trouble again (unsu value).
 const TELL_EVERY: Duration = Duration::from_secs(60);
@@ -82,6 +88,7 @@ struct State {
     states_due: Option<Duration>,
     next_states: Duration,
     checks: Scheduler,
+    nodes: Nodes,
     /// The writes that a server refused, as [`refusal`] calls them, and when they are tried again.
     refused: BTreeMap<Op, Duration>,
     /// The agent has stopped: nothing is changed any more.
@@ -131,6 +138,7 @@ impl Agent {
         let from = Arc::clone(&store);
         let saved = tokio::task::spawn_blocking(move || from.load(now)).await;
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
+        local.own = fold(&cfg.node_name);
         let mut unstored = Unstored::default();
         let (change, warnings) = files::register(&mut local, definitions, scripts, now, true)?;
         unstored.add(&change, true);
@@ -140,6 +148,12 @@ impl Agent {
         unstored.add(&local.settle(), true);
         let (held, scripts_held) = local.hold_scripts(scripts);
         unstored.add(&held, false);
+        let mut aliases = Change {
+            urgent: true,
+            ..Change::default()
+        };
+        local.follow_aliases(&mut aliases, now);
+        unstored.add(&aliases, false);
         if scripts_held > 0 {
             // unsu text
             warn!(
@@ -154,7 +168,8 @@ impl Agent {
         info!(services, checks, "the services and checks of this agent");
         let (results, ended) = mpsc::channel(RESULTS);
         let mut scheduler = Scheduler::new(runs, scripts, env.clone(), results);
-        scheduler.follow(&local.all_checks(), true);
+        let all = local.all_checks();
+        scheduler.follow(&all, true);
         let agent = Self(Arc::new(Inner {
             upstream,
             store,
@@ -172,6 +187,7 @@ impl Agent {
                 states_due: None,
                 next_states: Duration::ZERO,
                 checks: scheduler,
+                nodes: Nodes::default(),
                 refused: BTreeMap::new(),
                 ended: false,
             }),
@@ -179,13 +195,18 @@ impl Agent {
             kept: Notify::new(),
             work: Supervisor::new("agent"),
         }));
+        agent.follow_nodes(&mut *agent.0.state.lock().await, &all);
         let (keeps, syncs, takes) = (agent.clone(), agent.clone(), agent.clone());
+        let reaps = agent.clone();
         let work = &agent.0.work;
         drop(work.spawn(|stop| async move {
             stop.run_until_cancelled(keeps.keep()).await;
         }));
         drop(work.spawn(|stop| async move {
             stop.run_until_cancelled(takes.take(ended)).await;
+        }));
+        drop(work.spawn(|stop| async move {
+            stop.run_until_cancelled(reaps.reap()).await;
         }));
         drop(work.spawn(|stop| async move {
             stop.run_until_cancelled(Box::pin(syncs.follow())).await;
@@ -261,7 +282,8 @@ impl Agent {
         let key = fold(check);
         let before = state.local.check(&key).map_or(0, |c| c.expires);
         let now = self.now();
-        let change = state.local.set_status(check, status, output, now)?;
+        let mut change = state.local.set_status(check, status, output, now)?;
+        state.local.follow_aliases(&mut change, now);
         if !change.quiet {
             state.unstored.add(&change, false);
         } else if let Some(c) = state.local.check(&key)
@@ -327,6 +349,7 @@ impl Agent {
         let state = &mut *self.0.state.lock().await;
         state.ended = true;
         state.checks.stop();
+        state.nodes = Nodes::default();
         for (_, key) in std::mem::take(&mut state.outputs_due) {
             state.unstored.add_check(key);
         }
@@ -363,7 +386,11 @@ impl Agent {
             }
             let now = agent.now();
             let (local, unstored) = (&mut state.local, &mut state.unstored);
-            let make = |local: &mut Local| make(local, now);
+            let make = |local: &mut Local| {
+                let mut change = make(local, now)?;
+                local.follow_aliases(&mut change, now);
+                Ok(change)
+            };
             let changed = change(&agent.0.store, local, unstored, make).await;
             if changed.is_err() {
                 agent.0.kept.notify_one();
@@ -377,6 +404,7 @@ impl Agent {
                 state.refused.retain(|op, _| !concerns(op, &changed));
             }
             state.checks.follow(&changed, false);
+            agent.follow_nodes(state, &changed);
             agent.changed(state, &changed);
             Ok(())
         });
@@ -418,13 +446,67 @@ impl Agent {
         while ended.recv_many(&mut results, RESULTS).await > 0 {
             let state = &mut *self.0.state.lock().await;
             let now = self.now();
-            let (statuses, outputs) = state.local.apply(std::mem::take(&mut results), now);
-            state.unstored.add(&statuses, false);
-            // An output alone is stored when it goes to the catalog (ruling M11-Q14).
-            for change in [statuses, outputs] {
-                if !change.is_empty() {
-                    self.states_changed(state, &change, now);
-                }
+            let took = state.local.apply(std::mem::take(&mut results), now);
+            self.took(state, took, now);
+        }
+    }
+
+    /// [`Self::states_changed`] for new statuses and for new outputs alone.
+    fn took(&self, state: &mut State, (mut statuses, outputs): (Change, Change), now: Now) {
+        state.local.follow_aliases(&mut statuses, now);
+        state.unstored.add(&statuses, false);
+        // An output alone is stored when it goes to the catalog (ruling M11-Q14).
+        for change in [statuses, outputs] {
+            if !change.is_empty() {
+                self.states_changed(state, &change, now);
+            }
+        }
+    }
+
+    /// Removes the services that are critical for too long (`checks.md` §10). Never ends.
+    async fn reap(self) {
+        loop {
+            self.0.env.clock().sleep(REAP_EVERY).await;
+            let now = self.now();
+            // A change wakes whoever waits for one.
+            if self
+                .0
+                .state
+                .lock()
+                .await
+                .local
+                .overdue(now)
+                .next()
+                .is_none()
+            {
+                continue;
+            }
+            // Under the lock of every change: a registration comes before the look or after the removal.
+            let (tell, reaped) = std::sync::mpsc::channel();
+            let done = self.change(move |local, now| {
+                let (change, reaped) = local.reap(now);
+                let _ = tell.send(reaped);
+                Ok(change)
+            });
+            if let Err(e) = done.await {
+                // unsu text
+                error!("the services that are critical for too long are not deregistered: {e}");
+                continue;
+            }
+            for Reaped {
+                service,
+                check,
+                after,
+            } in reaped.iter().flatten()
+            {
+                // agent.md §4.3
+                info!(
+                    ?service,
+                    check = ?format!("{check:.512}"),
+                    timeout = %format_go_signed(after),
+                    "deregistered service with critical health due to exceeding health check's \
+                     'deregister_critical_service_after' timeout"
+                );
             }
         }
     }
@@ -436,7 +518,8 @@ impl Agent {
             let next = {
                 let state = &mut *self.0.state.lock().await;
                 let now = self.now();
-                let change = state.local.expire(now);
+                let mut change = state.local.expire(now);
+                state.local.follow_aliases(&mut change, now);
                 if !change.is_empty() {
                     state.unstored.add(&change, false);
                     self.states_changed(state, &change, now);
@@ -917,5 +1000,6 @@ fn spread(alive: usize) -> u32 {
     }
 }
 
+mod nodes;
 #[cfg(test)]
 pub(crate) mod tests;
