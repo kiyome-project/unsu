@@ -119,6 +119,7 @@ Connects, sends nothing, closes. `passing`, `TCP connect 10.92.131.1:8003: Succe
 - SERVING (1): `passing`, `gRPC check 10.92.131.1:8010/g-1: success`.
 - All other values `critical`: `gRPC 10.92.131.1:8010/g-2 serving status: NOT_SERVING`, and `UNKNOWN`, `SERVICE_UNKNOWN`, for an unknown number the number.
 - Errors `critical`: `rpc error: code = NotFound desc = not here`, `code = Unimplemented desc = ...`; too late `rpc error: code = DeadlineExceeded desc = context deadline exceeded`, and ` while waiting for connections to become ready` behind it if the connection hangs; refused `rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.92.131.1:8009: connect: connection refused"`.
+- A connection that the target resets is `critical` too, with one of these, by the moment (case `grpc-resets` of `fixtures/server/m11/logs/c1-1.txt` and `c1-2.txt`): `rpc error: code = Unavailable desc = connection error: desc = "error reading server preface: connection reset by peer"`; the same with `"transport: failed to write client preface: write tcp 10.92.141.11:59013->10.92.141.1:8005: write: connection reset by peer"`; `rpc error: code = Unavailable desc = write tcp ...: write: broken pipe`, or `write: connection reset by peer`.
 
 ### 5.4 H2PING
 

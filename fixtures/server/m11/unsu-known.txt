@@ -1,61 +1,88 @@
 # Where unsu does something else than Consul in the cases of M11, on purpose: the case, the section and the kind of the facts as compare.py
-# names them (_ for a space, * for anything), after = the text of the rows if it is not for all of them, the ruling of docs/superpowers/plans/2026-12-31-m11-checks.md, and what it is.
-c1 resets/state* Q12 without the own address of the connection
-c1 url-resets/state* Q12 without the own address of the connection, and always the same text
-c1 url-plain-to-tls/state* Q12 without the own address of the connection
-c1 h2-closes/state* Q12 without the own address of the connection, and always the same text
+# names them (_ for a space, * for anything; {a,b} is an entry for each), after = the rows, the ruling of docs/superpowers/plans/2026-12-31-m11-checks.md, and what it is.
+# The rows: "Consul: ..." or "unsu: ..." is a row that this side alone has. Without a side (=*) the text alone is another: the status has to be the same.
+# Without rows all facts of this kind are covered.
+c1 resets/state*=* Q12 without the own address of the connection
+c1 url-resets/state*=* Q12 without the own address of the connection, and always the same text
+c1 url-plain-to-tls/state*=* Q12 without the own address of the connection
+c1 h2-closes/state*=* Q12 without the own address of the connection, and always the same text
 c1 grpc-resets/state*=*_tcp_NET.* Q12 sometimes: the connection ends before the preface is sent, and without its own address
-c1 udp-closed/state* Q12 without the own address of the connection
-c1 small-header/target* Q12 names of headers as X-Lower, and one Host
-c1 userinfo/state* Q12 the password is ***
-c1 url-rubbish/state* Q12 always the same text
-c1 url-no-name/state* Q12 the text of the system, which does not name its server
-c1 tcp-no-name/state* Q12 the text of the system, which does not name its server
-c1 udp-no-name/state* Q12 the text of the system, which does not name its server
-c1 tls-to-h2/state* Q12 the text of hyper, and at once
-c1 grpc-tls-no-alpn/state* Q12 without the advice of the library
-c1 udp-silent/state* Q1 no answer within the timeout is critical
-c1 udp-late-3/state* Q1 an answer after the timeout is none
-c1 connections_on_ports*/line* Q12 other settings of TLS and HTTP/2
-c1time udp-silent/* Q1 no answer within the timeout is critical, and the next run comes
-c1time t-udp-silent-7/* Q1 no answer within the timeout is critical, and the next run comes
-c1time t-tcp-1ns/* Q9 sometimes: the timers of unsu count milliseconds, and a connection can be there sooner
-c1alias al-of-alias/line* Q15 a node that is not there is critical; Q3: an alias does not see itself
-c1alias w?_*/line* Q3 the output of another alias is not repeated
-c1alias a_check_of_the_node_a1,_critical/line* Q15 checks of the node are noticed at once
-c1alias it_goes/line* Q15 checks of the node are noticed at once
-c1alias maintenance_of_web1/line* Q3 the output of another alias is not repeated
-c1alias and_off/line* Q3 the output of another alias is not repeated
-c1alias web1_goes/line* Q15 a service that is gone is critical
-c1alias web1_comes_back,_warning/line* Q15 it was critical before
-c1alias a3:_an_alias_of_the_node,_no_status/line* Q3 an alias does not see itself
-c1alias a3:_w1_*/line* Q3 an alias does not see itself
-c1alias a3:_w2_*/line* Q3 an alias does not see itself
-c1alias a3:_a_check_of_the_node,_critical/line* Q3 an alias does not see itself
-c1alias a3:_the_check_of_the_node_goes/line* Q15 an alias goes back when a check of the node does
-c1alias KILL_to_s1*/line* Q15 each alias of a node says it, with the text of the connection
-c1docker d1,*/state*=passing,_*_bytes:_'Captured_4096_of_* Q12 the size without the 8 bytes before each part
-c1docker d1,*late-4/state* Q1 Docker keeps its timeout
-c1docker *with-http/docker_headers* Q12 other headers, the same requests
-c2count udp-c3/state* Q12 without the own address of the connection
-c2off */line*=check_h9:_critical_*lookup_x* Q12 the text of the system, which does not name its server
-c2script env/state* Q11 the environment of another image
-c2script in-service/state* Q11 the environment of another image
-c2script who/state* Q11 the user and the directory of another image
-c2script group/state* Q11 the shell of another image
-c3again to-tcp/state* Q2 a new type ends the old runner
-c3again to-alias/state* Q2 a new type ends the old runner; of several checks that are critical the first by its ID is named
-c3again to-ttl/state* Q2 a new type ends the old runner
-c3again from-ttl/state* Q2 a new type ends the old runner
-c3again leftover-ttl/state* Q2 a new type ends the old runner
-c3again slow-type/state* Q2 a new type ends the old runner
-c3again tls/state* Q5 the result of an old definition counts for nobody
-c3again script/state* Q5 the result of an old definition counts for nobody
-c3again sent-while/state* Q9 the same definition keeps its runner, and no registration waits (Q4)
-c3again counter-pass/state* Q2 the old state stays without a moment in between
+c1 udp-closed/state*=* Q12 without the own address of the connection
+c1 small-header/target*=* Q12 names of headers as X-Lower, and one Host
+c1 userinfo/state*=* Q12 the password is ***
+c1 url-rubbish/state*=* Q12 always the same text
+c1 url-no-name/state*=* Q12 the text of the system, which does not name its server
+c1 tcp-no-name/state*=* Q12 the text of the system, which does not name its server
+c1 udp-no-name/state*=* Q12 the text of the system, which does not name its server
+c1 tls-to-h2/state*=* Q12 the text of hyper, and at once
+c1 grpc-tls-no-alpn/state*=* Q12 without the advice of the library
+c1 udp-silent/state*=unsu:_critical,_'read_udp_*:_i/o_timeout' Q1 no answer within the timeout is critical
+c1 udp-late-3/state*=Consul:_passing,_'UDP_connect_* Q1 an answer after the timeout is none
+c1 udp-late-3/state*=unsu:_critical,_'read_udp_*:_i/o_timeout' Q1 an answer after the timeout is none
+c1 connections_on_ports*/line*=* Q12 other settings of TLS and HTTP/2
+c1time udp-silent/state*=unsu:_critical,_'read_udp_*:_i/o_timeout' Q1 no answer within the timeout is critical, and the next run comes
+c1time udp-silent/between* Q1 no answer within the timeout is critical, and the next run comes
+c1time t-udp-silent-7/state*=unsu:_critical,_'read_udp_*:_i/o_timeout' Q1 no answer within the timeout is critical, and the next run comes
+c1time t-udp-silent-7/between* Q1 no answer within the timeout is critical, and the next run comes
+c1time t-tcp-1ns/state*=Consul:_critical,_'dial_tcp_*:_i/o_timeout' Q9 sometimes: the timers of unsu count milliseconds, and a connection can be there sooner
+c1time t-tcp-1ns/state*=unsu:_passing,_'TCP_connect_* Q9 sometimes: the timers of unsu count milliseconds, and a connection can be there sooner
+c1alias al-of-alias/line*=Consul:_a1,_check_{al-no-node,al-no-node-svc}:_passing_* Q15 a node that is not there is critical
+c1alias al-of-alias/line*=unsu:_a1,_check_{al-no-node,al-no-node-svc}:_critical_* Q15 a node that is not there is critical
+c1alias al-of-alias/line*=Consul:_a1,_check_al-own:_critical_* Q3 an alias does not see itself
+c1alias al-of-alias/line*=unsu:_a1,_check_al-own:_passing_* Q3 an alias does not see itself
+c1alias */line*=Consul:_a1_itself:_check.al-of-alias.Output:*"Aliased_check_\"al-web\"_failing:_Aliased_* Q3 the output of another alias is not repeated
+c1alias */line*=unsu:_a1_itself:_check.al-of-alias.Output:*"Aliased_check_\"al-web\"_failing:_"* Q3 the output of another alias is not repeated
+c1alias a_check_of_the_node_a1,_critical/line*=unsu:_a1_itself:_check.{al-bare,al-interval,al-of-alias,al-own,al-status,al-web}.Status:_"passing"_->_"critical" Q15 checks of the node are noticed at once
+c1alias a_check_of_the_node_a1,_critical/line*=unsu:_a1_itself:_check.{al-bare,al-interval,al-own,al-status,al-web}.Output:*->_"Aliased_check_\"of_the_node\"_failing:_" Q15 checks of the node are noticed at once
+c1alias it_goes/line*=unsu:_a1_itself:_check.{al-bare,al-interval,al-of-alias,al-own,al-status,al-web}.Status:_"critical"_->_"passing" Q15 checks of the node are noticed at once
+c1alias it_goes/line*=unsu:_a1_itself:_check.{al-bare,al-interval,al-own,al-status,al-web}.Output:_"Aliased_check_\"of_the_node\"_failing:_"_->* Q15 checks of the node are noticed at once
+c1alias web1_goes/line*=unsu:_a1_itself:_check.{al-interval,al-of-alias,al-web}.Status:_"passing"_->_"critical" Q15 a service that is gone is critical
+c1alias web1_goes/line*=*:_a1_itself:_check.{al-interval,al-web}.Output:* Q15 a service that is gone is critical
+c1alias web1_comes_back,_warning/line*=Consul:_a1_itself:_check.{al-interval,al-of-alias,al-web}.Status:_"passing"_->_"warning" Q15 it was critical before
+c1alias web1_comes_back,_warning/line*=unsu:_a1_itself:_check.{al-interval,al-of-alias,al-web}.Status:_"critical"_->_"warning" Q15 it was critical before
+c1alias web1_comes_back,_warning/line*=*:_a1_itself:_check.{al-interval,al-web}.Output:* Q15 it was critical before
+c1alias a3:_*/line*=Consul:_a3,_check_n-al:_critical_'Aliased_check_"n-al"_* Q3 an alias does not see itself
+c1alias a3:_*/line*=unsu:_a3,_check_n-al:_passing_'All_checks_passing.'_* Q3 an alias does not see itself
+c1alias a3:_w?_*/line*=Consul:_a3_itself:_check.n-al.Output:*\"n-al\"* Q3 an alias does not see itself
+c1alias a3:_w?_passing/line*=unsu:_a3_itself:_check.n-al.Output:*->_"All_checks_passing." Q3 an alias does not see itself
+c1alias a3:_w1_passing/line*=unsu:_a3_itself:_check.n-al.Status:_"critical"_->_"passing" Q3 an alias does not see itself
+c1alias a3:_w2_warning/line*=unsu:_a3_itself:_check.n-al.Output:*->_"Aliased_check_\"second\"_failing:_" Q3 an alias does not see itself
+c1alias a3:_w2_warning/line*=unsu:_a3_itself:_check.n-al.Status:_"passing"_->_"warning" Q3 an alias does not see itself
+c1alias a3:_w2_passing/line*=unsu:_a3_itself:_check.n-al.Status:_"warning"_->_"passing" Q3 an alias does not see itself
+c1alias a3:_a_check_of_the_node,_critical/line*=Consul:_a1_itself:_check.al-own.Output:*->_"Aliased_check_\"al-own\"_* Q3 an alias does not see itself
+c1alias a3:_the_check_of_the_node_goes/line*=unsu:_a3_itself:_check.al.Status:_"critical"_->_"passing" Q15 an alias goes back when a check of the node does
+c1alias a3:_the_check_of_the_node_goes/line*=unsu:_a3_itself:_check.al.Output:*->_"All_checks_passing." Q15 an alias goes back when a check of the node does
+c1alias a3:_w1_warning/line*=Consul:_a3_itself:_check.al.Status:_"critical"_->_"warning" Q15 it went back before
+c1alias a3:_w1_warning/line*=unsu:_a3_itself:_check.al.Status:_"passing"_->_"warning" Q15 it went back before
+c1alias a3:_w1_warning/line*=*:_a3_itself:_check.al.Output:* Q15 it went back before
+c1alias KILL_to_s1*/line*=Consul:_a1_itself:_check.{al-far,al-self}.Output:*->_"Failure_checking_* Q15 each alias of a node says it, with the text of the connection
+c1alias KILL_to_s1*/line*=unsu:_a1_itself:_check.{al-far,al-far-none,al-no-node,al-no-node-svc,al-node,al-self,al-self-web}.Output:*->_"Failure_checking_* Q15 each alias of a node says it, with the text of the connection
+c1alias KILL_to_s1*/line*=unsu:_a1_itself:_check.al-self-web.Status:_"warning"_->_"critical" Q15 each alias of a node says it, with the text of the connection
+c1docker d1,*/state*=*:_passing,_*_bytes:_'Captured_4096_of_* Q12 the size without the 8 bytes before each part
+c1docker d1,*late-4/state*=Consul:_passing,_'out_of_late-4* Q1 Docker keeps its timeout
+c1docker d1,*late-4/state*=unsu:_critical,_'Timed_out_* Q1 Docker keeps its timeout
+c1docker *with-http/docker_headers*=* Q12 other headers, the same requests
+c2count udp-c3/state*=* Q12 without the own address of the connection
+c2off */line*=*:_check_h9:_critical_*lookup_x* Q12 the text of the system, which does not name its server
+c2script env/state*=* Q11 the environment of another image
+c2script in-service/state*=* Q11 the environment of another image
+c2script who/state*=* Q11 the user and the directory of another image
+c2script group/state*=* Q11 the shell of another image
+c3again to-tcp/state*=Consul:_passing,_'HTTP_GET_* Q2 a new type ends the old runner
+c3again to-alias/state*=Consul:_passing,_'HTTP_GET_* Q2 a new type ends the old runner
+c3again to-ttl/state*=Consul:_passing,_'HTTP_GET_* Q2 a new type ends the old runner
+c3again leftover-ttl/state*=Consul:_passing,_'HTTP_GET_* Q2 a new type ends the old runner
+c3again to-alias/state*=*:_critical,_'Aliased_check_* Q15 of several checks that are critical the first by its ID is named
+c3again from-ttl/state*=Consul:_critical,_'TTL_expired_* Q2 a new type ends the old runner
+c3again slow-type/state*=Consul:_passing,_*_slow_old' Q2 a new type ends the old runner
+c3again tls/state*=Consul:_critical,_'context_deadline_exceeded' Q5 the result of an old definition counts for nobody
+c3again script/state*=Consul:_passing,_'old\n' Q5 the result of an old definition counts for nobody
+c3again sent-while/state*=unsu:_passing,_*_slow_old' Q9 the same definition keeps its runner, and no registration waits (Q4)
+c3again counter-pass/state*=Consul:_critical,_* Q2 the old state stays without a moment in between
 c3restart cd_/consul/data*/files* Q6 the states are in the database
 c3restart ?1/alias-bad_before Q21 an alias looks again at the first result
 c2gone udp-silent/gone_after* Q1 UDP without an answer is critical, and so its service goes
-c2gone udp-silent/state* Q1 UDP without an answer is critical, and so its service goes
-c2gone restart/left*=services_left_on_a1:_udp-silent Q1 the service of udp-silent is gone
+c2gone udp-silent/state*=unsu:_critical,_'read_udp_*:_i/o_timeout' Q1 UDP without an answer is critical, and so its service goes
+c2gone udp-silent/state*=unsu:_gone Q1 UDP without an answer is critical, and so its service goes
+c2gone restart/left*=Consul:_services_left_on_a1:_udp-silent Q1 the service of udp-silent is gone
 c2gone restart/state* Q6 sometimes: the state stays over a restart, but after a kill an output can be missing (Q14)
