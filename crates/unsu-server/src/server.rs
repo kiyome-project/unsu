@@ -1694,6 +1694,9 @@ impl Server {
                 self.clone(),
                 tokio::time::Instant::now() + self.0.propose_timeout,
             );
+            // ruling: M16-Q17: here, as the note does not go along into the task. No other change is
+            // one that a client waits for.
+            crate::propose::proposes();
             let task = tokio::spawn(async move {
                 let _held = held;
                 this.run_change(change, deadline).await
@@ -1989,7 +1992,6 @@ impl Server {
         deadline: tokio::time::Instant,
     ) -> Result<(), MembershipError> {
         let stop = self.0.stop.clone();
-        crate::propose::proposes();
         let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
         let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
         // A leader without a quorum stays leader for a while (M4c-Q30, M8-Q27), so the caller waits

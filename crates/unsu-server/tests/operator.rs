@@ -17,13 +17,14 @@ use std::time::Duration;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, Opts, Raw, Result, TICK, addr, enc, host, node_id, raw, rpc, sim, wait_until,
+    Cluster, Opts, Raw, Result, TICK, addr, enc, heal, host, isolate, node_id, raw, rpc, sim,
+    wait_until,
 };
 use tokio::time::Instant;
 use unsu_structs::{
-    AutopilotConfig, AutopilotSetConfigRequest, DCSpecificRequest, FeatureGate,
+    AutopilotConfig, AutopilotSetConfigRequest, DCSpecificRequest, DirEntry, FeatureGate,
     FeatureGateGetRequest, FeatureGateGetResponse, RaftConfigurationResponse,
-    RaftRemovePeerRequest, SystemMetadataEntry, SystemMetadataRequest,
+    RaftRemovePeerRequest, SystemMetadataEntry, SystemMetadataRequest, TxnKVOp, TxnOp, TxnRequest,
 };
 
 /// rpc.md §9.4: the follower's one prefix.
@@ -433,6 +434,54 @@ fn operator_removal_waits_for_the_change_that_holds_the_lock() {
         assert_eq!(waits.await??, EMPTY_MAP);
         assert!(start.elapsed() < WAIT, "{:?}", start.elapsed());
         assert_eq!(peers(leader).await.len(), 2);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-004, RFT-005
+#[test]
+fn what_raft_has_at_the_end_of_its_hold_may_have_been_done() {
+    // ruling: M16-Q17
+    let mut sim = sim(120);
+    let opts = Opts {
+        // With the default the leader still leads at the end of the hold (M8-Q27).
+        performance: "raft_multiplier = 5".into(),
+        ..named()
+    };
+    let c = Cluster::start(&mut sim, 3, &opts);
+    sim.client("test", async move {
+        up(&c).await?;
+        let txn = TxnRequest {
+            ops: Some(vec![TxnOp {
+                kv: Some(Box::new(TxnKVOp {
+                    verb: "set".into(),
+                    dir_ent: DirEntry {
+                        key: "k".into(),
+                        ..DirEntry::default()
+                    },
+                })),
+                ..TxnOp::default()
+            }]),
+            ..TxnRequest::default()
+        };
+        for method in ["Txn.Apply", "Operator.RaftRemovePeerByID"] {
+            let leader = c.wait_leader(&c.all()).await?;
+            let followers: Vec<usize> = c.all().into_iter().filter(|i| *i != leader).collect();
+            let body = if method == "Txn.Apply" {
+                enc(&txn)
+            } else {
+                remove(&id(followers[0]), "")
+            };
+            isolate(leader, &followers);
+            let e = refused(leader, method, &body).await;
+            assert_eq!(
+                e, "no commit within the propose timeout; the write may have been done",
+                "{method}"
+            );
+            heal(leader, &followers);
+            tokio::time::sleep(Duration::from_secs(20)).await;
+        }
         Ok(())
     });
     sim.run().unwrap();

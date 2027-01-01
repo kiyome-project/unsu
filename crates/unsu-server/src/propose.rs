@@ -30,6 +30,7 @@ pub(crate) fn is_proposed() -> bool {
 }
 
 /// Notes that Raft gets an entry or a membership change now.
+/// In the task of the call: a task that it starts does not have the note.
 pub(crate) fn proposes() {
     // Of the leader's own ones nobody asks.
     let _ = PROPOSED.try_with(|p| p.set(true));

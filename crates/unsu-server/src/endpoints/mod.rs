@@ -458,17 +458,18 @@ impl Server {
     async fn serve_write(&self, request: &Request, deadline: Instant) -> Served {
         watched(Box::pin(async {
             let timed_out = || Refusal::from(self.out_of_time());
+            // The propose timeout can end in the same moment.
+            let why = |e| match e {
+                Refusal::Timeout(_) if Instant::now() >= deadline => timed_out(),
+                e => e,
+            };
             if let Request::TxnApply(r) = request {
                 let txn = tokio::time::timeout_at(deadline, self.txn_apply(r));
-                let txn = txn.await.map_err(|_| timed_out())??;
+                let txn = txn.await.map_err(|_| timed_out())?.map_err(why)?;
                 return Ok(encode(Method::TxnApply, txn).await?);
             }
             let serve = tokio::time::timeout_at(deadline, self.serve(request));
-            match serve.await.map_err(|_| timed_out())? {
-                // The propose timeout can end in the same moment.
-                Err(Refusal::Timeout(_)) if Instant::now() >= deadline => Err(timed_out()),
-                served => served,
-            }
+            serve.await.map_err(|_| timed_out())?.map_err(why)
         }))
         .await
     }
@@ -1866,17 +1867,32 @@ mod tests {
         use std::time::Duration;
 
         use unsu_state::KvRead as _;
+        use unsu_structs::{DirEntry, TxnKVOp, TxnOp, TxnRequest};
 
-        use crate::support::{Cluster, Opts, kv_set, sim};
+        use crate::support::{Cluster, Opts, addr, enc, kv_set, rpc, sim};
 
+        let op = TxnKVOp {
+            verb: "set".into(),
+            dir_ent: DirEntry {
+                key: "k".into(),
+                ..DirEntry::default()
+            },
+        };
+        let set = TxnRequest {
+            ops: Some(vec![TxnOp {
+                kv: Some(Box::new(op)),
+                ..TxnOp::default()
+            }]),
+            ..TxnRequest::default()
+        };
         let mut sim = sim(60);
         let c = Cluster::start(&mut sim, 1, &Opts::default());
         sim.client("test", async move {
             c.started().await?;
             c.wait_leader(&[1]).await?;
             let s = c.server(1).unwrap();
-            // For those before it, and then for a slot.
-            for waits_for_slot in [false, true] {
+            // For those before it, and then for a slot; a transaction too.
+            for (waits_for_slot, txn) in [(false, false), (true, false), (false, true)] {
                 let all = u32::try_from(WRITES_MAX)?;
                 let permits = Arc::clone(&s.0.writes);
                 let lane = s.0.lane.write().await;
@@ -1885,7 +1901,12 @@ mod tests {
                 } else {
                     None
                 };
-                let Err(CallError::Remote(e)) = write(1, "k".to_owned()).await else {
+                let answer = if txn {
+                    rpc(&addr(1), "Txn.Apply", &enc(&set)).await
+                } else {
+                    write(1, "k".to_owned()).await
+                };
+                let Err(CallError::Remote(e)) = answer else {
                     panic!("the write was served");
                 };
                 assert_eq!(e, NO_LEADER);
