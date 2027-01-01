@@ -515,8 +515,8 @@ fn changes() -> Vec<(&'static str, Value)> {
 // req: BQ-3, API-001 (ruling: M12-Q7)
 #[tokio::test(start_paused = true)]
 async fn the_hash_is_of_what_is_recorded() {
-    let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
-    let (app, agent, _) = alone(dirs[0].path(), "n1").await;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _agent, _) = alone(dir.path(), "n1").await;
     let changes = changes();
     let line = Regex::new(r"(?m)^ *[\d.]+ (.+?): (\d+) .*hash (\w+) -> (\w+) (the same|ANOTHER); ")
         .unwrap();
@@ -550,17 +550,40 @@ async fn the_hash_is_of_what_is_recorded() {
         }
     }
     assert!(log.contains("c1 29395f8e28ef3018, c2 29395f8e28ef3018, the server 29395f8e28ef3018"));
-    // On another node of another datacenter, and after a restart.
-    let full = web(&proxy(&json!({"Config": {"a": 1, "b": [null, 1.5]}})));
-    done(&app, SERVICE, &full).await;
-    let of_one = hash(&app).await;
-    let (other, ..) = alone(dirs[1].path(), "n2").await;
-    done(&other, SERVICE, &full).await;
-    assert_eq!(hash(&other).await, of_one);
-    agent.shutdown().await;
-    drop((app, agent));
-    let (app, ..) = alone(dirs[0].path(), "n1").await;
-    assert_eq!(hash(&app).await, of_one);
+}
+
+/// The hash of each of [`changes`] as a service of its own, but for the two that are refused.
+async fn hashes(app: &Router, is_new: bool) -> Vec<String> {
+    let mut hashes = Vec::new();
+    for (i, (_, more)) in changes().iter().enumerate() {
+        let mut body = web(more);
+        body["ID"] = format!("s{i}").into();
+        if is_new {
+            put(app, SERVICE, &body).await;
+        }
+        let shown = get(app, &format!("/v1/agent/service/s{i}")).await;
+        hashes.extend(shown.header("x-consul-contenthash").map(str::to_owned));
+    }
+    assert_eq!(hashes.len(), 29);
+    hashes
+}
+
+// req: BQ-3, API-001 (ruling: M12-Q7)
+#[test]
+fn the_hash_is_the_same_everywhere() {
+    on_agent("", async |server, _| {
+        let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let here = hashes(&server, true).await;
+        // At clients, each in a datacenter of its own.
+        let (app, ..) = alone(dirs[0].path(), "n1").await;
+        assert_eq!(hashes(&app, true).await, here);
+        let (app, agent, _) = alone(dirs[1].path(), "n2").await;
+        assert_eq!(hashes(&app, true).await, here);
+        agent.shutdown().await;
+        drop((app, agent));
+        let (app, ..) = alone(dirs[1].path(), "n2").await;
+        assert_eq!(hashes(&app, false).await, here);
+    });
 }
 
 /// The status and the text of `path`, and how long that took.
