@@ -3,7 +3,10 @@ name: nightly
 
 on:
   schedule:
-    - cron: "23 2 * * *"
+    # GitHub started it about seven hours late each day (December 2026: 2:23 became 9:00 to 9:58 UTC), which is when
+    # people work. This is at night with the delay and in the evening without. kiyome-crates follows three
+    # hours later and ronin two after that, as all share the runners of the organisation.
+    - cron: "47 17 * * *"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +34,8 @@ jobs:
     # here, depending on the machine.
     strategy:
       fail-fast: false
+      # The runners are for pull requests too, also those of ronin and kiyome-crates.
+      max-parallel: 2
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
     timeout-minutes: 240
@@ -258,6 +263,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - { suite: api, servers: unsu, client: unsu }
