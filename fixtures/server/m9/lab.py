@@ -194,6 +194,13 @@ class Tap:
             f = self.flows.get(flow)
             if not data or not f:
                 continue
+            if not self.grpc and self.kind.get(flow if dport == 8300 else flow[2:] + flow[:2]) == 8:
+                # Only counted, so that it goes on after a packet that the capture lost.
+                end = seq + len(data) & 0xFFFFFFFF
+                if 0 < (end - f[0]) & 0xFFFFFFFF < 1 << 31:
+                    f[0] = end
+                    self.data(t, flow, bytearray(data))
+                continue
             f[2][seq] = data
             while (s := next((s for s in f[2] if (f[0] - s) & 0xFFFFFFFF < 1 << 31), None)) is not None:
                 d = f[2].pop(s)[(f[0] - s) & 0xFFFFFFFF:]

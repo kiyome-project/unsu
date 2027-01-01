@@ -56,14 +56,19 @@ class Agents(Lab):
 
     def home(self):
         """The server of c1's stream of `web`: the one that tells it a change. It can have connections to others."""
-        assert self.right(within=5)
+        assert self.right(within=5), "c1 does not have what the leader has"
         start = time.time()
         self.reg("n9", "web", at=self.leader())
-        time.sleep(1)
-        # A PING has 17 bytes.
-        told = [e["from"] for e in list(self.events) if e["kind"] == "h2" and e["to"] == "c1" and e["at"] > start and e["bytes"] > 100]
+        has = self.right(within=5)
+        told = []
+        while has and not told and time.time() < start + 5:
+            # A PING has 17 bytes.
+            told = [e["from"] for e in list(self.events) if e["kind"] == "h2" and e["to"] == "c1" and e["at"] > start and e["bytes"] > 100]
+            time.sleep(0.05)
         self.deregister("n9", "web", at=self.leader())
-        assert told and self.right(within=5)
+        assert has, "c1 was not told of n9 within 5 s"
+        assert told, "c1 has n9, but the capture shows nobody who told it"
+        assert self.right(within=5), "c1 was not told within 5 s that n9 is gone"
         return told[0]
 
     def leader(self, at=None):
