@@ -1395,9 +1395,11 @@ impl<B: Content> Entry<B> {
         let now = Instant::now();
         let least = Duration::from_nanos(BEHIND.unsigned_abs());
         // An end that is long over was that of another answer.
-        let is_same = |until: &Instant| new.since.is_none() && now < *until + least;
-        let begun = self.behind.filter(is_same);
-        let until = is_less.then(|| begun.unwrap_or(now + least));
+        let begun = self.behind.filter(|until| now < *until + least);
+        let is_sure = new.since.is_none();
+        // It stays older until the looks are sure, and its own time counts.
+        new.is_unsure |= is_less && !is_sure;
+        let until = (is_less && is_sure).then(|| begun.unwrap_or(now + least));
         self.behind = until.filter(|until| now < *until);
         let mut is_taken = true;
         self.told.send_if_modified(|told| {

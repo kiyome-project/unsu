@@ -801,6 +801,7 @@ mod tests {
 
     use super::super::{Control, UNUSED};
     use super::*;
+    use crate::client::Followed;
     use crate::stream::tests::{S, Servers, answer, config, end, framed, hold, put, refuse};
 
     const ME: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 9);
@@ -1285,6 +1286,54 @@ mod tests {
         sleep(S * 31).await;
         assert_eq!(seen(&cache).await, (vec![70], Duration::ZERO));
         assert!(cache.figures().bytes < held);
+    }
+
+    // req: CACHE-002 (ruling M12-Q26)
+    #[tokio::test(start_paused = true)]
+    async fn rows_that_stay_outside_keep_their_own_time() {
+        let servers = Servers::new(|name, respond| say(respond, whole(9, &name, 80)));
+        let client = servers.client(&["a", "b"]);
+        let cache = cache_of(client.clone(), "");
+        let state = |index, since| State {
+            body: Viewed {
+                rows: Rows::default(),
+                streamed: true,
+            },
+            index,
+            asked_at: Instant::now(),
+            since,
+            is_unsure: false,
+        };
+        let told = Told {
+            state: Some(state(9, Some(Instant::now()))),
+            ..Told::default()
+        };
+        let inner = &cache.0;
+        let mut entry = Entry {
+            cache: Arc::downgrade(inner),
+            servers: client.clone(),
+            news: client.news(),
+            key: Arc::new(view_key(&of("web"), "dc1").unwrap()),
+            id: 1,
+            told: Arc::new(watch::Sender::new(told)),
+            held: Arc::new(Mutex::new(inner.bytes.none())),
+            calls: inner.calls.clone(),
+            followed: Followed::new(|_, _| ()),
+            fell: inner.fell.subscribe(),
+            look: Arc::default(),
+            shown_from: "a".into(),
+            behind: None,
+        };
+        // Without room for both they are shown all the same, and then with the contact that their server lost.
+        let lost = Some(Instant::now() - S * 70);
+        let mut old = state(5, lost);
+        assert_eq!(entry.takes("b", &mut old), None);
+        assert_eq!((old.since, entry.behind), (lost, None));
+        // The 5 s begin once it is sure of a leader.
+        assert_eq!(entry.takes("b", &mut state(5, None)), None);
+        assert_eq!(entry.behind, Some(Instant::now() + S * 5));
+        sleep(S * 5).await;
+        assert_eq!(entry.takes("b", &mut state(5, None)), Some(true));
     }
 
     // req: CACHE-002 (ruling M12-Q26)
