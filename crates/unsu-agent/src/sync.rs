@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tracing::{debug, error, info, warn};
 use unsu_checks::Status;
 use unsu_config::Config;
-use unsu_rpc::{NO_LEADER, NO_SERVERS, Request};
+use unsu_rpc::{NO_COMMIT, NO_LEADER, NO_SERVERS, Request};
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES};
 use unsu_state::fold;
 use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
@@ -556,7 +556,13 @@ impl Agent {
                             true
                         }
                         // Every other one would wait as long and fail alike.
-                        Err(e) if e == NO_SERVERS || e.ends_with(NO_LEADER) => return Err(e),
+                        Err(e)
+                            if e == NO_SERVERS
+                                || e.ends_with(NO_LEADER)
+                                || e.ends_with(NO_COMMIT) =>
+                        {
+                            return Err(e);
+                        }
                         Err(e) => {
                             let what = cut(&named(&op));
                             let error = cut(&e);

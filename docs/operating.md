@@ -436,7 +436,7 @@ It does not say either that other users can read a file with secrets in it: the 
 
 ## Writes that fail
 
-**A write that ends in a 500, in a closed connection or in a timeout of the client may have been done all the same**. `No cluster leader`, for instance, can also mean that the leader took the write and lost its place before it could answer. Any other error has changed nothing. After a 500:
+**A write that ends in a 500, in a closed connection or in a timeout of the client may have been done all the same**. `No cluster leader`, for instance, can also mean that the leader took the write and lost its place before it could answer. **`no commit within the propose timeout; the write may have been done`** comes from a leader that is there, but had not finished the write after 7 seconds (`performance.rpc_hold_timeout`): mostly it has more writes than it can do, or a slow disk, and the write is often done a moment later. If a leader with too much to do did not even begin, the answer is `No cluster leader` too, and that write was not done. Any other error has changed nothing. After a 500:
 
 - To put or delete a key, or to register or remove a node, service or check, again does no harm if nobody else writes the same: the end is the same as after one write.
 - Where others write too, use `?cas=` with the `ModifyIndex` that you read. If the first `PUT` was done, the second answers `false` and changes nothing. Then read the key to see whose value it has.

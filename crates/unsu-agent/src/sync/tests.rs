@@ -6,6 +6,7 @@ use kiyome_testkit::{SeededRng, SeqIdGen};
 use tokio::io::{AsyncReadExt as _, DuplexStream};
 use tokio::time::{Instant, sleep};
 use unsu_config::{Source as From, Sources, load};
+use unsu_rpc::FORWARDED;
 use unsu_structs::{
     IndexedHealthChecks, IndexedNodeServiceList, Node, NodeService, NodeServiceList,
     ServiceDefinition,
@@ -866,22 +867,26 @@ async fn ten_minutes_without_a_server() {
 // req: AE-001
 #[tokio::test(start_paused = true)]
 async fn no_leader_ends_the_sync() {
-    let set = agent("").await;
-    let refused =
-        |method: &str, _: &[u8]| (method == "Catalog.Register").then(|| Err(NO_LEADER.to_owned()));
-    set.stub.fails(refused);
-    for i in 0..5 {
-        set.put(service(&format!("s{i}"), "web", &[])).await;
+    for error in [NO_LEADER, NO_COMMIT] {
+        let set = agent("").await;
+        let error = format!("{FORWARDED}{error}");
+        let refused = move |method: &str, _: &[u8]| {
+            (method == "Catalog.Register").then(|| Err(error.clone()))
+        };
+        set.stub.fails(refused);
+        for i in 0..5 {
+            set.put(service(&format!("s{i}"), "web", &[])).await;
+        }
+        sleep(S).await;
+        set.stub.writes();
+        // agent.md §8.3: the next sync comes after 15 to 30 s, and one entry says it for all.
+        sleep(S * 30).await;
+        let tries = set.stub.writes();
+        assert!((1..=2).contains(&tries.len()), "{tries:?}");
+        set.stub.heals();
+        sleep(S * 31).await;
+        assert_eq!(set.stub.at(|c| c.services.len()), 5);
     }
-    sleep(S).await;
-    set.stub.writes();
-    // agent.md §8.3: the next sync comes after 15 to 30 s, and one entry says it for all.
-    sleep(S * 30).await;
-    let tries = set.stub.writes();
-    assert!((1..=2).contains(&tries.len()), "{tries:?}");
-    set.stub.heals();
-    sleep(S * 31).await;
-    assert_eq!(set.stub.at(|c| c.services.len()), 5);
 }
 
 // req: AE-001

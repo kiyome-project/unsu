@@ -1989,6 +1989,7 @@ impl Server {
         deadline: tokio::time::Instant,
     ) -> Result<(), MembershipError> {
         let stop = self.0.stop.clone();
+        crate::propose::proposes();
         let task = tokio::spawn(async move { stop.run_until_cancelled(change).await });
         let changed = |leader| MembershipError::Propose(ProposeError::LeaderChanged { leader });
         // A leader without a quorum stays leader for a while (M4c-Q30, M8-Q27), so the caller waits

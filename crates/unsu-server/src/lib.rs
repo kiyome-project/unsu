@@ -391,8 +391,10 @@
 //!   slots and 256 waiters, and a follower's clients share its 256 member slots on the leader.
 //!   A member is known only by the source IP of its connection, which must equal the IP of its
 //!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
-//!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
-//!   cluster.
+//!   whose wait for a slot, or for the writes before it, reaches the hold answers
+//!   `No cluster leader`, also on a healthy cluster, and was not done. One that Raft has got by
+//!   then answers `no commit within the propose timeout; the write may have been done` while its
+//!   leader leads (ruling M16-Q17).
 //! - **Large answers of transactions** (rulings M5-Q40, M5-Q64, M5-Q68, M5-Q71).
 //!   - The results of a transaction, up to 32 MiB, are held while they wait for a permit for long
 //!     work, in no budget. The HTTP API of each server runs at most 8 at once whose results can be
