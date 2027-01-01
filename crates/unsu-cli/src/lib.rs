@@ -3,9 +3,11 @@
 //! A command is a file with a struct of its flags and arguments that implements `command::Run`, and
 //! one line in the tree of `command.rs`.
 
+mod agent_ops;
 mod catalog;
 mod child;
 pub mod command;
+mod decode;
 pub mod flags;
 pub mod global;
 mod info;
@@ -15,6 +17,7 @@ mod kv;
 mod lock;
 mod members;
 mod operator;
+mod rtt;
 mod services;
 mod snapshot;
 pub mod table;

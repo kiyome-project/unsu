@@ -8,7 +8,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use common::{err, golden, hcl, server_hcl, sources_from_cmd};
-use unsu_config::{Cidr, Config, Flags, Secret, Source, Sources, load, resolve_advertise};
+use unsu_config::{
+    Cidr, Config, Flags, LogFileKeys, Secret, Source, Sources, load, resolve_advertise,
+};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -1379,4 +1381,54 @@ fn https_needs_a_certificate() {
     // The files are read at the start alone.
     load(&with("cert_file = \"/nofile\"\nkey_file = \"/nofile\"")).unwrap();
     load(&server_hcl("tls { https { cert_file = \"/x\" } }")).unwrap();
+}
+
+// req: AGT-001 (agent-operations.md §12, ruling M13-Q15)
+#[test]
+fn the_keys_of_the_log_file() {
+    let keys = |text: &str| load(&server_hcl(text));
+    let given = "log_json = true\nlog_file = \"/l/\"\nlog_rotate_bytes = 65536\n\
+                 log_rotate_duration = \"90m\"\nlog_rotate_max_files = -1";
+    let loaded = keys(given).unwrap();
+    let want = LogFileKeys {
+        json: true,
+        file: "/l/".to_owned(),
+        rotate_bytes: 65536,
+        rotate_duration: Duration::from_mins(90),
+        rotate_max_files: -1,
+    };
+    assert_eq!(loaded.config.log, want);
+    assert!(
+        loaded.warnings.iter().all(|w| !w.contains("log_")),
+        "{:?}",
+        loaded.warnings
+    );
+    assert_eq!(loaded.ignored, [""; 0]);
+    assert_eq!(keys("").unwrap().config.log, LogFileKeys::default());
+
+    // Recorded.
+    let bad = keys("log_rotate_duration = \"x\"").unwrap_err().to_string();
+    let want = "log_rotate_duration: invalid duration: \"x\": time: invalid duration \"x\"";
+    assert!(bad.contains(want), "{bad}");
+
+    let odd = "log_rotate_bytes = 1\nlog_rotate_duration = \"-1s\"\n";
+    let loaded = keys(&format!("{odd}log_file = \"/l/a\"")).unwrap();
+    for want in [
+        "log_rotate_bytes = 1 counts as 65536, the least",
+        "log_rotate_duration = \"-1s\" counts as 24h",
+    ] {
+        assert!(
+            loaded.warnings.iter().any(|w| w == want),
+            "{:?}",
+            loaded.warnings
+        );
+    }
+    assert_eq!(loaded.config.log.rotate_duration, Duration::ZERO);
+    // Without a file they do nothing and say nothing.
+    let loaded = keys(odd).unwrap();
+    assert!(
+        loaded.warnings.iter().all(|w| !w.contains("log_")),
+        "{:?}",
+        loaded.warnings
+    );
 }

@@ -80,6 +80,16 @@ pub struct Flags {
     pub node_meta: Vec<String>,
     /// `-log-level`.
     pub log_level: Option<String>,
+    /// `-log-json`.
+    pub log_json: Option<bool>,
+    /// `-log-file`.
+    pub log_file: Option<String>,
+    /// `-log-rotate-bytes`.
+    pub log_rotate_bytes: Option<i64>,
+    /// `-log-rotate-duration`, a Go duration.
+    pub log_rotate_duration: Option<String>,
+    /// `-log-rotate-max-files`.
+    pub log_rotate_max_files: Option<i64>,
 }
 
 impl Flags {
@@ -135,6 +145,14 @@ impl Flags {
         put("ui_config.enabled", self.ui.map(Node::Bool));
         put("rejoin_after_leave", self.rejoin.map(Node::Bool));
         put("log_level", text(&self.log_level));
+        put("log_json", self.log_json.map(Node::Bool));
+        put("log_file", text(&self.log_file));
+        put("log_rotate_bytes", self.log_rotate_bytes.map(Node::Int));
+        put("log_rotate_duration", text(&self.log_rotate_duration));
+        put(
+            "log_rotate_max_files",
+            self.log_rotate_max_files.map(Node::Int),
+        );
         for (path, all) in [
             ("retry_join", &self.retry_join),
             ("recursors", &self.recursors),

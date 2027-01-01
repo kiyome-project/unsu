@@ -36,7 +36,8 @@ use unsu_server::{
     start_warnings,
 };
 
-use crate::logging::{self, Stderr};
+use crate::logfile::LogFile;
+use crate::logging::{self, Form, Log};
 
 /// How long a `-dev` agent that ends at once waits for its tasks before it removes its directory
 /// (unsu value).
@@ -59,11 +60,6 @@ const UNSUPPORTED: &[&str] = &[
     "grpc-tls-port",
     "join",
     "join-wan",
-    "log-file",
-    "log-json",
-    "log-rotate-bytes",
-    "log-rotate-duration",
-    "log-rotate-max-files",
     "max-query-time",
     "non-voting-server",
     "pid-file",
@@ -221,6 +217,21 @@ pub(crate) struct Args {
     /// The least severe lines to log: trace, debug, info, warn or error
     #[arg(long, value_name = "LEVEL")]
     log_level: Option<String>,
+    /// Log each line as a JSON object
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    log_json: Option<bool>,
+    /// Log to this file too; in a directory, if it ends with a slash, to consul.log
+    #[arg(long, value_name = "PATH")]
+    log_file: Option<String>,
+    /// The size at which a log file is full, 65536 or more; no limit by default
+    #[arg(long, value_name = "BYTES")]
+    log_rotate_bytes: Option<i64>,
+    /// The time after which a new log file begins; 24h by default
+    #[arg(long, value_name = "DURATION")]
+    log_rotate_duration: Option<String>,
+    /// How many full log files stay; 0, the default, for all, and none below 0
+    #[arg(long, value_name = "N")]
+    log_rotate_max_files: Option<i64>,
 }
 
 impl Args {
@@ -275,6 +286,11 @@ impl Args {
                 rejoin: self.rejoin,
                 node_meta: self.node_meta,
                 log_level: self.log_level,
+                log_json: self.log_json,
+                log_file: self.log_file,
+                log_rotate_bytes: self.log_rotate_bytes,
+                log_rotate_duration: self.log_rotate_duration,
+                log_rotate_max_files: self.log_rotate_max_files,
             },
         }
     }
@@ -336,22 +352,22 @@ fn refused(why: &str) -> String {
 
 /// Runs the agent of `sources` until it ends.
 pub(crate) fn run(sources: Sources) -> ExitCode {
-    let err = match Stderr::new(io::stderr()) {
-        Ok(err) => err,
+    let log = match Log::new(io::stderr()) {
+        Ok(log) => log,
         Err(e) => {
             let _ = writeln!(io::stderr(), "==> cannot start a thread: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let ended = run_dev_or_server(sources, &err);
-    err.end(ended.as_ref().err().map(|e| refused(&format!("{e:#}"))));
+    let ended = run_dev_or_server(sources, &log);
+    log.end(ended.as_ref().err().map(|e| refused(&format!("{e:#}"))));
     ended.unwrap_or(ExitCode::FAILURE)
 }
 
 /// What runs the checks, once there is one.
 type RunnerSlot = Arc<OnceLock<Arc<Runner>>>;
 
-fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode> {
+fn run_dev_or_server(sources: Sources, log: &Log) -> anyhow::Result<ExitCode> {
     let rt = Runtime::new().context("cannot start the runtime")?;
     let signals = {
         let _in_rt = rt.enter();
@@ -369,7 +385,7 @@ fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode>
         .context("cannot create the temporary directory of -dev")?;
     let path = dev.as_ref().map(|d| d.path().to_owned());
     let runner = RunnerSlot::default();
-    let code = until_end(&rt, serve(sources, path, signals, err.clone(), &runner));
+    let code = until_end(&rt, serve(sources, path, signals, log.clone(), &runner));
     if let Some(runner) = runner.get() {
         // Here, as this is on every way out: the runtime is forgotten below, and nobody else would end the programs
         // of checks (ruling M11-Q11).
@@ -402,7 +418,7 @@ async fn serve(
     sources: Sources,
     dev: Option<PathBuf>,
     mut signals: mpsc::Receiver<Signal>,
-    err: Stderr,
+    log: Log,
     runner: &RunnerSlot,
 ) -> ExitCode {
     let runner = Arc::clone(runner);
@@ -413,7 +429,7 @@ async fn serve(
     let mut start = tokio::task::spawn_blocking(move || {
         rt.block_on(async {
             tokio::select! {
-                agent = start(sources, dev, err, &runner) => agent,
+                agent = start(sources, dev, log, &runner) => agent,
                 _ = cut_short => None,
             }
         })
@@ -442,22 +458,32 @@ async fn serve(
 async fn start(
     sources: Sources,
     dev: Option<PathBuf>,
-    err: Stderr,
+    log: Log,
     runner: &RunnerSlot,
 ) -> Option<Agent> {
-    let out = err.clone();
     let ready = configure(&sources, dev).and_then(|loaded| {
-        logging::init(&loaded.config.log_level, move |line| out.push(line))?;
-        Ok((loaded, Env::system().map_err(|e| e.to_string())?))
+        let env = Env::system().map_err(|e| e.to_string())?;
+        begin(&log, &loaded.config, &env)?;
+        Ok((loaded, env))
     });
     drop(sources);
-    let (loaded, env) = ready
-        .map_err(|why| err.push(refused(&why).into_bytes()))
-        .ok()?;
+    let (loaded, env) = ready.map_err(|why| log.say(refused(&why))).ok()?;
     let agent = Agent::start(loaded, env, runner).await;
     agent
         .map_err(|e| error!("the agent does not start: {e}"))
         .ok()
+}
+
+/// Begins the log of `config`.
+fn begin(log: &Log, config: &Config, env: &Env) -> Result<(), String> {
+    let level = logging::level(&config.log_level)?;
+    let form = if config.log.json {
+        Form::Json
+    } else {
+        Form::Text
+    };
+    let file = LogFile::new(&config.log, form, Arc::clone(env.clock()))?;
+    log.init(level, form, file)
 }
 
 /// Loads the config, with `dev` for its data directory, and settles which address it advertises.
@@ -935,7 +961,7 @@ mod tests {
     use unsu_cli::Io;
 
     use super::*;
-    use crate::logging::captured::Log;
+    use crate::logging::captured::Log as Captured;
     use crate::{agent_command, agent_sources, support};
 
     /// Shows one setting.
@@ -978,7 +1004,7 @@ mod tests {
         // No socket of IP, so the system refuses.
         let (socket, _other) = std::os::unix::net::UnixDatagram::pair().unwrap();
         let addr = "0.0.0.0:8600".parse().unwrap();
-        let log = Log::of("info", || ask_for_addresses(socket.as_fd(), addr));
+        let log = Captured::of("info", || ask_for_addresses(socket.as_fd(), addr));
         let text = "may leave from another address than the one asked";
         for part in [" WARN ", text, "0.0.0.0:8600"] {
             assert!(log.contains(part), "{log}");
@@ -1226,6 +1252,29 @@ mod tests {
             ),
             ("ui", on, &[], |c| c.ui.to_string(), on),
             ("log-level", "warn", &[], |c| c.log_level.clone(), "warn"),
+            ("log-json", on, &[], |c| c.log.json.to_string(), on),
+            ("log-file", "/l", &[], |c| c.log.file.clone(), "/l"),
+            (
+                "log-rotate-bytes",
+                "70000",
+                &[],
+                |c| c.log.rotate_bytes.to_string(),
+                "70000",
+            ),
+            (
+                "log-rotate-duration",
+                "1h",
+                &[],
+                |c| format!("{:?}", c.log.rotate_duration),
+                "3600s",
+            ),
+            (
+                "log-rotate-max-files",
+                "3",
+                &[],
+                |c| c.log.rotate_max_files.to_string(),
+                "3",
+            ),
             (
                 "recursor",
                 "192.0.2.4",
@@ -1334,13 +1383,13 @@ mod tests {
     // req: AGT-001, SEC-004
     #[test]
     fn load_warnings_are_logged_at_start() {
-        let hcl = "log_json = true\nprimary_datacenter = \"a-value\"\n\
+        let hcl = "enable_syslog = true\nprimary_datacenter = \"a-value\"\n\
                    acl {\n  tokens {\n    default = \"a-value\"\n  }\n}\n\
                    bind_addr = \"192.0.2.1\"";
         let mut loaded = load(&sources(&["-server", "-data-dir=/x", "-hcl", hcl])).unwrap();
         assert_eq!(loaded.ignored.len(), 3, "{:?}", loaded.ignored);
         loaded.warnings = vec!["the first".into(), "the second".into()];
-        let log = Log::of("info", || report(&loaded));
+        let log = Captured::of("info", || report(&loaded));
         let lines = |level: &str, text: &str| {
             let found = |l: &&str| l.contains(&format!(" {level} ")) && l.contains(text);
             log.lines().filter(found).count()
@@ -1441,7 +1490,7 @@ mod tests {
         for (args, want) in rows {
             let args = [&["-server", "-data-dir=/x", "-bind=127.0.0.1"], *args].concat();
             let loaded = load(&sources(&args)).unwrap();
-            let log = Log::of("info", || report(&loaded));
+            let log = Captured::of("info", || report(&loaded));
             let warned: Vec<&str> = log.lines().filter(|l| l.contains(" WARN ")).collect();
             assert_eq!(warned.len(), want.len(), "{args:?}: {log}");
             for (l, want) in warned.iter().zip(*want) {

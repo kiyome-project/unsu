@@ -31,7 +31,7 @@ struct Args {
 }
 
 /// `unsu WORD -h` for the commands of later phases (rulings M7-Q6 and Q36). Whoever builds one takes it out.
-const WAITING: [&str; 23] = [
+const WAITING: [&str; 20] = [
     "acl",
     "config",
     "connect",
@@ -41,17 +41,14 @@ const WAITING: [&str; 23] = [
     "force-leave",
     "intention",
     "join",
-    "keygen",
     "keyring",
     "leave",
     "login",
     "logout",
-    "maint",
     "monitor",
     "peering",
     "reload",
     "resource",
-    "rtt",
     "tls",
     "troubleshoot",
     "watch",
@@ -197,7 +194,8 @@ impl Case {
 
     /// The parts in which `got` differs, and how. Help is unsu's own text (CLI-004): of it the code, the
     /// stream and the names of the flags and commands count, also of the usage behind an error; of all
-    /// else, and of help without such names, every byte (ruling M7-Q36).
+    /// else every byte (ruling M7-Q36). Of a help without such names its usage line counts, and that it has
+    /// none (ruling M13-Q13a).
     fn differences(&self, got: &Self, name: &str) -> Vec<(&'static str, String)> {
         let mut found = Vec::new();
         if self.code != got.code {
@@ -226,6 +224,15 @@ fn help_that_differs(name: &str, want: &str, got: &str) -> Option<String> {
         usage_that_differs(unknown.map_or("", |(_, text)| text), want, got)
     } else if !flags(want).is_empty() {
         names_that_differ(want, got)
+    } else if let Some(command) = want.strip_prefix("Usage: consul ") {
+        // ruling: M13-Q13a: a help all the same, in unsu's own text (CLI-004).
+        let command = command.lines().next().unwrap_or_default();
+        let usage = format!("Usage: unsu {command}");
+        if got.lines().any(|line| line == usage) {
+            names_that_differ(want, got)
+        } else {
+            Some(format!("without the line {usage:?}"))
+        }
     } else {
         line_that_differs(want, got)
     }
@@ -510,6 +517,36 @@ mod tests {
         assert_eq!(code, 1);
         let want = "help-version-flag.stdout: line 1: expected \"Consul v2.1.1\\n\", got ";
         assert!(out.starts_with(want), "{out}");
+    }
+
+    // req: CLI-003, CLI-004 (ruling M13-Q13a)
+    #[test]
+    fn help_without_names_has_its_usage_line() {
+        let theirs = ("help-keygen", "0", "Usage: consul keygen\n\n  Words.\n", "");
+        let ours = "Make a key\n\nUsage: unsu keygen\n\nOptions:\n  -h, --help  Print help\n";
+        let (code, out) = compare(&[theirs], &[("help-keygen", "0", ours, "")], "", "100");
+        assert_eq!(code, 0, "{out}");
+        let line = "stdout: without the line \"Usage: unsu keygen\"";
+        let flag = ours.replace("\n  -h", "\n      --size <N>  x\n  -h");
+        let other = ours.replace("keygen", "rtt");
+        for (code, out, err, what) in [
+            ("0", "", "", line),
+            ("0", "", ours, line),
+            ("0", &*other, "", line),
+            ("0", &*flag, "", "stdout: with -size"),
+            ("1", ours, "", "code: expected 0, got 1"),
+            (
+                "0",
+                ours,
+                "x",
+                "stderr: line 1: expected the end, got \"x\"",
+            ),
+        ] {
+            let (exit, text) = compare(&[theirs], &[("help-keygen", code, out, err)], "", "0");
+            assert_eq!(exit, 1);
+            assert!(text.starts_with(&format!("help-keygen.{what}\n")), "{text}");
+        }
+        assert_eq!(compare(&[theirs], &[], "", "0").0, 1);
     }
 
     // req: CLI-001, CLI-004

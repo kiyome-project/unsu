@@ -10,7 +10,7 @@ use std::path::Path;
 
 use clap::ArgAction;
 use kiyome_codec::{Error as CodecError, from_slice_partial};
-use kiyome_snapshot::{Limits, RecordReader, SnapshotMeta, StateBin, StateBinError};
+use kiyome_snapshot::{Limits, Record, RecordReader, SnapshotMeta, StateBin, StateBinError};
 use serde::Deserialize;
 use serde::ser::{Serialize, SerializeMap as _, Serializer};
 use serde_json::Value;
@@ -48,7 +48,7 @@ pub(crate) struct Inspect {
 }
 
 /// `state.bin`: the size that no state of unsu exceeds, as `STATE_CEILING` of unsu-fsm.
-const LIMITS: Limits = Limits {
+pub(crate) const LIMITS: Limits = Limits {
     state_bin: 16 << 30,
     ..Limits::DEFAULT
 };
@@ -111,7 +111,7 @@ const TYPES: [&str; 45] = [
 
 const KVS: u8 = 2;
 
-fn type_name(kind: u8) -> String {
+pub(crate) fn type_name(kind: u8) -> String {
     let name = TYPES.get(usize::from(kind)).filter(|name| !name.is_empty());
     name.map_or_else(|| format!("Unknown({kind})"), |&name| name.to_owned())
 }
@@ -148,24 +148,28 @@ impl Run for Inspect {
         // shortcut: the output is one text, copied twice, so a crafted name of 60 MiB takes up to 1.2 GB;
         // write the rows one by one if that ever matters.
         let out = if json {
-            // Go leaves some of these as they are, but there are terminals that obey them.
-            let text = go_json(&info, b"   ")?;
-            let mut out = String::new();
-            for c in String::from_utf8_lossy(&text).chars() {
-                let plain = c == '\n' || (c.is_ascii() && !c.is_ascii_control());
-                if !plain && escape(c.encode_utf8(&mut [0; 4])) != c.to_string() {
-                    let _ = write!(out, "\\u{:04x}", u32::from(c));
-                } else {
-                    out.push(c);
-                }
-            }
-            out
+            quiet(&String::from_utf8_lossy(&go_json(&info, b"   ")?))
         } else {
             info.pretty()
         };
         io.out(out.as_bytes())?;
         Ok(Exit::Ok)
     }
+}
+
+/// The JSON `text` for a terminal: Go leaves some characters as they are, but there are terminals that
+/// obey them.
+pub(crate) fn quiet(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let plain = c == '\n' || (c.is_ascii() && !c.is_ascii_control());
+        if !plain && escape(c.encode_utf8(&mut [0; 4])) != c.to_string() {
+            let _ = write!(out, "\\u{:04x}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Which keys `-kvdetails` shows, and how much of them.
@@ -304,8 +308,8 @@ struct Counts {
     keys: BTreeMap<String, Sum>,
 }
 
-/// Why the records of a whole archive cannot be counted.
-enum Fault {
+/// Why the records of a whole archive cannot be read.
+pub(crate) enum Fault {
     /// The record whose type byte is at `offset` is none.
     Record {
         offset: usize,
@@ -319,13 +323,7 @@ fn inspect(path: &Path, keys: Option<&Keys>) -> Result<Info, Stop> {
     let whole = read(&file, LIMITS, |state| count(state, keys));
     let (meta, counts) =
         whole.map_err(|why| Stop::Failed(format!("Error reading snapshot: {why}")))?;
-    let counts = counts.map_err(|fault| {
-        let why = match fault {
-            Fault::Record { offset, why } => undecoded(kind_at(&file, offset), &why),
-            Fault::Other(why) => why,
-        };
-        Stop::Failed(format!("Error extracting snapshot data: {why}"))
-    })?;
+    let counts = counts.map_err(|fault| fault.stop(&file))?;
     let types = counts.types.into_iter();
     Ok(Info {
         meta,
@@ -334,7 +332,18 @@ fn inspect(path: &Path, keys: Option<&Keys>) -> Result<Info, Stop> {
     })
 }
 
-fn undecoded(kind: Option<u8>, why: &str) -> String {
+impl Fault {
+    /// The end of a command that read `file`.
+    pub(crate) fn stop(self, file: &File) -> Stop {
+        let why = match self {
+            Self::Record { offset, why } => undecoded(kind_at(file, offset), &why),
+            Self::Other(why) => why,
+        };
+        Stop::Failed(format!("Error extracting snapshot data: {why}"))
+    }
+}
+
+pub(crate) fn undecoded(kind: Option<u8>, why: &str) -> String {
     let name = kind.map_or_else(|| "Unknown".to_owned(), type_name);
     format!("failed to decode msg type {name}, error {why}")
 }
@@ -387,8 +396,11 @@ struct Entry {
     key: String,
 }
 
-/// Counts the records of `state.bin`, and the keys if they are asked for.
-fn count(state: &mut dyn Read, keys: Option<&Keys>) -> Result<Counts, Fault> {
+/// Gives each record of `state.bin` to `on`, with the bytes that it takes there.
+pub(crate) fn each<E: From<Fault>>(
+    state: &mut dyn Read,
+    mut on: impl FnMut(Record<'_>, u64) -> Result<(), E>,
+) -> Result<(), E> {
     let since = Cell::new(0);
     let input = Bounded {
         input: state,
@@ -402,28 +414,36 @@ fn count(state: &mut dyn Read, keys: Option<&Keys>) -> Result<Counts, Fault> {
     written.map_err(|e| Fault::Other(e.to_string()))?;
     // `snapshot.md` §9: the header counts in the first record.
     let mut before = len(header.len());
-    let mut counts = Counts::default();
-    let mut names = 0_usize;
     while let Some(record) = records.next() {
         let record = record.map_err(fault)?;
         since.set(0);
         if len(record.raw.len()) > RECORD {
-            return Err(Fault::Other(too_large()));
+            return Err(Fault::Other(too_large()).into());
         }
         let bytes = len(record.raw.len()).saturating_add(1 + before);
         before = 0;
+        on(record, bytes)?;
+    }
+    Ok(())
+}
+
+/// Counts the records of `state.bin`, and the keys if they are asked for.
+fn count(state: &mut dyn Read, keys: Option<&Keys>) -> Result<Counts, Fault> {
+    let mut counts = Counts::default();
+    let mut names = 0_usize;
+    each(state, |record, bytes| {
         counts.types.entry(record.kind).or_default().add(bytes);
         let Some(keys) = keys.filter(|_| record.kind == KVS) else {
-            continue;
+            return Ok(());
         };
         let (entry, _) = from_slice_partial::<Entry>(record.raw)
-            .map_err(|e| Fault::Other(undecoded(Some(KVS), &e.to_string())))?;
+            .map_err(|e| Fault::Other(undecoded(Some(KVS), structure(&e))))?;
         let Some(name) = keys.name(&entry.key) else {
-            continue;
+            return Ok(());
         };
         if let Some(sum) = counts.keys.get_mut(name) {
             sum.add(bytes);
-            continue;
+            return Ok(());
         }
         names = names.saturating_add(name.len()).saturating_add(NAME);
         if names > NAMES {
@@ -432,21 +452,33 @@ fn count(state: &mut dyn Read, keys: Option<&Keys>) -> Result<Counts, Fault> {
             return Err(Fault::Other(why.to_owned()));
         }
         counts.keys.entry(name.to_owned()).or_default().add(bytes);
-    }
+        Ok(())
+    })?;
     Ok(counts)
+}
+
+/// What is wrong, without the text of the codec: that can quote the input, and so a secret.
+// ruling: M13-Q11a. unsu text, but for the first (cli.md §6.8)
+pub(crate) fn structure(e: &CodecError) -> &'static str {
+    match e {
+        CodecError::Truncated => "unexpected EOF",
+        CodecError::InvalidTag(_) | CodecError::UnsupportedExt(_) => "invalid tag",
+        CodecError::TooDeep(_) | CodecError::StructDepth(_) => "nested too deeply",
+        CodecError::Budget { .. } | CodecError::ByteBudget { .. } => "too large to decode",
+        _ => "a value has the wrong type",
+    }
 }
 
 fn fault(e: StateBinError) -> Fault {
     match e {
         StateBinError::Record { offset, source } => {
-            let why = match source {
-                CodecError::Truncated => "unexpected EOF".to_owned(),
-                other => other.to_string(),
-            };
+            let why = structure(&source).to_owned();
             Fault::Record { offset, why }
         }
         StateBinError::Io(e) => Fault::Other(e.to_string()),
-        header @ StateBinError::Header(_) => Fault::Other(header.to_string()),
+        StateBinError::Header(e) => {
+            Fault::Other(format!("snapshot state.bin header: {}", structure(&e)))
+        }
     }
 }
 

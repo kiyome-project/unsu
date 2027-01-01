@@ -3181,6 +3181,7 @@ dependencies = [
  "kiyome-gossip",
  "kiyome-rpc",
  "kiyome-snapshot",
+ "kiyome-testkit",
  "kiyome-xtask",
  "nix",
  "predicates",
