@@ -71,7 +71,7 @@ const KEYS: &[Key] = &[
     Key("retry_max", Ty::Int, U),
     Key("retry_join_wan", Ty::List, I),
     Key("retry_interval_wan", Ty::Dur, I),
-    Key("rejoin_after_leave", Ty::Bool, I),
+    Key("rejoin_after_leave", Ty::Bool, U),
     Key("bootstrap", Ty::Bool, U),
     Key("autopilot.cleanup_dead_servers", Ty::Bool, U),
     Key("autopilot.last_contact_threshold", Ty::Dur, U),

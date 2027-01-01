@@ -954,11 +954,14 @@ impl Machine {
             })?;
         #[cfg(test)]
         tokio::time::sleep(tests::restore_delay()).await;
-        let mut inner = lock(&self.inner);
-        self.drop_staging(&mut inner).map_err(io)?;
-        install(&mut inner, log_id.index, prepared)?;
-        self.restores.send_replace(log_id.index);
-        Ok(self.commit(&inner, log_id, Applied::None))
+        // A large file goes, and the old state.
+        in_place(|| {
+            let mut inner = lock(&self.inner);
+            self.drop_staging(&mut inner).map_err(io)?;
+            install(&mut inner, log_id.index, prepared)?;
+            self.restores.send_replace(log_id.index);
+            Ok(self.commit(&inner, log_id, Applied::None))
+        })
     }
 
     /// Records `applied` as the answer at `log_id`, with the store index after it.
@@ -1759,7 +1762,8 @@ impl RaftStateMachine<TypeConfig> for Machine {
             } else {
                 let write = matches!(entry.payload, EntryPayload::Normal(LogEntry::Fsm { .. }));
                 let step = || self.step(&mut lock(&self.inner), log_id, entry.payload);
-                // The others sync files, or remove them.
+                // The others sync files. A write removes one only if it is the first of a new term
+                // and a staging is open.
                 if write { step() } else { in_place(step) }
             };
             let committed = match step {
