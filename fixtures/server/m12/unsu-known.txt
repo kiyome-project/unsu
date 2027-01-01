@@ -1,0 +1,65 @@
+# What an agent of unsu does otherwise than one of Consul in the cases of M12 (compare.py), and the ruling that says so (docs/spec/rulings.md, the plan of M12).
+# SERVERS (consul, unsu, both) @ CASE @ KEY @ FIELD @ CONSUL @ UNSU @ WHY. All but the first and the last are regular expressions; the key is searched, the others match whole.
+
+# Not built yet
+both @ .* @ health/connect/ @ answer @ .* @ 404 Invalid URL path.* @ service mesh is phase 4
+both @ .* @ (catalog/connect|gateway-services|health/ingress|discovery-chain|connect/ca|intentions|service-defaults|internal/ui)/? @ answer @ .* @ 404 Invalid URL path.* @ service mesh, config entries and the UI are later phases
+both @ .* @ event/list @ answer @ .* @ 404 Invalid URL path.* @ user events are a later phase
+both @ d2 @ (agent/version|agent/metrics|agent/connect/.*|discovery-chain/web|internal/ui/services|event/list)$ @ status|wrong|own @ 200 @ 404 @ later phases, as above
+both @ d2 @ sidecar @ answer @ 200 @ 400 Connect.SidecarService comes with a later version of unsu @ service mesh is phase 4
+both @ d1kinds @ change @ discovery-chain|intentions/match @ .* @ 40 @ service mesh is phase 4: 404 each time
+both @ d1dns @ web.connect.consul @ answer @ SERVFAIL @ NXDOMAIN consul type 6 @ service mesh is phase 4: there is no such name, server or not
+
+# The faults of Consul's entries (cache.md 4.2, 5.2)
+both @ d1many @ . @ .* @ \d\d? @ 100 @ Q1: what follows, follows
+both @ d1kinds @ change @ catalog/service|catalog/services|health/service, near @ \d\d? @ 40 @ Q1: what follows, follows
+both @ d1kinds @ entries of catalog/services @ as not cached @ False @ True @ Q1: what follows, follows (not in each run)
+both @ d1stall @ . @ right @ .* @ (\d+) of \1 @ Q1: what follows, follows
+unsu @ d1stall @ . @ at the server @ an old one @ the newest @ Q15: a server of unsu reads its own state
+consul @ d1stall @ . @ at the server @ an old one @ the newest @ a server of Consul, whose entries miss a change only sometimes (cache.md 4.2) (not in each run)
+both @ d1stall @ one read @ body @ port 100[12] @ port 1003 @ Q1: what follows, follows
+both @ d1stall @ index-revalidate @ took @ 0.00 @ 3.* @ Q1: with the state of now it waits, where Consul has a newer one than its entry
+both @ d1time @ catalog/service/web has port @ seen @ not seen @ seen @ Q1: what follows, follows
+both @ d1time @ catalog/service(s|/web).cached&index=N @ answer @ 200 HIT @ 200 MISS @ Q1: with the state of now it waits, where Consul has a newer one than its entry
+both @ d1gone|d1noleader @ catalog/service/.* follows to @ after @ never @ within (5|40) s @ Q1: what follows, follows (not in each run)
+both @ d1gone|d1noleader @ catalog/service/.* follows to @ answer @ none @ 200 HIT @ Q1: what follows, follows
+both @ d1back @ after 300 s @ right @ .* @ 20 @ Q1: what follows, follows
+both @ d1gone|d1noleader @ (server is back|server that hangs) @ Age @ 2\d\d @ 0 @ Q1: what has contact again has no age
+
+# Cache-Control and errors (cache.md 3, 5.1)
+both @ d1stale|d1gone|d1noleader @ (must-revalidate|max-age) @ answer @ 200 (MISS|HIT) @ 500 (No known Consul servers|rpc error making call: (the server is gone from the pool|No cluster leader|NET.11:8300: connect timed out)) @ Q2, Q3: what the header asks for and no server gives is an error
+both @ d1stale|d1gone @ stale-if-error @ answer @ 200 MISS|500 .* @ 200 HIT @ Q2: stale-if-error counts
+both @ d1gone|d1noleader @ . @ Age @ 0 @ \d+ @ Q1: without contact the age counts, for views as well
+both @ d1gone @ server is back.*(max-age|must-revalidate) @ answer @ 200 HIT @ 200 MISS @ Q3: what has no contact yet asks a server (not in each run)
+both @ d1noleader @ without a leader.*catalog/service/.*(max-age|must-revalidate) @ answer @ 200 HIT @ 200 MISS @ Q3: it is too old, and the server that is left answers (not in each run)
+both @ d1noleader @ (600 s without a leader.*catalog/) @ leader @ true @ false @ Q1: the blocking call came back from a server without a leader (not in each run)
+
+both @ d1gone @ 0.5 s without a server .*(max-age=0|must-revalidate) @ took @ 0.0\d @ .* @ Q2: it asks a server before it takes the old answer
+
+# Texts of errors
+both @ d1gone|d1noleader @ . @ answer @ 500 rpc error .*(failed to g|EOF).* @ 500 rpc error making call: (NET.11:8300: connect timed out|the server is gone from the pool|No cluster leader) @ unsu's own words for a connection that fails
+
+# Streams (cache.md 4, 5)
+both @ d1gone|d1noleader @ health/service/.*(server is back|server that hangs|follows to)|(server is back|server that hangs|without a server).*health/service @ backend @ streaming @ blocking-query @ Q14: after three failures it asks, and tries the stream again after 2 to 3 min
+both @ d1gone|d1noleader @ (server is back|server that hangs).*health/service @ leader|contact @ .* @ .* @ Q14: as that call says
+both @ d1gone|d1noleader @ health/service/.* follows to @ after @ within 40 s @ within 5 s @ Q14: the second way is there before the stream
+
+# Keys (cache.md 2)
+both @ d1time @ health/service/keys.cached&(tag|filter|node-meta|passing) @ answer @ 200 MISS @ 200 HIT @ Q8: one view for a service, whatever part of it is read
+both @ d1time @ catalog/service/keys.cached&near @ answer @ 200 HIT @ 200 MISS @ Q6, Q9: near is part of the key
+both @ d1time @ query/q-keys/execute.cached&(near|filter) @ answer @ 200 HIT @ 200 MISS @ Q6, Q9: the key is the request that goes to the server
+
+# How long an entry is kept (cache.md 4.3)
+both @ d1idle @ (25|45|60|78) minutes later @ answer @ 200 HIT @ 200 MISS @ Q11: what nobody read for 20 min ends, of each kind
+
+# The hash (cache.md 7)
+consul @ d2 @ the same service elsewhere @ equal to the first @ .* @ .True, True, False, False. @ Q7: the third is that of a server of Consul, whose hash is made in another way
+both @ d2 @ wait=-1s @ answer @ 0 no answer: timed out @ 200 @ Q7: a negative wait is the default of 5 min
+
+# DNS (cache.md 6)
+both @ d1dns @ q.query.consul @ .* @ .* @ .*192.0.2.[89]|new|within 6 s @ Q4: without cache_max_age each lookup asks, and the last answer goes on for max_stale
+both @ d1dns @ without a server . max-stale @ answer @ NOERROR .* @ SERVFAIL @ Q17: max_stale counts for what is in the cache
+both @ d1dns @ without a server .*none @ answer @ NXDOMAIN .* @ SERVFAIL @ Q17: the cache denies no name
+both @ d1dns @ without a server .*in-addr @ answer @ NXDOMAIN .* @ SERVFAIL @ Q5: PTR never comes from the cache
+both @ d1query @ ^cache, while @ answers @ 1 @ \d\d @ Q4: without cache_max_age each lookup asks
+both @ d1query @ the last answer @ address @ .*192.0.2.2 @ .*192.0.2.41 @ Q4: without cache_max_age each lookup asks

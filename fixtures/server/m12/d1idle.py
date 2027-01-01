@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """D1: how long an entry that nobody asks for is kept, and refreshed (docs/protocol/cache.md 4). d1idle.py RUN, 80 minutes"""
 import sys, time
-from common import Lab, calls, load, read, service
+from common import Lab, calls, load, metrics, read, service
 
 TIMES = [5, 15, 25, 45, 60, 78]  # minutes; each has entries of its own that were read once, at the start
 
@@ -26,7 +26,7 @@ with Lab("d1idle", 175, sys.argv[1], grpc=True) as lab:
         lab.say(f"=== {i} minutes later")
         for p in KINDS:
             read(lab, "c1", p % i + "?cached")
-        m = lab.get("c1", "/v1/agent/metrics").json()
+        m = metrics(lab, "c1")
         lab.say("   " + "; ".join(f"{x['Name'].replace('c1.', '')} {x.get('Value', x.get('Count'))}" for k in ("Gauges", "Counters") for x in m[k] if "cache" in x["Name"]))
     for p in ("catalog/services", "catalog/datacenters", "agent/connect/ca/roots"):
         read(lab, "c1", p + "?cached")

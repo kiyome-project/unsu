@@ -8,7 +8,7 @@ What is known from before is not repeated: which routes of a server send `X-Cach
 
 Black box only: the official image of Consul 2.1.1 (pinned in `devenv/compose.yaml`), its HTTP API and DNS, its log, its metrics, and the calls between agent and server read from the packets. No Consul source, release note or changelog was read.
 
-`fixtures/server/m12/` has one script for each case, on `server/m9/lab.py`; what a run saw is in `logs/CASE-RUN.txt`. Each run has an `--internal` network of its own, 10.92.171.0/24 and up. The load of the machine (3 to 25 on 14 cores) is in each log.
+`fixtures/server/m12/` has one script for each case, on `server/m9/lab.py`; what a run saw is in `logs/CASE-RUN.txt`. Each run has an `--internal` network of its own, 10.92.171.0/24 and up. The load of the machine (3 to 25 on 14 cores) is in each log. `cache.sh` runs the same with unsu's agent and compares (`unsu-known.txt` has the differences).
 
 | Script | Section |
 |---|---|

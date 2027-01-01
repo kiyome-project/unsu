@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), the recorded cases of the cache with unsu's agent and an agent whose servers fail 200 times (cache), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), and fuzzing for longer.
 name: nightly
 
 on:
@@ -311,6 +311,42 @@ jobs:
         with:
           name: streaming
           path: target/m10/logs/
+
+  # CACHE-001, CACHE-002, BQ-4: what an agent of unsu answers from its cache, beside what was recorded of Consul's.
+  cache:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        servers: [consul, unsu]
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: The recorded cases at servers of ${{ matrix.servers }}
+        # Below that of the job: a job that is cancelled keeps no logs.
+        timeout-minutes: 160
+        run: fixtures/server/m12/cache.sh ${{ matrix.servers }}
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: cache-${{ matrix.servers }}
+          path: target/m12/${{ matrix.servers }}/logs/
+
+  # CACHE-002, BQ-4: 200 rounds of servers that are restarted, killed, restored and cut off.
+  cache-rounds:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: ${{ needs.image.outputs.ref }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The output has the seed and each round.
+      - run: cargo nextest run -p unsu --locked --run-ignored only --no-capture -E 'test(no_reader_misses_the_last_state_in_two_hundred_rounds)'
 
   # SNAP-004: a snapshot of Consul in unsu, and the one of unsu in Consul.
   compat-snapshot:

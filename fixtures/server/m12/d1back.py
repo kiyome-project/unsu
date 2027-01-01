@@ -2,7 +2,7 @@
 """D1: when entries are refreshed again after the server was away (docs/protocol/cache.md 5). d1back.py RUN, 25 minutes
 For each length of the outage: 20 fresh entries of catalog/service, the server killed and started, then their Age and port for 5 minutes."""
 import re, sys, time
-from common import Lab, load
+from common import Lab, load, metrics
 
 N = 20
 
@@ -13,9 +13,9 @@ with Lab("d1back", 193, sys.argv[1]) as lab:
     lab.ready("s1"), lab.ready("c1")
     metric = [0, ""]
 
-    def metrics():
+    def counted():
         if time.time() - metric[0] > 10:
-            m = lab.get("c1", "/v1/agent/metrics").json()
+            m = metrics(lab, "c1")
             new = ", ".join(f"{x['Name'].split('.', 1)[1]} {x['Count']}" for x in m["Counters"] if "cache.fetch" in x["Name"] or "cache" in x["Name"] and "fetch" in x["Name"])
             if new != metric[1]:
                 lab.say(f"      metrics of 10 s: {new or 'no fetch'}")
@@ -35,7 +35,7 @@ with Lab("d1back", 193, sys.argv[1]) as lab:
                 if old.get(i) not in (None, now):
                     lab.say(f"   entry {i}: port {now[0]}, Age {a.head.get('Age')}, {time.time() - since:.1f} s")
                 old[i] = now
-            metrics()
+            counted()
             time.sleep(0.5)
     for gen, away in enumerate((3, 30, 90, 200)):
         lab.say(f"=== away for {away} s")
