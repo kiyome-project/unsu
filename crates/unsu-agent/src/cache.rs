@@ -1383,9 +1383,10 @@ impl<B: Content> Entry<B> {
         });
     }
 
-    /// Whether `new` of `server` takes the place of the state, see [`Told::takes`]. The state counts from now
-    /// on as long as the server has time to catch up. `None` if the state stays, else whether its index fell,
-    /// which the other entries are told.
+    /// Whether `new` of `server` takes the place of the state, which every answer of a call or a stream has to
+    /// ask. Another server that says less never does before it was sure of its leader for [`BEHIND`]; for the
+    /// rest see [`Told::takes`]. `None` if the state stays, else whether its index fell, which the other
+    /// entries are told.
     fn takes(&mut self, server: &str, new: &mut State<B>) -> Option<bool> {
         let had = self.told.borrow().state.as_ref().map(|state| state.index);
         let is_less = !self.shown_from.is_empty()
@@ -1394,7 +1395,8 @@ impl<B: Content> Entry<B> {
         let now = Instant::now();
         let least = Duration::from_nanos(BEHIND.unsigned_abs());
         // An end that is long over was that of another answer.
-        let begun = self.behind.filter(|until| now < *until + least);
+        let is_same = |until: &Instant| new.since.is_none() && now < *until + least;
+        let begun = self.behind.filter(is_same);
         let until = is_less.then(|| begun.unwrap_or(now + least));
         self.behind = until.filter(|until| now < *until);
         let mut is_taken = true;
@@ -1435,6 +1437,8 @@ impl<B: Content> Entry<B> {
         let mut wait = WAIT;
         let mut soon: std::slice::Iter<'_, i64> = [].iter();
         let mut fell = self.fell.clone();
+        // What fell before, while a stream fed the view, says nothing of the first answer.
+        fell.mark_unchanged();
         let look = Arc::clone(&self.look);
         let mut failures = 0;
         let mut last = None;
@@ -2658,6 +2662,34 @@ mod tests {
         sleep(S * 8).await;
         let now = get(&cache, service("web"), Ask::default()).await;
         assert_eq!(now, Ok((1, NOW)));
+    }
+
+    // req: CACHE-001 (ruling M12-Q26)
+    #[tokio::test(start_paused = true)]
+    async fn a_healed_server_that_just_heard_of_a_leader_replaces_nothing() {
+        let (servers, cache) = start(1);
+        servers.up(&["a"]);
+        get(&cache, service("web"), Ask::default()).await.unwrap();
+        servers.up(&[]);
+        let lost = Instant::now();
+        sleep(S * 5).await;
+        // It heard from one a moment ago, knows none yet and has the rows from before its cut.
+        servers.lose("b", Duration::ZERO, 5, 70);
+        servers.up(&["b"]);
+        read_for(&cache, S * 60, |_, value, age| {
+            let since = lost.elapsed();
+            assert!(value == 1 && age + S >= since, "{since:?}: {value} {age:?}");
+        })
+        .await;
+        assert!(servers.with(|w| w.asked.iter().any(|(_, at, _)| at == "b")));
+        // With a leader it has 5 s more, and then that counts.
+        servers.with(|w| {
+            w.restarted.push("b".into());
+            w.lost.get_mut("b").unwrap().1.known_leader = true;
+        });
+        sleep(KNOWN + S * 11).await;
+        let now = get(&cache, service("web"), Ask::default()).await;
+        assert_eq!(now, Ok((70, NOW)));
     }
 
     // req: CACHE-001 (ruling M12-Q26)
