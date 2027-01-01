@@ -64,18 +64,18 @@ jobs:
       - run: sh devenv/reference/ready_test.sh
       - run: sh fixtures/wire/swap_test.sh
 
-  # The tests, and the same tests with coverage, in parts side by side: one run of all takes 16 to 33 minutes, by
-  # the runner. Each part builds for itself, 5 to 8 minutes: one build for all would be one more wait for a runner.
+  # The tests, and the same tests with coverage, each in two parts side by side. Each part builds for itself, 5 to
+  # 8 minutes: one build for all would be one more wait for a runner, and more parts would build longer than they test.
   # Nothing else runs beside the tests of a part, as those of clusters are sensitive to load.
   test-part:
-    name: test ${{ matrix.part }}/3
+    name: test ${{ matrix.part }}/2
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2]
     container:
       image: ${{ needs.image.outputs.ref }}
       credentials:
@@ -84,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: devenv/scripts/ci-part.sh test ${{ matrix.part }}/3
+      - run: devenv/scripts/ci-part.sh test ${{ matrix.part }}/2
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: test-part-${{ matrix.part }}
@@ -111,14 +111,14 @@ jobs:
         run: devenv/scripts/ci-part.sh complete parts
 
   coverage-part:
-    name: coverage ${{ matrix.part }}/4
+    name: coverage ${{ matrix.part }}/2
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2]
     container:
       image: ${{ needs.image.outputs.ref }}
       credentials:
@@ -127,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: devenv/scripts/ci-part.sh coverage ${{ matrix.part }}/4
+      - run: devenv/scripts/ci-part.sh coverage ${{ matrix.part }}/2
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: coverage-part-${{ matrix.part }}
