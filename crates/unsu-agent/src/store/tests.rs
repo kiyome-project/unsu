@@ -553,10 +553,9 @@ async fn a_store_that_stops_does_so_before_or_after_its_commit() {
 #[test]
 fn ten_times_the_services_load_in_some_ten_times_the_time() {
     // With a step for each pair of them it would be a hundred times. Neither of the two is measured
-    // alone, as the host can have other work.
+    // alone, as the host can have other work, and one of three tries is enough.
     let times = || loads_in(10_000).as_secs_f64() / loads_in(1_000).as_secs_f64();
-    let times: Vec<_> = std::iter::repeat_with(times).take(3).collect();
-    assert!(times.iter().any(|t| *t < 30.0), "{times:?}");
+    assert!((0..3).any(|_| times() < 30.0));
 }
 
 /// How long a store with `count` services, each with a check, takes to load.
