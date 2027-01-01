@@ -21,12 +21,14 @@ use crate::snapshot::{one_file, open, read};
 
 #[derive(clap::Args)]
 #[command(
-    after_help = "No server is asked, and nothing is shown of a file that is cut or damaged. Private keys, \
-                  tokens and passwords are shown as `hidden`: who needs them has the file. So are the \
-                  headers and the body of a check, and what follows the `?` of a URL, or all of one with an `@`. In free maps, such \
-                  as the metadata or the config of a proxy or a CA, only what has the name of a secret is \
-                  hidden, and the arguments of a script are shown as they are. KV entries, sessions and prepared queries come without what is in them, as with Consul; `inspect` \
-                  shows the names of keys. Of a type that unsu does not know only the size is shown."
+    after_help = "No server is asked, and nothing is shown of a file that is cut or damaged. Private \
+                  keys, tokens and passwords are shown as `hidden`: who needs them has the file. So \
+                  are the headers and the body of a check, and what follows the `?` of a URL, all of \
+                  one with an `@`, and a text from the first URL in it on. In free maps, such as the \
+                  metadata or the config of a proxy or a CA, only what has the name of a secret is \
+                  hidden, and the arguments of a script are shown as they are. KV entries, sessions \
+                  and prepared queries come without what is in them, as with Consul; `inspect` shows \
+                  the names of keys. Of a type that unsu does not know only the size is shown."
 )]
 pub(crate) struct Decode {
     #[arg(value_name = "FILE")]
@@ -196,34 +198,22 @@ fn hide(value: &mut Value, secret: bool) {
     }
 }
 
-/// `text` with `hidden` for what can hold a secret in each URL in it; `None` if it has none. An output of
-/// a check can hold one amid other words: it goes to the next blank there. Too much is hidden rather
-/// than a part of a wrong URL shown, such as one with a `/` or a `'` in its password.
-// ruling: M13-Q11b
+/// `text` with `hidden` for what can hold a secret in a URL; `None` if it has none. Of a URL that is the
+/// whole value all goes if it has an `@`, and else what follows the first `?` or `#`. Amid other words,
+/// as in the output of a check, nobody can tell where a wrong one ends: all goes to the end.
+// ruling: M13-Q11c
 fn without_url_secrets(text: &str) -> Option<String> {
-    let (mut before, mut rest) = text.split_once("://")?;
+    let (before, url) = text.split_once("://")?;
     let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
-    // A text that is a URL is one to its end, blanks or not.
-    let whole = before.trim().chars().all(scheme);
-    let mut out = String::new();
-    loop {
-        let end = rest.find(char::is_whitespace).filter(|_| !whole);
-        let (url, after) = rest.split_at(end.unwrap_or(rest.len()));
-        let shown = match url.find(['?', '#']) {
-            _ if url.contains('@') => 0,
-            Some(at) => at + 1,
-            None => url.len(),
-        };
-        let hidden = if shown < url.len() { HIDDEN } else { "" };
-        for part in [before, "://", url.get(..shown).unwrap_or_default(), hidden] {
-            out.push_str(part);
-        }
-        let Some(next) = after.split_once("://") else {
-            out.push_str(after);
-            return Some(out);
-        };
-        (before, rest) = next;
-    }
+    let whole =
+        before.chars().all(scheme) && !url.contains(|c: char| c.is_whitespace() || c == '@');
+    let shown = match url.find(['?', '#']) {
+        _ if !whole => 0,
+        Some(at) => at + 1,
+        None => url.len(),
+    };
+    let hidden = if shown < url.len() { HIDDEN } else { "" };
+    Some(format!("{before}://{}{hidden}", url.get(..shown)?))
 }
 
 /// The order of the names in `decode.stdout`. Those that are not recorded follow by name, and then

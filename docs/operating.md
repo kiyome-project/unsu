@@ -346,7 +346,7 @@ More is under "Writes that fail" below.
 
 `unsu snapshot decode`, `maint`, `rtt` and `keygen` do what those of `consul` do, but for this:
 
-- **`snapshot decode` prints `hidden` in place of secrets**, and Consul prints them: private keys (also that of the Connect CA), tokens and passwords, the headers and the body of a check, and what follows the `?` or `#` of a URL, or the whole of it if it has an `@`. In free maps, such as the metadata or the config of a proxy or a CA, only what has the name of a secret is hidden, and the arguments of a script (`ScriptArgs`) are shown as they are: look at the output before you hand it on. Of records of a type that unsu does not know it prints the size only. Nothing is printed of a file that is cut or damaged.
+- **`snapshot decode` prints `hidden` in place of secrets**, and Consul prints them: private keys (also that of the Connect CA), tokens and passwords, the headers and the body of a check, what follows the `?` or `#` of a URL, or the whole of it if it has an `@`, and in a free text, such as the output of a check, all from the first URL on. In free maps, such as the metadata or the config of a proxy or a CA, only what has the name of a secret is hidden, and the arguments of a script (`ScriptArgs`) are shown as they are: look at the output before you hand it on. Of records of a type that unsu does not know it prints the size only. Nothing is printed of a file that is cut or damaged.
 - `maint -enable -reason=...` while the maintenance is on replaces the reason; the same holds for the HTTP API of an unsu agent. In Consul the first reason stays, though it says `Node maintenance is now enabled`.
 
 ### Services and operator

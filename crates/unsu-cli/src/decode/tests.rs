@@ -185,14 +185,28 @@ fn decode_hides_what_a_check_sends() {
         (raw(&proxy), r#""number_token":"hidden","plain":"shown""#),
         (
             checked(HealthCheckDefinition::default(), &output),
-            r#""Get \"http://hidden no, and wss://h?hidden too""#,
+            r#""Get \"http://hidden""#,
         ),
         (
             checked(
                 HealthCheckDefinition::default(),
                 &format!("HTTP GET http://u:a'{MARK}@h/: 200 OK"),
             ),
-            r#""HTTP GET http://hidden 200 OK""#,
+            r#""HTTP GET http://hidden""#,
+        ),
+        (
+            checked(
+                HealthCheckDefinition::default(),
+                &format!("parse \"http://u:{MARK} {MARK}@h/\": invalid userinfo"),
+            ),
+            r#""parse \"http://hidden""#,
+        ),
+        (
+            checked(
+                HealthCheckDefinition::default(),
+                &format!("http://h/ said {MARK}"),
+            ),
+            r#""http://hidden""#,
         ),
         // One looks for these in an archive.
         (
