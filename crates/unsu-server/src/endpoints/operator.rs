@@ -14,7 +14,7 @@ use kiyome_rpc::{CallError, EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
-use unsu_rpc::{Elect, GATES_NEED_ONE_VERSION, Method, Request, UNKNOWN_GATE, encode_reply};
+use unsu_rpc::{Elect, GATES_NEED_ALL, Method, Request, UNKNOWN_GATE, encode_reply};
 use unsu_state::{FeatureGates, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::go::duration::format_go;
 use unsu_structs::go::quote;
@@ -873,7 +873,7 @@ impl Server {
     }
 
     /// Sets one gate (`agent-operations.md` §11.2), if the index is the one asked for and no older
-    /// server has to apply it (ruling M13-Q16).
+    /// server has to apply it (rulings M13-Q16, Q16a).
     pub(super) async fn feature_gate_set(&self, r: &FeatureGateSetRequest) -> Served {
         let reply = |applied, stored: &FeatureGates, index| {
             let feature = gate(stored, index, &r.name)?;
@@ -894,8 +894,8 @@ impl Server {
             if set.is_some_and(|s| s.enabled == r.enabled && s.source == OPERATOR) {
                 return Err(reply(true, &stored, shown));
             }
-            if !self.all_same_version() {
-                return Err(Err(ErrorReply::from(GATES_NEED_ONE_VERSION)));
+            if !self.all_apply(MessageType::FeatureGates) {
+                return Err(Err(ErrorReply::from(GATES_NEED_ALL)));
             }
             new = with_gate(stored, &r.name, r.enabled);
             let request = FeatureGateStateRequest {
@@ -924,14 +924,19 @@ impl Server {
         }
     }
 
-    /// Whether each server of the Raft configuration is known to run this one's version, as of the
-    /// last tick of the health loop.
-    fn all_same_version(&self) -> bool {
-        let health = self.health_state().servers;
+    /// Whether each server is known to apply entries of `kind`, as of the last tick of the health loop,
+    /// which has seen all nodes of the Raft configuration.
+    fn all_apply(&self, kind: MessageType) -> bool {
+        let health = self.health_state();
         let m = self.0.raft.metrics();
         let m = m.borrow();
         let mut nodes = m.membership_config.membership().nodes();
-        nodes.all(|(id, _)| *id == m.id || health.iter().any(|s| s.id == *id && s.same_version))
+        if self.0.joining.is_none() {
+            // Without a pool nobody knows of others.
+            return nodes.all(|(id, _)| *id == m.id);
+        }
+        health.log_version >= kind.since()
+            && nodes.all(|(id, _)| health.servers.iter().any(|s| s.id == *id))
     }
 
     /// What this server has of this datacenter, whatever it is asked for (ruling M13-Q17).

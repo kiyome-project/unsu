@@ -8,7 +8,7 @@ use axum::routing::get;
 use axum::{Extension, Router};
 use kiyome_http::gojson::parse_uint;
 use serde::{Deserialize, Serialize};
-use unsu_rpc::{FORWARDED, GATES_NEED_ONE_VERSION, Request};
+use unsu_rpc::{FORWARDED, GATES_NEED_ALL, Request};
 use unsu_structs::{
     FeatureGate, FeatureGateGetResponse, FeatureGateSetRequest, FeatureGateSetResponse,
 };
@@ -167,7 +167,7 @@ async fn set(
 fn failed(problem: String) -> Response {
     let status = match problem.trim_start_matches(FORWARDED) {
         // ruling: M13-Q16
-        GATES_NEED_ONE_VERSION => StatusCode::SERVICE_UNAVAILABLE,
+        GATES_NEED_ALL => StatusCode::SERVICE_UNAVAILABLE,
         bare if is_unknown_gate(bare) => StatusCode::NOT_FOUND,
         _ => return refused(problem),
     };

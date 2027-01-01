@@ -24,7 +24,7 @@ pub const UNKNOWN_GATE: &str = "unknown feature gate ";
 /// Why a leader sets no feature gate: an older server skips the entry, and then has another state for
 /// good (ruling M13-Q16).
 // unsu text
-pub const GATES_NEED_ONE_VERSION: &str = "no feature gate can be set now: not every server of the Raft configuration is known to run the same version of unsu as the leader; update all servers first";
+pub const GATES_NEED_ALL: &str = "no feature gate can be set now: not every server of this datacenter is known to be able to apply it; update all servers first, and remove those that do not come back with force-leave";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
 /// What a leader answers a write that it gave to Raft and that was not done within the hold.

@@ -108,13 +108,14 @@ fn self_has_the_keys_of_a_server() {
         let mut more = Vec::new();
         assert_names(&want, &got, "", &mut more);
         more.sort();
-        // gossip.md §4: tags of unsu's own (rulings M4d-Q10, Q94).
+        // gossip.md §4: tags of unsu's own (rulings M4d-Q10, Q94, M13-Q16a).
         assert_eq!(
             more,
             [
                 "/Config/unsu",
                 "/Member/Tags/unsu",
                 "/Member/Tags/unsu_group",
+                "/Member/Tags/unsu_log",
                 "/Stats/raft/log_store",
             ]
         );
@@ -202,7 +203,7 @@ fn members() {
         for (i, member) in c.all().into_iter().zip(all.as_array().unwrap()) {
             let mut more = Vec::new();
             assert_names(&want[0], member, "", &mut more);
-            assert_eq!(more, ["/Tags/unsu", "/Tags/unsu_group"]);
+            assert_eq!(more, ["/Tags/unsu", "/Tags/unsu_group", "/Tags/unsu_log"]);
             let mut want = want[0].clone();
             want["Name"] = json!(format!("s{i}"));
             want["Addr"] = json!(turmoil::lookup(support::host(i)).to_string());

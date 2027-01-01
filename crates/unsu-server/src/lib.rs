@@ -860,8 +860,9 @@ pub use endpoints::{
 };
 pub use forward::{BLOCKING_REPLY_BUDGET, Forward, forwarder};
 pub use gossip::{
-    BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, MemberView, Membership,
-    SERVER_ROLE, UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags, wan_timings,
+    BUILD_VERSION, EVENT_BUFFER, GROUP_TAG, GossipEvent, GossipOptions, LOG_TAG, MemberView,
+    Membership, SERVER_ROLE, UNSU_TAG, gossip_options, lan_timings, serf_timings, server_tags,
+    wan_timings,
 };
 pub use gossip_view::{Gossip, Own, agent_member, filtered};
 pub use grpc_conn::{RPC_GRPC, transfer_over};

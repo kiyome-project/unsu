@@ -12,7 +12,8 @@ use kiyome_snapshot::{Configuration, SnapshotMeta};
 use kiyome_testkit::wire::{self, Message};
 use serde::Serialize;
 use unsu_fsm::{
-    Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, MessageType, NO_RESTORE_LIMITS, save_snapshot,
+    Applied, ApplyError, Fsm, IGNORE_UNKNOWN_FLAG, LOG_VERSION, MessageType, NO_RESTORE_LIMITS,
+    save_snapshot,
 };
 use unsu_state::{Data, KvRead};
 use unsu_structs::{
@@ -436,6 +437,27 @@ fn type_table_is_indexed_by_id() {
     }
     let known: Vec<_> = (44..=255).filter_map(MessageType::from_id).collect();
     assert_eq!(known, [MessageType::FeatureGates]);
+}
+
+// req: FSM-1, FSM-2 (ruling M13-Q16a)
+#[test]
+fn each_new_type_has_a_log_version_of_its_own() {
+    // What was applied before there was a number. Never add to it: a type that is applied now and
+    // was not before makes `LOG_VERSION` one more, and has that in `MessageType::since`.
+    const BEFORE: [u8; 11] = [0, 1, 2, 3, 5, 6, 7, 8, 9, 31, 41];
+    let mut added = Vec::new();
+    for kind in (0..=255).filter_map(MessageType::from_id) {
+        // An empty body: those that are applied say that it does not decode, or take it.
+        let done = Fsm::new().apply(1, 0, &entry(kind.id(), &[]));
+        let is_applied = !matches!(done, Err(ApplyError::Unsupported(_)));
+        if BEFORE.contains(&kind.id()) || !is_applied {
+            assert_eq!(kind.since(), 0, "{kind:?}");
+        } else {
+            added.push(kind.since());
+        }
+    }
+    added.sort_unstable();
+    assert_eq!(added, Vec::from_iter(1..=LOG_VERSION));
 }
 
 // req: FSM-1

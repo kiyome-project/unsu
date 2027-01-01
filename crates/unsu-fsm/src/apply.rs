@@ -169,6 +169,12 @@ const ALL: [MessageType; 44] = [
     M::UpdateVirtualIp,
 ];
 
+/// What of the log a server of this build applies: one more with each type that it did not apply
+/// before, which then gets the new number in [`MessageType::since`]. A server tells it to the others,
+/// and the leader writes no entry of a newer type while one of them has a lower number (ruling
+/// M13-Q16a): with [`IGNORE_UNKNOWN_FLAG`] that one would skip it, and have another state for good.
+pub const LOG_VERSION: u32 = 1;
+
 impl MessageType {
     /// The type with this ID, if the table has it.
     #[must_use]
@@ -183,6 +189,16 @@ impl MessageType {
     #[must_use]
     pub fn id(self) -> u8 {
         self as u8
+    }
+
+    /// The [`LOG_VERSION`] from which on a server applies this type; 0 for those that each has applied
+    /// since there is the number, and for those that none applies.
+    #[must_use]
+    pub fn since(self) -> u32 {
+        match self {
+            M::FeatureGates => 1,
+            _ => 0,
+        }
     }
 }
 

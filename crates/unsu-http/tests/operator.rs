@@ -757,7 +757,7 @@ fn a_gate_beside_an_older_server_is_a_503() {
         ] {
             let got = send_body(app, "PUT", path, "{\"Enabled\":true}").await;
             assert_eq!(got.status.as_u16(), 503);
-            let want = format!("{prefix}{}", unsu_rpc::GATES_NEED_ONE_VERSION);
+            let want = format!("{prefix}{}", unsu_rpc::GATES_NEED_ALL);
             assert_eq!(got.text(), want);
             assert_eq!(got.header("x-consul-index"), None);
         }

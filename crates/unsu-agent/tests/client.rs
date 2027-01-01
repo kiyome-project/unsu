@@ -209,6 +209,8 @@ fn every_method_answers_as_through_a_follower() {
                         Method::StatusRaftStats,
                         Method::OperatorServerHealth,
                         Method::OperatorAutopilotState,
+                        // Each server answers it itself, with its `LastContact` (ruling M13-Q17).
+                        Method::OperatorUsage,
                     ];
                     if !varies.contains(&method) {
                         assert_eq!(ours.bytes(), theirs.bytes(), "{what}");

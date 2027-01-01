@@ -33,6 +33,9 @@ pub const UNSU_TAG: &str = "unsu"; // ruling: M4d-Q10
 /// The LAN tag that carries a server's Raft group ID, or zeros for "in a group, ID unknown"
 /// (rulings M4d-Q94, Q97).
 pub const GROUP_TAG: &str = "unsu_group"; // ruling: M4d-Q94
+/// The LAN tag with a server's [`unsu_fsm::LOG_VERSION`]; a server without it has 0, as one of Consul
+/// (ruling M13-Q16a).
+pub const LOG_TAG: &str = "unsu_log";
 /// The capacity of the event fan-out (ruling M4d-Q15).
 pub const EVENT_BUFFER: usize = 256; // ruling: M4d-Q15
 
@@ -66,17 +69,10 @@ fn build_tag() -> String {
     format!("{BUILD_VERSION}:{}", rev.as_deref().unwrap_or(NO_REVISION))
 }
 
-/// The tags that say which version of unsu this process is.
-pub(crate) fn version_tags() -> [(&'static str, String); 2] {
-    [
-        ("build", build_tag()),
-        (UNSU_TAG, env!("CARGO_PKG_VERSION").to_owned()), // ruling: M4d-Q10
-    ]
-}
-
-/// Whether the member with these tags runs the version of unsu that this process does.
-pub(crate) fn same_version(tags: &BTreeMap<String, String>) -> bool {
-    version_tags().iter().all(|(k, v)| tags.get(*k) == Some(v))
+/// What of the Raft log the server with these tags applies.
+pub(crate) fn log_version(tags: &BTreeMap<String, String>) -> u32 {
+    let tag = tags.get(LOG_TAG).and_then(|v| v.parse().ok());
+    tag.unwrap_or_default()
 }
 
 /// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
@@ -91,9 +87,10 @@ fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, 
         ("vsn", "2".to_owned()),        // §4 vsn
         ("vsn_min", "2".to_owned()),    // §4 vsn_min
         ("vsn_max", "3".to_owned()),    // §4 vsn_max
+        ("build", build_tag()),
+        (UNSU_TAG, env!("CARGO_PKG_VERSION").to_owned()), // ruling: M4d-Q10
     ]
     .into_iter()
-    .chain(version_tags())
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
     // ruling: M8-Q29
@@ -114,6 +111,9 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
     set("acls", "0".to_owned()); // §4 acls: ACLs off (M4-Q11)
     set("ft_fs", "1".to_owned()); // §4 ft_fs
     set("ft_si", "1".to_owned()); // §4 ft_si
+    if !wan {
+        set(LOG_TAG, unsu_fsm::LOG_VERSION.to_string());
+    }
     if cfg.ports.grpc_tls > 0 {
         set("grpc_tls_port", cfg.ports.grpc_tls.to_string()); // §4 grpc_tls_port, if port > 0
     }

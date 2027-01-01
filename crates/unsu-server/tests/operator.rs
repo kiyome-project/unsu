@@ -21,7 +21,8 @@ use support::{
     sim, wait_until,
 };
 use tokio::time::Instant;
-use unsu_rpc::GATES_NEED_ONE_VERSION;
+use unsu_rpc::GATES_NEED_ALL;
+use unsu_server::LOG_TAG;
 use unsu_state::FeatureGates;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, DCSpecificRequest, DirEntry, FeatureGate,
@@ -1064,6 +1065,8 @@ fn nodes() -> NodeOpts {
 // req: FSM-1, FSM-2
 #[test]
 fn a_gate_is_not_set_beside_an_older_server() {
+    let logs = support::capture::Logs::default();
+    let guard = tracing::subscriber::set_default(logs.clone());
     let mut sim = sim(120);
     let c = Cluster::start_nodes(&mut sim, &nodes());
     let driver = c.clone();
@@ -1083,22 +1086,29 @@ fn a_gate_is_not_set_beside_an_older_server() {
 
         let pool = c.node(followers[0]).unwrap();
         let mine = pool.membership().lan().local_member().tags;
-        for (tag, value) in [("build", "1.18.0:00000000"), ("unsu", "0.0.1")] {
+        for older in [None, Some("0")] {
             let mut tags = mine.clone();
-            tags.insert(tag.into(), value.into());
+            tags.remove(LOG_TAG);
+            tags.extend(older.map(|v| (LOG_TAG.to_owned(), v.to_owned())));
             pool.membership().lan().set_tags(tags).await?;
             tokio::time::sleep(Duration::from_secs(5)).await;
             let body = set_gate(DNS, false, 0);
             for (i, prefix) in [(leader, ""), (followers[1], PREFIX)] {
                 let text = refused(i, "Operator.FeatureGateSet", &body).await;
-                assert_eq!(text, format!("{prefix}{GATES_NEED_ONE_VERSION}"));
+                assert_eq!(text, format!("{prefix}{GATES_NEED_ALL}"));
             }
             // What writes nothing is answered.
             assert!(set(leader, true, 0).await.applied);
             assert!(!set(leader, false, 1).await.applied);
             assert_eq!(shown(leader).await.1, at);
         }
-        pool.membership().lan().set_tags(mine).await?;
+        // Once, by the leader alone: the tags were changed twice without one between that is right.
+        assert_eq!(logs.count(tracing::Level::ERROR, "older unsu"), 1);
+        // Another build that applies the same log is none.
+        let mut tags = mine.clone();
+        tags.insert("build".into(), "2.1.1:12345678".into());
+        tags.insert("unsu".into(), "0.1.1".into());
+        pool.membership().lan().set_tags(tags).await?;
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert!(set(leader, false, at).await.applied);
         // All have the same, by the same entry.
@@ -1114,6 +1124,7 @@ fn a_gate_is_not_set_beside_an_older_server() {
         Ok(())
     });
     driver.run(&mut sim);
+    drop(guard);
 }
 
 // req: WIRE-001
@@ -1138,7 +1149,7 @@ fn an_unknown_gate_is_named() {
         // Without gossip nobody knows the version of the others.
         let body = set_gate(DNS, true, 0);
         let text = refused(leader, "Operator.FeatureGateSet", &body).await;
-        assert_eq!(text, GATES_NEED_ONE_VERSION);
+        assert_eq!(text, GATES_NEED_ALL);
         Ok(())
     });
     sim.run().unwrap();
