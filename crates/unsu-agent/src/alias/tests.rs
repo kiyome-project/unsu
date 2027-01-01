@@ -192,6 +192,10 @@ fn aliases_of_nodes() {
     // Nobody asked for the services: nothing is known of the one without checks.
     let got = see(all, None, false);
     assert_eq!(got[2], none);
+    // It is not needed for one with checks.
+    let far_warns = (Warning, fails("f1", "why"));
+    let got = see(vec![far("warning"), serf.clone()], None, false);
+    assert_eq!(got[..2], [well.clone(), far_warns]);
     let got = see(vec![far("warning"), serf.clone()], there, false);
     assert_eq!(got[..2], [well.clone(), (Warning, fails("f1", "why"))]);
     let dead = of_node("serfHealth", "", "critical", "");
@@ -234,6 +238,11 @@ fn aliases_of_nodes() {
     assert_eq!(shows(&l, "node"), (Critical, text));
     assert_eq!((statuses.checks.len(), outputs.checks.len()), (1, 2));
     assert!(statuses.urgent && !outputs.urgent);
+    let needs = |id, checks: &[HealthCheck]| lacks(l.check(id).unwrap(), checks);
+    let some = [far("passing")];
+    let who = ["node", "far", "none"];
+    assert_eq!(who.map(|id| needs(id, &some)), [false, false, true]);
+    assert_eq!(who.map(|id| needs(id, &[])), [true; 3]);
     // The others are not of this node.
     assert_eq!(shows(&l, "other"), (Critical, String::new()));
 }
@@ -276,6 +285,49 @@ fn an_alias_does_not_see_itself() {
     }
 }
 
+// req: CHK-001 (checks.md §8)
+#[test]
+fn one_that_fails_is_seen_behind_many_that_pass() {
+    let mut l = Local::default();
+    put(&mut l, service("", "web", &["a", "b", "c", "d"]), 0);
+    for id in ["a", "b", "c"] {
+        beat(&mut l, id, Passing, "", 0);
+    }
+    put(&mut l, own("z", "", json!({"AliasService": "web"})), 0);
+    beat(&mut l, "d", Critical, "", 1);
+    assert_eq!(shows(&l, "z").0, Critical);
+    beat(&mut l, "d", Warning, "", 1);
+    assert_eq!(shows(&l, "z").0, Warning);
+    // And one of the node, also if the service has as many.
+    put(&mut l, check("n", ""), 2);
+    beat(&mut l, "n", Warning, "", 2);
+    beat(&mut l, "d", Passing, "", 2);
+    assert_eq!(shows(&l, "z"), (Warning, fails("n", "")));
+    beat(&mut l, "d", Warning, "", 2);
+    assert_eq!(shows(&l, "z").0, Warning);
+}
+
+// req: CHK-001 (ruling M11-Q3)
+#[test]
+fn an_alias_that_recovers_takes_those_that_see_it_along() {
+    for home in ["web", ""] {
+        let mut l = Local::default();
+        put(&mut l, service("", "web", &["w"]), 0);
+        put(&mut l, own("in", home, json!({"AliasService": "web"})), 0);
+        put(
+            &mut l,
+            holder("more", "out", json!({"AliasService": "web"})),
+            0,
+        );
+        for status in [Critical, Warning, Passing] {
+            beat(&mut l, "w", status, "", 1);
+            for alias in ["in", "out"] {
+                assert_eq!(shows(&l, alias).0, status, "{home:?} {alias}");
+            }
+        }
+    }
+}
+
 // req: CHK-001 (ruling M11-Q3)
 #[test]
 fn aliases_in_a_ring_come_to_rest() {
@@ -307,6 +359,27 @@ fn aliases_in_a_ring_come_to_rest() {
         for (_, check) in l.checks() {
             assert!(check.output().len() < 100);
         }
+    }
+}
+
+// req: CHK-001 (ruling M11-Q3)
+#[test]
+fn what_gets_worse_comes_first_whatever_the_names() {
+    for [one, other] in [["a", "b"], ["b", "a"]] {
+        let mut l = Local::default();
+        for name in [one, other] {
+            put(&mut l, service("", name, &[]), 0);
+        }
+        put(&mut l, own("first", one, json!({"AliasService": other})), 0);
+        assert_eq!(shows(&l, "first").0, Passing);
+        // It begins as critical, which the other one sees and hands back.
+        put(
+            &mut l,
+            own("second", other, json!({"AliasService": one})),
+            0,
+        );
+        let both = ["first", "second"].map(|id| shows(&l, id).0);
+        assert_eq!(both, [Critical; 2], "{one}");
     }
 }
 
