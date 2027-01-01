@@ -1694,7 +1694,7 @@ fn in_a_file(defs: Vec<Definition>) -> Vec<InFile> {
 impl Set {
     async fn reload(&self, defs: Vec<Definition>) -> Result<(), ChangeError> {
         let own = Own::clone(&self.agent.0.own.now());
-        self.agent.replace_files(in_a_file(defs), own).await
+        self.agent.replace_files(in_a_file(defs), own, false).await
     }
 }
 
@@ -1730,7 +1730,7 @@ async fn the_same_files_cost_nothing() {
     // The node is another one: the catalog has it at once.
     let mut own = Own::clone(&set.agent.0.own.now());
     own.meta.insert("rack".to_owned(), "7".to_owned());
-    let done = set.agent.replace_files(in_a_file(defs()), own).await;
+    let done = set.agent.replace_files(in_a_file(defs()), own, false).await;
     done.unwrap();
     sleep(S).await;
     assert_eq!(set.stub.writes(), ["put - [] node"]);

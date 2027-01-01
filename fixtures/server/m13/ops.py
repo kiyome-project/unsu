@@ -1,13 +1,35 @@
-"""What the cases of M13 share, on m9/lab.py: an answer with its headers, the CLI in an agent's container, a stream read as it comes."""
+"""What the cases of M13 share, on m9/lab.py: an answer with its headers, the CLI in an agent's container, a stream read as it comes.
+With UNSU_ALL all agents are unsu's (operations.sh), and `consul` in their containers is unsu too."""
 import base64, json, os, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE + "/../m9", HERE + "/../m12"]
-from lab import Lab, podman  # noqa: E402,F401
+import lab as m9  # noqa: E402
+from lab import podman  # noqa: E402,F401
 from common import config, load, parallel  # noqa: E402,F401
 
 KEY = [base64.b64encode(b"unsu-test-key-not-a-secret-0000%d" % i).decode() for i in range(10)]
+UNSU = os.environ.get("UNSU_ALL")
+# GNU's says 124 and not what the program said.
+TIMEOUT = "timeout --preserve-status" if UNSU else "timeout"
 SKIP = {"Date", "Content-Length", "Vary"}
+
+
+class Lab(m9.Lab):
+    """An agent of unsu reads /consul/config as one in Consul's image does."""
+
+    def agent(self, n, ip, *args, files=None, create=(), unsu=UNSU, **kw):
+        if unsu:
+            args += ("-config-dir=/consul/config",)
+            create = (*create, "-v", "/consul/config", "-v", f"{os.path.realpath(unsu)}:/usr/local/bin/consul:ro,z")
+            files = {self.path(name): text for name, text in (files or {}).items()}
+        super().agent(n, ip, *args, files=files, create=create, unsu=unsu, **kw)
+
+    def path(self, name):
+        return name if name[0] == "/" else f"/consul/config/{name}"
+
+    def put(self, n, name, text):
+        super().put(n, self.path(name), text)
 
 
 def ask(lab, n, method, path, body=None, cut=400, **kw):

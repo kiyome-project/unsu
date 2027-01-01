@@ -83,7 +83,8 @@ impl Reload {
         let mut new = built.map_err(late)??;
         let definitions = std::mem::take(&mut new.loaded.definitions);
         let own = Own::new(&new.config, self.node_id);
-        let replaced = self.own.replace_files(definitions, own).await;
+        let discards = new.config.discard_check_output;
+        let replaced = self.own.replace_files(definitions, own, discards).await;
         replaced.map_err(|e| e.to_string())?;
         // From here on nothing fails.
         if let (Some(live), Some(new)) = (&self.rpc, &new.rpc) {

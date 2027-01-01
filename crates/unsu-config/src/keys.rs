@@ -308,6 +308,14 @@ pub(crate) const KEYS: &[Key] = &[
     Key("server_rejoin_age_max", Ty::Dur, I),
     Key("retry_max_wan", Ty::Int, I),
     Key("disable_keyring_file", Ty::Bool, U),
+    // fixtures/server/m13/e2keys.py: Consul starts with them
+    Key("cache.entry_fetch_max_burst", Ty::Int, I),
+    Key("cache.entry_fetch_rate", Ty::Float, I),
+    Key("config_entries.bootstrap", Ty::Objs, I),
+    Key("default_query_time", Ty::Dur, I),
+    Key("max_query_time", Ty::Dur, I),
+    Key("disable_remote_exec", Ty::Bool, I),
+    Key("translate_wan_addrs", Ty::Bool, I),
 ];
 
 /// The block whose other keys count as ignored, whatever they are: §5.6 has them with a `circonus_*` family.

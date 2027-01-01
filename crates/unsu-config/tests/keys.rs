@@ -120,6 +120,27 @@ fn known_unused_keys_are_listed() {
     assert!(!loaded.ignored.iter().any(|k| k == "server"));
 }
 
+// req: AGT-001 (fixtures/server/m13/logs/e2keys-1.txt: a server of Consul runs with them)
+#[test]
+fn recorded_keys_of_a_server_are_no_error() {
+    let loaded = load(&server_hcl(
+        "cache {\n  entry_fetch_max_burst = 3\n  entry_fetch_rate = 5\n}\nconfig_entries {\n  bootstrap = \
+         [{ kind = \"service-defaults\", name = \"late\", protocol = \"http\" }]\n}\ndefault_query_time = \
+         \"200s\"\nmax_query_time = \"500s\"\ndisable_remote_exec = true\ntranslate_wan_addrs = true",
+    ))
+    .unwrap();
+    let want = [
+        "cache.entry_fetch_max_burst",
+        "cache.entry_fetch_rate",
+        "config_entries.bootstrap",
+        "default_query_time",
+        "disable_remote_exec",
+        "max_query_time",
+        "translate_wan_addrs",
+    ];
+    assert_eq!(loaded.ignored, want);
+}
+
 // req: AGT-001
 #[test]
 fn keys_without_an_effect_yet_are_listed_when_they_are_set() {

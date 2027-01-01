@@ -427,6 +427,8 @@ pub struct Local {
     pub(crate) own: String,
     /// Of a beat; that of a run is its runner's.
     pub(crate) output_max: OutputMax,
+    /// `discard_check_output`: a beat has none; that of a run is its runner's.
+    pub(crate) discards: bool,
     services: OrdMap<String, Arc<Service>>,
     checks: OrdMap<String, Arc<Check>>,
     /// When the TTL checks run out, the next first.
@@ -891,7 +893,8 @@ impl Local {
             let text = format!("CheckID {} does not have associated TTL", quote(check));
             return Err(Refusal::Failed(text));
         };
-        let mut output = output.to_owned();
+        // fixtures/server/m13/logs/e2keys-1.txt
+        let mut output = if self.discards { "" } else { output }.to_owned();
         // agent-operations.md §14: the smaller number counts.
         let most = match usize::try_from(old.def.output_max_size) {
             Ok(own) if own > 0 => own.min(self.output_max.0),

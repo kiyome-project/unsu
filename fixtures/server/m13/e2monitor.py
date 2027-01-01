@@ -1,6 +1,6 @@
 """E2: /v1/agent/monitor as it comes, and `consul monitor`. Usage: e2monitor.py RUN"""
 import re, subprocess, sys, time
-from ops import Lab, Stream, ask, cli, load
+from ops import TIMEOUT, Lab, Stream, ask, cli, load
 
 RUN = sys.argv[1]
 with Lab("e2monitor", 211, RUN) as lab:
@@ -45,7 +45,7 @@ with Lab("e2monitor", 211, RUN) as lab:
     lab.say("=== the command")
     for args in ("", "-log-level=debug", "-log-json -log-level=debug", "-log-level=trace -log-json"):
         for sig in ("INT", "TERM"):
-            p = subprocess.Popen(["podman", "exec", lab.pre + "c1", "sh", "-c", f"timeout -s {sig} 3 consul monitor {args}; echo code $?"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            p = subprocess.Popen(["podman", "exec", lab.pre + "c1", "sh", "-c", f"{TIMEOUT} -s {sig} 3 consul monitor {args}; echo code $?"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             time.sleep(1.5)
             lab.get("c1", "/v1/agent/reload", method="PUT")
             out = p.communicate()[0].splitlines()

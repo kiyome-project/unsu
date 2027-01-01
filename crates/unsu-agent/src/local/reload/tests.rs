@@ -379,14 +379,14 @@ fn counts_and_times_go_on() {
     };
     let bad = |l: &mut Local, secs| says(l, "h", Status::Critical, "bad", secs);
     let status = |l: &Local| shown(l, "h").0;
-    let mut first = started(def("", "u", 2));
+    let mut first = started(def("", "u", 3));
     says(&mut first, "h", Status::Passing, "ok", 1);
     bad(&mut first, 2);
     for (new, after) in [
-        (def("x", "u", 2), Status::Critical),
+        (def("x", "u", 3), Status::Passing),
         // Counted anew, and then the first result counts (checks.md §9).
-        (def("", "u", 3), Status::Critical),
-        (def("", "v", 2), Status::Critical),
+        (def("", "u", 4), Status::Critical),
+        (def("", "v", 3), Status::Critical),
     ] {
         let mut l = first.clone();
         reload(&mut l, 4, new);
@@ -395,11 +395,12 @@ fn counts_and_times_go_on() {
         assert_eq!(status(&l), after);
     }
     bad(&mut first, 3);
+    bad(&mut first, 4);
     // The time of a service goes on, unless the check is another one now, which has found nothing yet.
     bad(&mut first, 5);
     let due = |l: &Local| l.overdue(at(65)).count();
     assert_eq!(due(&first), 1);
-    for (new, count) in [(def("x", "u", 2), 1), (def("", "v", 2), 0)] {
+    for (new, count) in [(def("x", "u", 3), 1), (def("", "v", 3), 0)] {
         let mut l = first.clone();
         reload(&mut l, 6, new);
         assert_eq!((status(&l), due(&l)), (Status::Critical, count));

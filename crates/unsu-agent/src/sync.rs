@@ -141,6 +141,7 @@ impl Agent {
         let mut local = Local::restore(saved.map_err(|_| StoreError::Stopped)??);
         local.own = fold(&cfg.node_name);
         local.output_max = OutputMax(cfg.check_output_max_size);
+        local.discards = cfg.discard_check_output;
         let mut unstored = Unstored::default();
         let (change, warnings) = files::register(&mut local, definitions, scripts, now, true)?;
         unstored.add(&change, true);
@@ -229,7 +230,8 @@ impl Agent {
     }
 
     /// Puts `definitions`, those of new config files, in the place of the old ones, and `own` in that of the
-    /// node: all at once, so nobody sees a part of it. See [`Local::replace_files`].
+    /// node: all at once, so nobody sees a part of it. See [`Local::replace_files`]. `discards` is the new
+    /// `discard_check_output`.
     ///
     /// # Errors
     /// An agent would not start with them, or the store fails, and nothing changed.
@@ -237,6 +239,7 @@ impl Agent {
         &self,
         definitions: Vec<InFile>,
         own: Own,
+        discards: bool,
     ) -> Result<(), ChangeError> {
         // Those of the start: a reload opens no scripts (ruling M13-Q13).
         let scripts = (&*self.0.cfg).into();
@@ -244,6 +247,7 @@ impl Agent {
         self.change(move |local, now| {
             let (change, warnings) = local.replace_files(definitions, scripts, now)?;
             let _ = tell.send(warnings);
+            local.discards = discards;
             Ok(change)
         })
         .await?;
