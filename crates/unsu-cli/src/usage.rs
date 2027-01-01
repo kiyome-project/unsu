@@ -124,14 +124,29 @@ fn without_datacenter(rows: &mut [Vec<String>]) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Map, Value, json};
+
     use crate::command::tests::{agent_case, asked};
     use crate::io::Exit;
 
-    const USAGE: &str = r#"{"Usage":{"unsu-ref":{"Services":2,"ServiceInstances":4,
-        "ConnectServiceInstances":{"api-gateway":0,"connect-native":0,"connect-proxy":0,
-        "inference-gateway":0,"ingress-gateway":0,"mesh-gateway":0,"terminating-gateway":0},
-        "BillableServiceInstances":1,"Nodes":5}},"Index":14,"LastContact":0,"KnownLeader":true,
-        "ConsistencyLevel":"leader","NotModified":false,"Backend":0,"ResultsFilteredByACLs":false}"#;
+    /// What the recorded server had: every kind of the mesh unused.
+    fn recorded_usage() -> String {
+        let mesh: Map<_, _> = [
+            "terminating-gateway",
+            "mesh-gateway",
+            "ingress-gateway",
+            "inference-gateway",
+            "connect-proxy",
+            "connect-native",
+            "api-gateway",
+        ]
+        .into_iter()
+        .map(|kind| (kind.to_owned(), Value::from(0)))
+        .collect();
+        let one = json!({"Nodes": 5, "BillableServiceInstances": 1,
+            "ConnectServiceInstances": mesh, "ServiceInstances": 4, "Services": 2});
+        json!({"KnownLeader": true, "Index": 9, "Usage": {"unsu-ref": one}}).to_string()
+    }
 
     // req: CLI-001, CLI-003
     #[test]
@@ -146,7 +161,7 @@ mod tests {
             "usage-instances-other-datacenter",
             "gone-operator-usage-instances",
         ] {
-            let (got, want) = agent_case(case, |_| (200, USAGE.to_owned()));
+            let (got, want) = agent_case(case, |_| (200, recorded_usage()));
             assert_eq!(got, want, "{case}");
         }
     }

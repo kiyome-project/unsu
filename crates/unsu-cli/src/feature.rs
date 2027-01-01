@@ -199,11 +199,25 @@ mod tests {
             Some(true) => ("operator", "operator-enabled"),
             Some(false) => ("operator", "operator-disabled"),
         };
-        let enabled = set.unwrap_or_default();
-        json!({"Name": name, "Stage": "experimental", "MinVersion": "2.1.0", "DefaultEnabled": false,
-               "BeforeMinimumVersion": "disabled", "Description": description, "Owner": "proxycfg",
-               "DesiredEnabled": enabled, "EffectiveEnabled": enabled, "Eligible": true,
-               "Source": source, "Reason": reason, "PolicyIndex": 77, "StatusIndex": 77})
+        let mut gate = json!({"Source": source, "Reason": reason, "Name": name,
+                              "Description": description});
+        for (key, text) in [
+            ("Owner", "proxycfg"),
+            ("Stage", "experimental"),
+            ("BeforeMinimumVersion", "disabled"),
+            ("MinVersion", "2.1.0"),
+        ] {
+            gate[key] = text.into();
+        }
+        for key in ["DesiredEnabled", "EffectiveEnabled"] {
+            gate[key] = set.unwrap_or_default().into();
+        }
+        for key in ["PolicyIndex", "StatusIndex"] {
+            gate[key] = 77.into();
+        }
+        gate["Eligible"] = true.into();
+        gate["DefaultEnabled"] = false.into();
+        gate
     }
 
     // req: CLI-001, CLI-003

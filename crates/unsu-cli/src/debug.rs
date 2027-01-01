@@ -64,7 +64,8 @@ pub(crate) struct Debug {
     /// consul-debug-TIME in this directory
     #[arg(long, value_name = "NAME", default_value = "")]
     output: OsString,
-    #[arg(long, hide = true)]
+    /// Refused: Consul starts another program for it, which unsu does not have
+    #[arg(long, value_name = "TIME")]
     since: Option<String>,
     #[arg(hide = true)]
     arguments: Vec<OsString>,

@@ -144,7 +144,9 @@ fn what_is_refused_as_recorded() {
         let (got, want) = agent_case(case, |path| client_agent(path, 0));
         assert_eq!(got, want, "{case}");
     }
-    // unsu text
+    // unsu text. The recorded help has the flag, so unsu's names it too.
+    let (_, out, err) = unsu(&["debug", "-h"]);
+    assert!(format!("{out}{err}").contains("-since"), "{out}{err}");
     let (exit, _, err) = unsu(&["debug", "-since=1h"]);
     assert_eq!(exit, Exit::Error);
     assert!(err.contains("-since starts another program"), "{err}");
