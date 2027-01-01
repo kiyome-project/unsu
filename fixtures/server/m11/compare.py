@@ -112,8 +112,9 @@ def read(path, case=None):
                     put("state []", part)
         elif m := re.match(r"(   \w+ itself(?: answers)?: )(.*)", text):
             # A look can come before the first result.
+            new = tuple(re.findall(r"(check\.\S+\.)Output: null", m[2]))
             for part in re.split(r"; (?=check\.|service\.|[+-])", m[2]):
-                if "Output: null" not in part and "answers" not in m[1] and part[0] != "+":
+                if not part.startswith(new) and "answers" not in m[1] and part[0] != "+":
                     put("line {}", m[1].strip() + " " + part)
         elif m := re.match(r"   (\w+: \{.*\}) -> (.*)", text):
             put("answers {}", f"{m[1]} -> {m[2]}")
