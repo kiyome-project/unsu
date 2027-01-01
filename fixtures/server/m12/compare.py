@@ -87,6 +87,10 @@ def facts(path):
             continue
         if text.startswith("=== "):
             part, sub = text[4:], ""
+        elif m := re.match(r"   KVS\.Get : at minute ([\d. ]+)$", text):
+            # unsu's look at its server (M12-Q25). A "line" of its own, as a fact that only one side has is passed over.
+            at = [float(x) for x in m[1].split()]
+            add("KVS.Get", {"line": "every 30 s" if len(at) > 1 and all(0.35 < b - a < 0.65 for a, b in zip(at, at[1:])) else m[1]})
         elif text.startswith("--- "):
             sub = text[4:]
         elif m := re.match(r"(?:change|port) (\d+), \d s later(?:, of \d+)?: (.*)", text):

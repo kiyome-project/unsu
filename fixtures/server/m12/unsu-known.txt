@@ -37,6 +37,9 @@ both @ d1noleader @ without a leader.*catalog/ @ leader @ true @ false @ Q25: th
 
 both @ d1gone @ 0.5 s without a server .*(max-age=0|must-revalidate) @ took @ 0.0\d @ .* @ Q2: it asks a server before it takes the old answer
 
+# The look at the server
+both @ d1idle @ KVS\.Get$ @ line @ none @ every 30 s @ Q25: unsu looks at its server every 30 s with a stale KVS.Get
+
 # Texts of errors
 both @ d1gone|d1noleader @ . @ answer @ 500 rpc error .*(failed to g|EOF).* @ 500 rpc error making call: (NET.11:8300: connect timed out|the server is gone from the pool|No cluster leader) @ unsu's own words for a connection that fails
 
