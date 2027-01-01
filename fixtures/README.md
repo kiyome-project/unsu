@@ -69,12 +69,12 @@ fixtures/wire/capture-rpc-port.sh probe55               # the 0x55 probes
 ```
 
 `record.sh` takes the cluster down (`-v`) and up again before each scenario, because state left
-by one scenario changes later responses, and waits with `ready.sh`. The cluster's ports are loopback-only
-and no agent has a route out (the `reference` profile's network `ref`, named `unsu_ref` by the compose project, is
-`internal`; `reference-ports` is a socat forwarder, not an agent), so the recorder joins that network
-(`NETWORK=unsu_ref`) and targets the client agent by its static address, `http://10.89.240.31:8500`; no name is resolved.
+by one scenario changes later responses, and waits with `ready.sh`. It runs a copy of the `reference` profile in a compose
+project and a subnet of its own (`unsu-record`, 10.92.240.0/24), so a reference cluster that is up stays as it is; the
+recordings have the addresses of the profile. No port is published and no agent has a route out (the network is
+`internal`), so the recorder joins that network and targets the client agent by its static address; no name is resolved.
 The output directory is relative to the repository root, which the dev container mounts at `/work`: a path outside the
-repository is written inside the container and lost. The underlying command is:
+repository is written inside the container and lost. By hand, with the `reference` profile up, the command is:
 
 ```sh
 NETWORK=unsu_ref ./dev cargo xtask fixtures record --target http://10.89.240.31:8500 \
@@ -232,6 +232,7 @@ All recordings come from `docker.io/hashicorp/consul:2.1.1@sha256:a88c5e1c766c80
 | `api/recorded/index-tables.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff` (`cmp` also identical) |
 | `api/recorded/{agent-self,coordinate,coordinate-cluster,near-node-meta,operator-autopilot,operator-autopilot-health,operator-raft,query,snapshot}.json` | the scenario of the same name, recorded on 2026-12-21 with podman 5.4.2 on the `reference` profile, twice, and equal under `fixtures diff`; routes from the public API docs named in each scenario; `snapshot` restores `wire/rpc/consul-2.1.1/snapshot.snap`; in `query` the step `coord-wait-ext3` was moved before the other two on 2026-12-29, here and in `recorded-server/`, without a new recording: all three reads have the same index |
 | `api/recorded-server/*.json` | `TARGET=server api/record.sh`: the scenarios of the same names against `server-1` of the `reference` profile while it leads, recorded on 2026-12-25 with podman 5.4.2, twice, and equal under `fixtures diff` |
+| `api/recorded/txn.json`, `api/recorded-server/txn.json` | the scenario `txn`, recorded on 2026-12-31 with podman 5.4.2, twice each, and identical under `cmp`: as `record.sh` does it, on a copy of the profile `reference` with the network 10.92.165.0/24 and a compose project of its own. The 20 steps that `txn` had before are byte for byte those of the recording before |
 | `wire/rpc/consul-2.1.1/` | `wire/capture.sh`; its `PROVENANCE` file holds the run's date, image digests (Consul and the dev image running the proxy), the `kiyome-xtask` tag and podman version |
 | `wire/rpc-port/consul-2.1.1/` | `wire/capture-rpc-port.sh`; its `PROVENANCE` file holds the same fields as the M3 capture's; `probe-0x55.log` is from `probe55` and carries its image digests in its first line |
 | `wire/rpc/consul-2.1.1-phase1/` | `wire/capture.sh phase1`; `PROVENANCE` as for the M3 capture |

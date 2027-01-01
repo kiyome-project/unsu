@@ -596,9 +596,9 @@ impl Write<'_> {
     /// [`StateError::CheckCopiesTooLarge`] for this check and every bound one after it in the same
     /// `Write`, once the names and tags its checks take come to more than 64 MiB.
     ///
-    /// Within a transaction a check's service binding is validated against
-    /// the state before the transaction (`http-api.md` §4.7: `unknown
-    /// service ID "svc1"` for a service set earlier in the same one).
+    /// Within a transaction the service of a check without a `ServiceName` is looked up in the state
+    /// before the transaction (`http-api.md` §4.7: `unknown service ID "svc1"` for a service set
+    /// earlier in the same one), that of a check with one as the operation is applied (§9.21).
     // ruling: a check keeps the ServiceName and ServiceTags it was written with when its service
     // later changes — no recording shows a bound check after a service update.
     pub fn ensure_check(&mut self, mut check: HealthCheck) -> Result<(), StateError> {

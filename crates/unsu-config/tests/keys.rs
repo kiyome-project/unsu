@@ -3,7 +3,7 @@
 mod common;
 
 use common::{err, hcl, server_hcl};
-use unsu_config::load;
+use unsu_config::{Source, Sources, load};
 
 // req: AGT-001, ARC-6
 #[test]
@@ -296,4 +296,38 @@ fn dotted_key_is_rejected() {
         s.sources = vec![unsu_config::Source::File(file)];
         assert_eq!(err(&s), format!("invalid config key {path}"), "{json}");
     }
+}
+
+// req: ECO-001
+#[test]
+fn a_config_of_the_suite() {
+    // Every key of agent.md §13.1 but `ports.https`.
+    let text = r#"{
+  "node_name": "n", "node_id": "11111111-2222-3333-4444-555555555555",
+  "performance": {"raft_multiplier": 1},
+  "bootstrap": true, "server": true, "data_dir": "/x", "segments": null,
+  "disable_update_check": true, "log_level": "debug", "bind_addr": "127.0.0.1",
+  "addresses": {},
+  "ports": {"dns": 1, "http": 2, "serf_lan": 3, "serf_wan": 4, "server": 5, "grpc": 6,
+    "grpc_tls": 7},
+  "acl": {"enabled": false, "default_policy": "allow", "tokens": {"agent": "", "master": ""}},
+  "connect": {"enabled": true, "ca_config": {"cluster_id": "11111111-2222-3333-4444-555555555555"}},
+  "skip_leave_on_interrupt": true, "peering": {"enabled": true}, "version": "1.2.3",
+  "primary_datacenter": "d", "datacenter": "d", "node_meta": {"k": "v"},
+  "ca_file": "/a", "cert_file": "/c", "key_file": "/k"
+}"#;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.json");
+    std::fs::write(&file, text).unwrap();
+    let mut s = Sources::default();
+    s.sources.push(Source::File(file));
+    let ignored = load(&s).unwrap().ignored;
+    let named = |key: &str| ignored.iter().any(|k| k == key);
+    assert!(named("version") && named("peering.enabled"), "{ignored:?}");
+    assert!(!named("segments"), "{ignored:?}");
+    // ruling: M16-Q3: both ways out.
+    assert_eq!(
+        err(&hcl(r#"{"ports": {"https": 1}}"#)),
+        "tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1"
+    );
 }

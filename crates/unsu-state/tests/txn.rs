@@ -462,6 +462,65 @@ fn check_needs_committed_service() {
     assert_eq!(r.len(), 0);
 }
 
+/// `http-api.md` §9.21, "A check with a `ServiceID` and its service in one transaction".
+// req: TXN-001
+#[test]
+fn a_check_finds_its_service_by_name() {
+    const NO_ID: Option<&str> = Some("unknown service ID \"s1\" for check ID \"c\"");
+    const NO_SERVICE: Option<&str> = Some("Missing service registration");
+    const NO_NODE: Option<&str> = Some("Missing node registration");
+    // What is there before, the order of the operations (n: node, s: service, c: check, d: delete of
+    // the service), the check's `ServiceID` and `ServiceName`, its refusal, and the stored name.
+    let rows = [
+        ("ns", "c", "s1", "", None, "web"),
+        ("", "nsc", "s1", "", NO_ID, ""),
+        ("", "nc", "s1", "", NO_ID, ""),
+        ("", "nsc", "s1", "web", None, "web"),
+        ("", "nsc", "s1", "other", None, "web"),
+        ("ns", "c", "s1", "other", None, "web"),
+        ("", "ncs", "s1", "web", NO_SERVICE, ""),
+        ("", "nc", "s1", "web", NO_SERVICE, ""),
+        ("ns", "dc", "s1", "web", NO_SERVICE, ""),
+        ("", "c", "s1", "web", NO_NODE, ""),
+        ("", "nsc", "", "web", None, "web"),
+        ("", "nc", "", "web", None, "web"),
+    ];
+    for verb in ["set", "cas"] {
+        for (before, order, sid, name, refusal, stored) in rows {
+            let case = format!("{verb}: {before}, {order}, {sid:?}, {name:?}");
+            let ops = |order: &str| -> Vec<TxnOp> {
+                let op = |o| match o {
+                    'n' => node("set", "n"),
+                    's' => service("set", "n", "s1", "web"),
+                    'd' => service("delete", "n", "s1", "web"),
+                    _ => {
+                        let mut op = check(verb, "n", "c", sid);
+                        op.check.as_mut().unwrap().check.service_name = name.into();
+                        op
+                    }
+                };
+                order.chars().map(op).collect()
+            };
+            let mut store = Store::new();
+            if !before.is_empty() {
+                run(&mut store, 2, ops(before)).unwrap();
+            }
+            match (run(&mut store, 3, ops(order)), refusal) {
+                (Ok((results, _)), None) => {
+                    let check = results.last().unwrap().check.as_ref().unwrap();
+                    assert_eq!(check.service_name, stored, "{case}");
+                    assert_eq!(check.service_id, sid, "{case}");
+                }
+                (Err(e), Some(text)) => {
+                    let at = order.find('c').unwrap();
+                    assert_eq!(what(&e), [(i64::try_from(at).unwrap(), text)], "{case}");
+                }
+                (other, _) => panic!("{case}: {other:?}"),
+            }
+        }
+    }
+}
+
 // req: TXN-001
 #[test]
 fn service_delete_needs_name() {

@@ -7,6 +7,7 @@ use tokio::io::{AsyncReadExt as _, DuplexStream};
 use tokio::time::{Instant, sleep};
 use unsu_checks::{Answer, Fixed, Plan};
 use unsu_config::{Source as From, Sources, load};
+use unsu_rpc::FORWARDED;
 use unsu_structs::{
     IndexedHealthChecks, IndexedNodeServiceList, Node, NodeService, NodeServiceList,
     ServiceDefinition,
@@ -528,6 +529,62 @@ async fn an_unread_catalog_removes_nothing() {
     }
 }
 
+/// The answer to [`NODE_READ`] for a node that is not there.
+fn no_node() -> Vec<u8> {
+    let list = IndexedNodeServiceList {
+        known_leader: true,
+        ..IndexedNodeServiceList::default()
+    };
+    kiyome_codec::to_vec(&list).unwrap()
+}
+
+/// The leader registers the node, without its meta, between the answers of the first sync, as it does
+/// with a server that has just joined (`agent.md` §13.2).
+// req: AE-001
+#[tokio::test(start_paused = true)]
+async fn a_node_that_comes_between_two_answers() {
+    let stub = Stub::default();
+    stub.foreign("other");
+    let node = Node {
+        node: "n1".into(),
+        ..Node::default()
+    };
+    stub.at(|c| c.node = Some(node));
+    let mut first = Some(Ok(no_node()));
+    stub.fails(move |m, _| if m == NODE_READ { first.take() } else { None });
+    let set = agent_of(stub, "node_meta { rack = \"r1\" }").await;
+    sleep(S).await;
+    let meta = set.stub.at(|c| c.node.clone().unwrap().meta.unwrap());
+    assert_eq!(meta["rack"], "r1");
+    assert_eq!(set.stub.at(|c| c.ids().join(" ")), "");
+}
+
+/// Then the sync has failed, and nothing was written.
+// req: AE-001, AE-003
+#[tokio::test(start_paused = true)]
+async fn answers_that_never_fit_are_asked_for_three_times() {
+    let stub = Stub::default();
+    stub.foreign("other");
+    stub.fails(only(NODE_READ, Ok(no_node())));
+    let set = agent_of(stub, "").await;
+    let asked = || set.stub.at(|c| c.reads.len());
+    // 200 ms apart.
+    sleep(S / 10).await;
+    assert_eq!(asked(), 1);
+    sleep(S).await;
+    assert_eq!(asked(), 3);
+    // agent.md §8.3: 15 to 30 s.
+    sleep(S * 13).await;
+    assert_eq!(asked(), 3);
+    sleep(S * 17).await;
+    assert_eq!(asked(), 6);
+    assert_eq!(set.stub.writes(), Vec::<String>::new());
+    // Another reason asks once.
+    set.stub.fails(only(NODE_READ, Err("no".to_owned())));
+    sleep(S * 31).await;
+    assert!(asked() <= 8, "{}", asked());
+}
+
 // req: AE-002, AE-003
 #[tokio::test(start_paused = true)]
 async fn nothing_is_removed_before_the_files_are_read() {
@@ -845,22 +902,26 @@ async fn ten_minutes_without_a_server() {
 // req: AE-001
 #[tokio::test(start_paused = true)]
 async fn no_leader_ends_the_sync() {
-    let set = agent("").await;
-    let refused =
-        |method: &str, _: &[u8]| (method == "Catalog.Register").then(|| Err(NO_LEADER.to_owned()));
-    set.stub.fails(refused);
-    for i in 0..5 {
-        set.put(service(&format!("s{i}"), "web", &[])).await;
+    for error in [NO_LEADER, NO_COMMIT] {
+        let set = agent("").await;
+        let error = format!("{FORWARDED}{error}");
+        let refused = move |method: &str, _: &[u8]| {
+            (method == "Catalog.Register").then(|| Err(error.clone()))
+        };
+        set.stub.fails(refused);
+        for i in 0..5 {
+            set.put(service(&format!("s{i}"), "web", &[])).await;
+        }
+        sleep(S).await;
+        set.stub.writes();
+        // agent.md §8.3: the next sync comes after 15 to 30 s, and one entry says it for all.
+        sleep(S * 30).await;
+        let tries = set.stub.writes();
+        assert!((1..=2).contains(&tries.len()), "{tries:?}");
+        set.stub.heals();
+        sleep(S * 31).await;
+        assert_eq!(set.stub.at(|c| c.services.len()), 5);
     }
-    sleep(S).await;
-    set.stub.writes();
-    // agent.md §8.3: the next sync comes after 15 to 30 s, and one entry says it for all.
-    sleep(S * 30).await;
-    let tries = set.stub.writes();
-    assert!((1..=2).contains(&tries.len()), "{tries:?}");
-    set.stub.heals();
-    sleep(S * 31).await;
-    assert_eq!(set.stub.at(|c| c.services.len()), 5);
 }
 
 // req: AE-001

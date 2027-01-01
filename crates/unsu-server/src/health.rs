@@ -244,6 +244,8 @@ pub(crate) struct ServerHealth {
 /// The servers' health after the last tick, in membership order.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HealthState {
+    /// The monotonic time at which the tick read who leads, before it asked the servers.
+    pub(crate) asked: Duration,
     pub(crate) servers: Vec<ServerHealth>,
     pub(crate) healthy: bool,
     pub(crate) failure_tolerance: i64,
@@ -304,6 +306,7 @@ pub(crate) fn assess(
     let voters = servers.iter().filter(|s| s.voter).count();
     let healthy_voters = servers.iter().filter(|s| s.voter && s.healthy).count();
     HealthState {
+        asked: Duration::ZERO,
         // server.md §9.2: any unhealthy server, voter or not; none at all is not healthy.
         healthy: !servers.is_empty() && servers.iter().all(|s| s.healthy),
         failure_tolerance: tolerance(voters, healthy_voters),
@@ -395,6 +398,12 @@ impl Server {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// [`HealthState::asked`] of [`Self::health_state`].
+    pub(crate) fn health_asked(&self) -> Duration {
+        let health = self.0.health.lock();
+        health.unwrap_or_else(PoisonError::into_inner).asked
     }
 }
 
@@ -557,6 +566,7 @@ pub(crate) async fn health_loop(
     let mut failing = BTreeSet::new();
     let mut unled = 0;
     loop {
+        let asked = clock.monotonic();
         let view = server.view();
         let members = lan.members();
         let groups = server.groups(&members);
@@ -582,6 +592,7 @@ pub(crate) async fn health_loop(
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             *health = assess(&health, servers, lead, &config, now, mono);
+            health.asked = asked;
         }
         if stop
             .run_until_cancelled(clock.sleep(interval))

@@ -479,6 +479,8 @@ Used in: `devenv/reference/server.hcl`, `client.hcl`, `fixtures/wire/capture/ser
 | `log_file`, `log_rotate_duration` (`24h`), `log_rotate_bytes`, `log_rotate_max_files` (`0`), `log_json` (`false`), `enable_syslog`, `syslog_facility` (`LOCAL0`) | mixed | as noted | no, observed for `log_file`, `log_rotate_bytes`, `log_json` | names, turning over, faults: `agent-operations.md` 12 |
 | `check_output_max_size` | int | `4096` | no, observed; `discard_check_output` is | 0 and negative do not start: `agent-operations.md` 14 |
 | `disable_update_check` | bool | not stated | not stated | |
+| `version` | string | not stated | not stated | In every config file of the Go `api` suite, which Consul starts with (`agent.md` §13.1). |
+| `peering.enabled` | bool | not stated | not stated | As `version` (`agent.md` §13.1). |
 | `enable_debug` | bool | `false` | no (docs: restart required) | |
 | `watches` | list of objects | none | yes (docs) | See section 6. |
 

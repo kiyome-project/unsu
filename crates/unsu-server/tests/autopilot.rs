@@ -796,6 +796,40 @@ fn non_voter_is_promoted_after_stabilization() {
 
 // req: RFT-005
 #[test]
+fn a_server_that_joins_after_a_change_of_leader_is_a_voter_at_the_next_tick() {
+    let mut sim = sim(60);
+    // The ticks of each server are 10 s apart from its own start, which is 0 s. s4 is there 5 s
+    // before one of them, and the next leader 6 s before it.
+    let opts = NodeOpts {
+        start_after: vec![
+            Duration::ZERO,
+            Duration::ZERO,
+            Duration::ZERO,
+            Duration::from_secs(25),
+        ],
+        ..three("")
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    c.add_node(&mut sim, &opts);
+    sim.client("test", async move {
+        let begin = Instant::now();
+        let (old, _) = up(&c).await?;
+        tokio::time::sleep_until(begin + Duration::from_secs(24)).await;
+        transfer_leader(old).await?;
+        let others: Vec<usize> = c.all().into_iter().filter(|i| *i != old).collect();
+        let leader = c.wait_leader(&others).await?;
+        // server.md §9.5: 2.1 to 2.4 s after its join there, here at 30 s.
+        tokio::time::sleep_until(begin + Duration::from_millis(29_500)).await;
+        assert!(raft(&c, leader).1.contains(&uid(4)));
+        tokio::time::sleep_until(begin + Duration::from_secs(32)).await;
+        assert!(raft(&c, leader).0.contains(&uid(4)));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+// req: RFT-005
+#[test]
 fn dead_server_is_removed_when_cleanup_allows() {
     let logs = capture::Logs::default();
     let mut sim = sim(90);

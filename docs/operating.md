@@ -437,7 +437,7 @@ It does not say either that other users can read a file with secrets in it: the 
 
 ## Writes that fail
 
-**A write that ends in a 500, in a closed connection or in a timeout of the client may have been done all the same**. `No cluster leader`, for instance, can also mean that the leader took the write and lost its place before it could answer. Any other error has changed nothing. After a 500:
+**A write that ends in a 500, in a closed connection or in a timeout of the client may have been done all the same**. `No cluster leader`, for instance, can also mean that the leader took the write and lost its place before it could answer. **`no commit within the propose timeout; the write may have been done`** comes from a leader that is there, but had not finished the write after 7 seconds (`performance.rpc_hold_timeout`): mostly it has more writes than it can do, or a slow disk, and the write is often done a moment later. If a leader with too much to do did not even begin, the answer is `No cluster leader` too, and that write was not done. Any other error has changed nothing. After a 500:
 
 - To put or delete a key, or to register or remove a node, service or check, again does no harm if nobody else writes the same: the end is the same as after one write.
 - Where others write too, use `?cas=` with the `ModifyIndex` that you read. If the first `PUT` was done, the second answers `false` and changes nothing. Then read the key to see whose value it has.
@@ -621,16 +621,17 @@ If one server still runs, save its state with `unsu snapshot save -stale left.sn
 
 ### One server failed, then another
 
-About 10 to 20 s after a server failed, the leader takes it out of the voters, as Consul does (`cleanup_dead_servers`). Of three voters two are left, and **both are needed**. When the failed server is back, it soon has all data, but it is a voter again only some 20 s later. If one of the two voters stops before that, no server leads, although two of three run.
+Up to about 20 s after a server failed, the leader takes it out of the voters, as Consul does (`cleanup_dead_servers`). Of three voters two are left, and **both are needed**. When the failed server is back, it soon has all data, but it is a voter again only up to some 20 s later. If one of the two voters stops before that, no server leads, although two of three run.
 
 - **How to see it:** the leader logs `the voters left stand no further loss` when it takes the server out. `GET /v1/operator/autopilot/health` shows `"FailureTolerance": 0`, also while all three run again, until the third is a voter.
 - **This outage does not end by itself.** It ends some seconds after the voter that stopped last is back with its data directory. The server that is no voter yet cannot help.
 - **Before you stop a server** of three or more, also for an update of one after the other, wait for a `FailureTolerance` of 1 or more. With one or two servers it is always 0.
 - **Update from a build of unsu from before pull request #55:** stop all servers and start them together with the new build, not one after the other. A server of the old build cannot answer whether it would vote, which counts as no, so a mixed cluster can stay without a leader.
+- **Update from a build that refused a check beside its own service in `PUT /v1/txn`** (`unknown service ID` though the same transaction registers the service and the check has a `ServiceName`): stop all servers and start them together with the new build. If programs wrote with `PUT /v1/txn` before, then save a snapshot and restore it once (`unsu snapshot save`, `unsu snapshot restore`), at a quiet moment. Each server replays its log from its own last snapshot, so the new build can do such a transaction on one server and not on another, and nothing would say so. The restore gives all servers one state.
 - **With three servers, set `min_quorum = 3`:** `autopilot { min_quorum = 3 }` in the config of all servers before their first start, or `unsu operator autopilot set-config -min-quorum=3` on a running cluster, where the config file no longer counts. A failed server then stays a voter and counts again as soon as it is back. The cluster loses nothing by it: two of three are needed instead of two of two.
 - **With five servers, set 3 as well, not 5.** Failed servers are then taken out until three voters are left, and of those three two are enough. With 5 none is ever taken out: two may fail, but the third ends the cluster, however long ago the first two failed. Without `min_quorum` the leader also goes from three voters to two.
 
-`min_quorum = 3` has a price. A failed server is not taken out any more until there are four voters. If you put a new server at *another* address in its place, that happens by itself. A server that you **rebuild at its old address with an empty data directory** stays out: it answers `No cluster leader`, and `FailureTolerance` stays 0. `/v1/operator/raft/configuration` shows its address with the old ID and an empty `Node`. Remove that entry with `unsu operator raft remove-peer -id=<old ID>`, best before you start the new one. The new server is added within about a minute and is a voter some 20 s later. Until then two voters are left, so touch no other server.
+`min_quorum = 3` has a price. A failed server is not taken out any more until there are four voters. If you put a new server at *another* address in its place, that happens by itself. A server that you **rebuild at its old address with an empty data directory** stays out: it answers `No cluster leader`, and `FailureTolerance` stays 0. `/v1/operator/raft/configuration` shows its address with the old ID and an empty `Node`. Remove that entry with `unsu operator raft remove-peer -id=<old ID>`, best before you start the new one. The new server is added within about a minute and is a voter up to some 20 s later. Until then two voters are left, so touch no other server.
 
 ## Addresses of a server
 
@@ -660,7 +661,7 @@ A server does not start if the disk fails to read its newest snapshot. The error
 1. Check the disk and the rights of the file, and start the server again. If it starts, nothing is lost.
 2. If the error stays, and other servers of the cluster have a leader, let this server **start empty**: it gets everything from the leader.
    1. Stop its service, so that nothing starts it in between.
-   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`). Often the leader has done it already: it takes a failed server out by itself after 10 to 20 s, but never below `min_quorum` voters, so with `min_quorum` at the number of servers you must send it. If it was done, the answer is a 500 `… was not found in the Raft configuration`, and that is fine.
+   2. Ask a running server to remove it: `DELETE /v1/operator/raft/peer?id=<its node ID>` (or `?address=<its address>:8300`). Often the leader has done it already: it takes a failed server out by itself within about 20 s, but never below `min_quorum` voters, so with `min_quorum` at the number of servers you must send it. If it was done, the answer is a 500 `… was not found in the Raft configuration`, and that is fine.
    3. Look at `/v1/operator/raft/configuration`. **Go on only when this server is not in the list any more.** Otherwise it comes back as a voter that has forgotten its votes, and acknowledged writes can be lost.
    4. Take `bootstrap` or `bootstrap_expect = 1` out of its config, move its data directory away and start it.
 
@@ -829,7 +830,7 @@ Look before: `curl -s 'http://127.0.0.1:8500/v1/catalog/node/<name>'` for each a
 
 ## Consul client agents beside unsu servers
 
-Consul 2.1.1 client agents work at unsu servers with their defaults. **If a server runs an unsu from before this version, set `use_streaming_backend = false` on every Consul client agent until all servers are updated:** each server answers for itself, and an older one refuses the subscriptions from which such an agent answers blocking and cached reads of `/v1/health/service/<name>`. It would answer them with errors, or with `[]` for a service that has instances. This setting does not help with `PUT /v1/txn` that only reads: such an agent sends it in a way that an older server does not know, so until all servers are updated it works or fails by the server that is asked, or by the leader.
+Consul 2.1.1 client agents work at unsu servers with their defaults. **If a server runs an unsu from before this version, set `use_streaming_backend = false` on every Consul client agent until all servers are updated:** each server answers for itself, and an older one refuses the subscriptions from which such an agent answers blocking and cached reads of `/v1/health/service/<name>`. It would answer them with errors, or with `[]` for a service that has instances. This setting does not help with `PUT /v1/txn` that only reads: such an agent, and since this version an agent or server of unsu too, sends it in a way that an older server does not know, so until all servers are updated it works or fails by the server that is asked, or by the leader.
 
 What is left:
 

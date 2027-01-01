@@ -157,6 +157,9 @@ pub(crate) async fn leader_loop(ctx: LeaderCtx, leader: Supervisor) {
                 s.clone(),
                 Arc::clone(&ctx.lan),
                 Arc::clone(&s.0.clock),
+                s.0.clock
+                    .monotonic()
+                    .saturating_sub(s.0.raft_started.elapsed()),
                 t.token.clone(),
             )
         });

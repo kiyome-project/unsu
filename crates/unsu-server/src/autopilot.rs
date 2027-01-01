@@ -29,6 +29,9 @@ pub(crate) const AUTOPILOT_INTERVAL: Duration = Duration::from_secs(10);
 // ruling: M4d-Q124
 const CORRECT_AGAIN: Duration = Duration::from_secs(1);
 
+/// How long the first tick waits before it looks again for the health of its term (unsu value).
+const HEALTH_AGAIN: Duration = Duration::from_millis(100);
+
 /// `server.md` §9.6: a voter removal would go below `MinQuorum`.
 const BELOW_MIN_QUORUM: &str =
     "will not remove server as it would leave less voters than the minimum number allowed";
@@ -186,22 +189,31 @@ pub(crate) fn caught_up(
         .collect()
 }
 
-/// The `autopilot` subsystem (`server.md` §9.1; rulings M4d-Q56, Q57): a tick every
-/// [`AUTOPILOT_INTERVAL`] from its start, the phase fixed then, finishes a joint membership a
-/// lost leader left, promotes and then prunes; a kick ([`Server::kick_autopilot`]) prunes the
-/// learners at once (ruling M4d-Q72 (b)). Each step waits for the end of a leadership transfer
-/// (ruling M4d-Q82). At once, at every tick and after each prune, a leader that the Raft
-/// configuration has at another address corrects that (ruling M4d-Q124). `stop` ends it within one
-/// await.
+/// The time until the next multiple of [`AUTOPILOT_INTERVAL`] after `begin`, more than 0.
+fn to_tick(clock: &dyn Clock, begin: Duration) -> Duration {
+    let since = clock.monotonic().saturating_sub(begin).as_nanos() % AUTOPILOT_INTERVAL.as_nanos();
+    AUTOPILOT_INTERVAL.saturating_sub(Duration::from_nanos(u64::try_from(since).unwrap_or(0)))
+}
+
+/// The `autopilot` subsystem (`server.md` §9.1, §9.5; rulings M4d-Q56, Q57): a tick every
+/// [`AUTOPILOT_INTERVAL`] from `begin`, the start of the server on `clock`, whatever the term,
+/// finishes a joint membership a lost leader left, promotes and then prunes; a kick
+/// ([`Server::kick_autopilot`]) prunes the learners at once (ruling M4d-Q72 (b)). The first tick can
+/// come a moment after the election, so it waits until the health loop has gone round once in this
+/// term: nobody is promoted or removed by what was measured before. Each step waits for the end of a
+/// leadership transfer (ruling M4d-Q82). At once, at every tick and after each prune, a leader that
+/// the Raft configuration has at another address corrects that (ruling M4d-Q124). `stop` ends it
+/// within one await.
 pub(crate) async fn run(
     server: Server,
     lan: Arc<dyn Members>,
     clock: Arc<dyn Clock>,
+    begin: Duration,
     stop: CancellationToken,
 ) {
     let started = clock.monotonic();
     let ticks = async {
-        let mut sleep = clock.sleep(AUTOPILOT_INTERVAL);
+        let mut sleep = clock.sleep(to_tick(&*clock, begin));
         let mut refused = None;
         correct_address(&server, &*clock, &mut refused).await;
         loop {
@@ -214,18 +226,18 @@ pub(crate) async fn run(
                     continue;
                 }
             }
-            let began = clock.monotonic();
             if let Err(e) = server.finish_joint().await {
                 // unsu text
                 warn!(error = ?logged(&e.to_string()), "failed to finish a membership change");
             }
             correct_address(&server, &*clock, &mut refused).await;
+            while server.health_asked() < started {
+                clock.sleep(HEALTH_AGAIN).await;
+            }
             promote(&server, &*lan, &*clock, started).await;
             prune(&server, &*lan, Steps::All).await;
             correct_address(&server, &*clock, &mut refused).await;
-            // The next tick keeps the phase, whatever the wall clock does.
-            let spent = clock.monotonic().saturating_sub(began);
-            sleep = clock.sleep(AUTOPILOT_INTERVAL.saturating_sub(spent));
+            sleep = clock.sleep(to_tick(&*clock, begin));
         }
     };
     stop.run_until_cancelled(ticks).await;
@@ -526,6 +538,7 @@ mod tests {
     fn state(servers: Vec<ServerHealth>) -> HealthState {
         HealthState {
             servers,
+            asked: Duration::MAX,
             ..HealthState::default()
         }
     }
@@ -997,7 +1010,7 @@ mod tests {
             let lan = observed(&s, &[7, failed], &[7, failed], &[]);
             let stop = CancellationToken::new();
             let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
-            let task = tokio::spawn(run(s.clone(), lan, clock, stop.clone()));
+            let task = tokio::spawn(run(s.clone(), lan, clock, Duration::ZERO, stop.clone()));
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert!(is_member(&s, 7) && is_member(&s, failed));
             // server.md §9.1: a kick prunes at once; ruling M4d-Q72 (b): the learners only.
@@ -1015,6 +1028,94 @@ mod tests {
             .await?;
             stop.cancel();
             task.await?;
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    // req: RFT-005
+    #[test]
+    fn the_ticks_count_from_the_start() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            let dead = [7, 8, 9];
+            for id in dead {
+                s.add_nonvoter(id, format!("192.0.2.{id}:8300")).await?;
+            }
+            let lan = observed(&s, &dead, &[], &[]);
+            let begin = tokio::time::Instant::now();
+            let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
+            let ms = Duration::from_millis;
+            // The server started at 0 s and became the leader at 7.6 s (server.md §9.5). It has lost
+            // that again at 15 s and is the leader anew at 23.3 s: the ticks are at 10, 20 and 30 s.
+            for (from, to, ticks) in [
+                (7_600, 15_000, &[10_000][..]),
+                (23_300, 41_000, &[30_000, 40_000]),
+            ] {
+                tokio::time::sleep_until(begin + ms(from)).await;
+                let stop = CancellationToken::new();
+                let clock = Arc::clone(&clock);
+                let task = tokio::spawn(run(
+                    s.clone(),
+                    lan.clone(),
+                    clock,
+                    Duration::ZERO,
+                    stop.clone(),
+                ));
+                for tick in ticks {
+                    let id = *dead.iter().find(|id| is_member(&s, **id)).unwrap();
+                    lan.set(id, MemberStatus::Failed);
+                    tokio::time::sleep_until(begin + ms(tick - 100)).await;
+                    assert!(is_member(&s, id), "{id} before {tick}");
+                    tokio::time::sleep_until(begin + ms(tick + 500)).await;
+                    assert!(!is_member(&s, id), "{id} after {tick}");
+                }
+                tokio::time::sleep_until(begin + ms(to)).await;
+                stop.cancel();
+                task.await?;
+            }
+            Ok(())
+        });
+        sim.run().unwrap();
+    }
+
+    /// A tick 0.1 s after the election, while the health is that of an earlier term, in which a
+    /// voter did not answer. Serf has not seen yet that it is back (ruling M4d-Q83).
+    // req: RFT-005, RFT-004
+    #[test]
+    fn the_first_tick_waits_for_health() {
+        let mut sim = sim(60);
+        let c = Cluster::start(&mut sim, 3, &by_ip());
+        sim.client("test", async move {
+            c.started().await?;
+            let l = c.wait_leader(&c.all()).await?;
+            let s = c.server(l).unwrap();
+            s.add_nonvoter(7, "192.0.2.7:8300".into()).await?;
+            let back = others(&s)[0];
+            let lan = observed(&s, &[7, back], &[7, back], &[]);
+            let clock = SimClock::new(0);
+            tokio::time::sleep(Duration::from_millis(9_900)).await;
+            s.0.health.lock().unwrap().asked = at(9);
+            let stop = CancellationToken::new();
+            let (pool, ticks) = (lan.clone(), Arc::new(clock.clone()));
+            tokio::spawn(run(s.clone(), pool, ticks, Duration::ZERO, stop.clone()));
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert!(is_member(&s, back) && is_member(&s, 7));
+            drop(observed(&s, &[7], &[], &[]));
+            s.0.health.lock().unwrap().asked = clock.monotonic();
+            // The tick goes on, and the next one keeps the phase.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(is_member(&s, back) && !is_member(&s, 7));
+            drop(observed(&s, &[back], &[], &[]));
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert!(is_member(&s, back));
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            assert!(!is_member(&s, back));
+            stop.cancel();
             Ok(())
         });
         sim.run().unwrap();
@@ -1406,7 +1507,7 @@ mod tests {
             let stop = CancellationToken::new();
             let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
             let lan: Arc<dyn Members> = Arc::new(Forced::default());
-            tokio::spawn(run(new.clone(), lan, clock, stop.clone()));
+            tokio::spawn(run(new.clone(), lan, clock, Duration::ZERO, stop.clone()));
             within(Duration::from_secs(11), "a uniform membership", || {
                 joint_sets(&new) == 1
             })
@@ -1508,7 +1609,7 @@ mod tests {
             let stop = CancellationToken::new();
             let clock: Arc<dyn Clock> = Arc::new(SimClock::new(0));
             let lan: Arc<dyn Members> = Arc::new(Forced::default());
-            let task = tokio::spawn(run(s.clone(), lan, clock, stop.clone()));
+            let task = tokio::spawn(run(s.clone(), lan, clock, Duration::ZERO, stop.clone()));
             tokio::time::sleep(Duration::from_millis(400)).await;
             assert!(!other.is_finished() && s.elsewhere().is_some());
             heal(l, &rest);
@@ -1615,7 +1716,8 @@ mod tests {
             let start = tokio::time::Instant::now();
             let until = |t: u64| tokio::time::sleep_until(start + at(t));
             let stop = CancellationToken::new();
-            tokio::spawn(run(s.clone(), lan, Arc::new(clock), stop.clone()));
+            let clock = Arc::new(clock);
+            tokio::spawn(run(s.clone(), lan, clock, Duration::ZERO, stop.clone()));
             until(7).await;
             wall.store(jump, Ordering::SeqCst);
             until(9).await;

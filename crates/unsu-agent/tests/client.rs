@@ -30,8 +30,8 @@ use kiyome_gossip::{MemberStatus, TurmoilTransport};
 use kiyome_rpc::TurmoilNet;
 use kiyome_testkit::{SeededRng, SeqIdGen};
 use support::{
-    Cluster, NodeOpts, PORT, Pki, Result, SERF_LAN, SimClock, archive_with, host, sim, wait_until,
-    within,
+    Cluster, NodeOpts, PORT, Pki, Result, SERF_LAN, SimClock, archive_with, host, isolate,
+    node_uuid, sim, transfer_to, wait_until, within,
 };
 use tokio::io::AsyncReadExt as _;
 use tokio::task::JoinSet;
@@ -105,13 +105,23 @@ fn with_servers<F: Future<Output = Result> + 'static>(
     hcl: &str,
     test: impl FnOnce(Cluster, Agent) -> F + 'static,
 ) {
-    let mut sim = sim(secs);
     let opts = NodeOpts {
         n,
         hcl: hcl.to_owned(),
         ..NodeOpts::default()
     };
-    let c = Cluster::start_nodes(&mut sim, &opts);
+    with_cluster(secs, &opts, hcl, test);
+}
+
+/// As [`with_servers`] with the servers of `opts`; `hcl` is for the agent.
+fn with_cluster<F: Future<Output = Result> + 'static>(
+    secs: u64,
+    opts: &NodeOpts,
+    hcl: &str,
+    test: impl FnOnce(Cluster, Agent) -> F + 'static,
+) {
+    let (mut sim, n) = (sim(secs), opts.n);
+    let c = Cluster::start_nodes(&mut sim, opts);
     let (cluster, hcl) = (c.clone(), hcl.to_owned());
     sim.client(C1, async move {
         let dir = tempfile::tempdir()?;
@@ -268,6 +278,59 @@ fn a_lost_write_is_not_repeated() {
         assert_eq!(read(&others[0]), once);
         Ok(())
     });
+}
+
+// req: WIRE-002, RFT-004 (rulings M9-Q5, M16-Q17)
+#[test]
+fn a_write_without_a_commit_says_so_and_is_not_repeated() {
+    // With the default timings a leader goes on for 10 s without a majority, which is longer than the
+    // hold.
+    let opts = NodeOpts {
+        n: 5,
+        performance: "raft_multiplier = 5".to_owned(),
+        ..NodeOpts::default()
+    };
+    for through_a_follower in [false, true] {
+        with_cluster(300, &opts, "", move |c, a| async move {
+            let client = a.client();
+            client.call(kv_write("a", b"0")).await?;
+            let i = asked(client, &c);
+            let mut leader = c.wait_leader(&c.all()).await?;
+            if (leader != i) != through_a_follower {
+                let to = if through_a_follower { i % c.n + 1 } else { i };
+                transfer_to(leader, Some(&node_uuid(to).to_string())).await??;
+                let leads = || c.leader(&c.all()) == Some(to);
+                wait_until("the other leader", leads).await?;
+                leader = to;
+            }
+            client.call(kv_write("a", b"1")).await?;
+            assert_eq!(asked(client, &c), i);
+            let cut = |j: &usize| *j != leader && *j != i;
+            let mut rest: Vec<usize> = c.all().into_iter().filter(cut).collect();
+            rest.truncate(3);
+            let log = |i: usize| c.server(i).unwrap().metrics().borrow().last_log_index;
+            let before = log(leader);
+            if through_a_follower {
+                isolate(leader, &rest);
+                isolate(i, &rest);
+            } else {
+                let rest: Vec<usize> = c.all().into_iter().filter(|j| *j != i).collect();
+                isolate(leader, &rest);
+            }
+            let start = Instant::now();
+            let e = client.call(kv_write("a", b"2")).await;
+            let e = e.err().ok_or("an answer")?;
+            let took = start.elapsed();
+            assert!(took >= HOLD && took < HOLD + S, "{took:?}");
+            let text = e.trim_start_matches(FORWARDED);
+            assert_eq!(text, unsu_rpc::NO_COMMIT, "{e}");
+            assert!(e.starts_with(FORWARDED));
+            // The leader has it once.
+            tokio::time::sleep(S).await;
+            assert_eq!(log(leader), before.map(|n| n + 1));
+            Ok(())
+        });
+    }
 }
 
 // req: WIRE-002 (ruling M9-Q5)

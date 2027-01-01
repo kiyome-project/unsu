@@ -29,7 +29,7 @@ No Consul source was read for this document, in Phase 0 or in Phase 1 M2, apart 
 
 ## 2. Recording procedure
 
-- `fixtures/api/record.sh [OUTDIR] [SCENARIO.toml ...]` takes the `reference` profile down (`-v`) and up before **each** scenario, waits with `devenv/reference/ready.sh` and records through the cluster's internal network `unsu_ref` (`http://10.89.240.31:8500`, the client agent's static address; no name is looked up). The datacenter is `unsu-ref`: three servers (`server-1` to `server-3`) and the client agent `client-1`, which every request goes through. No ACLs, TLS or gossip encryption.
+- `fixtures/api/record.sh [OUTDIR] [SCENARIO.toml ...]` takes the `reference` profile down (`-v`) and up before **each** scenario, waits with `devenv/reference/ready.sh` and records through the cluster's internal network (the client agent's static address; no name is looked up). Since 2027-01-01 the script has a compose project and a subnet of its own (`unsu-record`, 10.92.240.0/24) and writes the profile's addresses, `10.89.240.x`, into the recordings. The datacenter is `unsu-ref`: three servers (`server-1` to `server-3`) and the client agent `client-1`, which every request goes through. No ACLs, TLS or gossip encryption.
 - `ready.sh` now also waits for four passing `serfHealth` checks. Without that, a session created in the first seconds failed with `Missing check 'serfHealth' registration` (500); seen during recording runs, not held by any recording.
 - Every scenario was recorded twice (second run into `/cache/target/rec2`) and compared with `./dev cargo xtask fixtures diff`: all ten are equal. The Phase 1 M2 scenarios were recorded twice on 2026-12-21 (into `target/rec-a` and `target/rec-b` of the worktree) and are equal as well; the committed recordings are the first run's.
 - Normalisation, per scenario (reasons in the scenario comments):
@@ -880,7 +880,7 @@ Order of the checks: an unclean or unprintable path (307 and 400 of 9.3) and an 
 
 ### 9.13 The scenarios against a leading server [`fixtures/api/recorded-server/`]
 
-`TARGET=server fixtures/api/record.sh` sends the 20 scenarios of `fixtures/api/scenarios/` to `server-1` (`10.89.240.11:8500`) of a fresh `reference` cluster each, after moving the leadership there (`POST /v1/operator/raft/transfer-leader?id=...`). Recorded twice, compared with `xtask fixtures diff`: no difference between the runs in any of the 20.
+`TARGET=server fixtures/api/record.sh` sends the 20 scenarios of `fixtures/api/scenarios/` to `server-1` of a fresh `reference` cluster each, after moving the leadership there (`POST /v1/operator/raft/transfer-leader?id=...`). Recorded twice, compared with `xtask fixtures diff`: no difference between the runs in any of the 20.
 
 Against the client agent's recordings (`fixtures/api/recorded/`), step by step:
 

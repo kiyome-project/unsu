@@ -766,6 +766,284 @@
       }
     },
     {
+      "name": "check-names-its-service",
+      "request": {
+        "body": [
+          {
+            "Node": {
+              "Node": {
+                "Address": "192.0.2.71",
+                "Node": "txn-named"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-named",
+              "Service": {
+                "ID": "svc1",
+                "Port": 80,
+                "Service": "txn-svc"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Name": "c",
+                "Node": "txn-named",
+                "ServiceID": "svc1",
+                "ServiceName": "txn-svc",
+                "Status": "passing"
+              },
+              "Verb": "set"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "Node": {
+                "Address": "192.0.2.71",
+                "CreateIndex": "<index:7>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": null,
+                "ModifyIndex": "<index:7>",
+                "Node": "txn-named",
+                "TaggedAddresses": null
+              }
+            },
+            {
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:7>",
+                "EnableTagOverride": false,
+                "ID": "svc1",
+                "Meta": null,
+                "ModifyIndex": "<index:7>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "txn-svc",
+                "Tags": null,
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Check": {
+                "CheckID": "chk1",
+                "CreateIndex": "<index:7>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:7>",
+                "Name": "c",
+                "Node": "txn-named",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "svc1",
+                "ServiceName": "txn-svc",
+                "ServiceTags": null,
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-with-another-service-name",
+      "request": {
+        "body": [
+          {
+            "Node": {
+              "Node": {
+                "Address": "192.0.2.71",
+                "Node": "txn-other"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-other",
+              "Service": {
+                "ID": "svc1",
+                "Port": 80,
+                "Service": "txn-svc"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Name": "c",
+                "Node": "txn-other",
+                "ServiceID": "svc1",
+                "ServiceName": "other",
+                "Status": "passing"
+              },
+              "Verb": "set"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": null,
+          "Results": [
+            {
+              "Node": {
+                "Address": "192.0.2.71",
+                "CreateIndex": "<index:8>",
+                "Datacenter": "unsu-ref",
+                "ID": "",
+                "Meta": null,
+                "ModifyIndex": "<index:8>",
+                "Node": "txn-other",
+                "TaggedAddresses": null
+              }
+            },
+            {
+              "Service": {
+                "Address": "",
+                "Connect": {},
+                "CreateIndex": "<index:8>",
+                "EnableTagOverride": false,
+                "ID": "svc1",
+                "Meta": null,
+                "ModifyIndex": "<index:8>",
+                "PeerName": "",
+                "Port": 80,
+                "Proxy": {
+                  "Expose": {},
+                  "MeshGateway": {},
+                  "Mode": ""
+                },
+                "Service": "txn-svc",
+                "Tags": null,
+                "Weights": {
+                  "Passing": 1,
+                  "Warning": 1
+                }
+              }
+            },
+            {
+              "Check": {
+                "CheckID": "chk1",
+                "CreateIndex": "<index:8>",
+                "Definition": {},
+                "ExposedPort": 0,
+                "Interval": "",
+                "ModifyIndex": "<index:8>",
+                "Name": "c",
+                "Node": "txn-other",
+                "Notes": "",
+                "Output": "",
+                "ServiceID": "svc1",
+                "ServiceName": "txn-svc",
+                "ServiceTags": null,
+                "Status": "passing",
+                "Timeout": "",
+                "Type": ""
+              }
+            }
+          ]
+        },
+        "headers": {
+          "content-type": "application/json",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 200
+      }
+    },
+    {
+      "name": "check-before-its-service",
+      "request": {
+        "body": [
+          {
+            "Node": {
+              "Node": {
+                "Address": "192.0.2.71",
+                "Node": "txn-early"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Check": {
+              "Check": {
+                "CheckID": "chk1",
+                "Name": "c",
+                "Node": "txn-early",
+                "ServiceID": "svc1",
+                "ServiceName": "txn-svc",
+                "Status": "passing"
+              },
+              "Verb": "set"
+            }
+          },
+          {
+            "Service": {
+              "Node": "txn-early",
+              "Service": {
+                "ID": "svc1",
+                "Port": 80,
+                "Service": "txn-svc"
+              },
+              "Verb": "set"
+            }
+          }
+        ],
+        "method": "PUT",
+        "path": "/v1/txn"
+      },
+      "response": {
+        "body": {
+          "Errors": [
+            {
+              "OpIndex": 1,
+              "What": "Missing service registration"
+            }
+          ],
+          "Results": null
+        },
+        "headers": {
+          "content-type": "application/json; charset=utf-8",
+          "x-consul-default-acl-policy": "allow"
+        },
+        "status": 409
+      }
+    },
+    {
       "name": "empty",
       "request": {
         "body": [],

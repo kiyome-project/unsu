@@ -150,9 +150,9 @@
 //!   only the reported figures speak for the new address; and a host that proxies port 8300 to
 //!   a real server passes both checks if it also rewrites the target node each frame names
 //!   (M4d-Q70), so one server can hold two votes.
-//!   Autopilot's first tick comes 10 s after an establishment, and the stabilisation time
-//!   counts as 0 while autopilot is younger than it (`server.md` §9.5): with the default of
-//!   10 s that never applies, with a longer one such a learner is promoted at the first tick.
+//!   Autopilot ticks every 10 s from the start of the server, so its first tick comes within 10 s
+//!   of an establishment, and the stabilisation time counts as 0 while autopilot is younger than
+//!   it (`server.md` §9.5): such a learner is promoted at the first tick of a new leader.
 //!   Several such members, at distinct addresses, can take a voter majority, the more easily
 //!   after forged leaves have removed real voters. The defence is `encrypt` with
 //!   `encrypt_verify_incoming`, and TLS with `verify_server_hostname`: the health poll and the
@@ -202,6 +202,9 @@
 //!   of M5-Q63, Q64 and Q69 apply. Of two servers, one that starts from a snapshot and one that
 //!   replays the log before it can so end with different states: reset the cluster, or upgrade all
 //!   servers together from a fresh snapshot.
+//!   So it is with a log from before M16: a transaction whose check names a service that the same one
+//!   sets was refused and is now applied. Start all servers together with the new build and, if
+//!   `PUT /v1/txn` was used before, save a snapshot and restore it once.
 //! - **A node ID on two members** (rulings M4d-Q91, Q92, Q112). The catalog has one node for each
 //!   ID: a registration of the ID under another name removes the node that had it, with its
 //!   services, checks and sessions (`server.md` §5.6). A client that may register nodes can take a
@@ -391,8 +394,10 @@
 //!   slots and 256 waiters, and a follower's clients share its 256 member slots on the leader.
 //!   A member is known only by the source IP of its connection, which must equal the IP of its
 //!   advertised address, so a multi-homed server, or one behind NAT, is held to 64. A write
-//!   whose wait for a slot reaches the hold answers `No cluster leader`, also on a healthy
-//!   cluster.
+//!   whose wait for a slot, or for the writes before it, reaches the hold answers
+//!   `No cluster leader`, also on a healthy cluster, and was not done. One that Raft has got by
+//!   then answers `no commit within the propose timeout; the write may have been done` while its
+//!   leader leads (ruling M16-Q17).
 //! - **Large answers of transactions** (rulings M5-Q40, M5-Q64, M5-Q68, M5-Q71).
 //!   - The results of a transaction, up to 32 MiB, are held while they wait for a permit for long
 //!     work, in no budget. The HTTP API of each server runs at most 8 at once whose results can be
