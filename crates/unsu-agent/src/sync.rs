@@ -45,7 +45,7 @@ const FOUND_MORE: Duration = Duration::from_secs(3);
 /// How often the states of checks are stored at most (ruling M9-Q7).
 const STORE_EVERY: Duration = Duration::from_secs(1);
 
-/// The least time from one sync for the new status of a check to the next (ruling M11-Q14).
+/// The least time from one sync for the new status or output of a check to the next (ruling M11-Q14).
 const SYNC_EVERY: Duration = Duration::from_secs(1);
 
 /// How often the log has the same trouble again (unsu value).
@@ -72,9 +72,9 @@ struct State {
     outputs: BTreeMap<String, Duration>,
     /// The same by time.
     outputs_due: BTreeSet<(Duration, String)>,
-    /// When the new status of a check goes to the catalog, and the first time at which the next one may.
-    status_due: Option<Duration>,
-    next_status: Duration,
+    /// When the new states of checks go to the catalog, and the first time at which the next ones may.
+    states_due: Option<Duration>,
+    next_states: Duration,
     checks: Scheduler,
     /// The writes that a server refused, as [`refusal`] calls them, and when they are tried again.
     refused: BTreeMap<Op, Duration>,
@@ -163,8 +163,8 @@ impl Agent {
                 beaten: BTreeMap::new(),
                 outputs: BTreeMap::new(),
                 outputs_due: BTreeSet::new(),
-                status_due: None,
-                next_status: Duration::ZERO,
+                states_due: None,
+                next_states: Duration::ZERO,
                 checks: scheduler,
                 refused: BTreeMap::new(),
                 ended: false,
@@ -282,7 +282,11 @@ impl Agent {
     pub fn counts(&self) -> BTreeMap<&'static str, String> {
         let local = self.0.seen.borrow();
         let ttls = local.checks().filter(|(_, c)| c.ttl().is_some()).count();
-        let runs = local.checks().filter(|(_, c)| c.is_run()).count();
+        let scripts = Scripts::from(&*self.0.cfg);
+        let runs = local
+            .checks()
+            .filter(|(_, c)| c.runs(scripts).is_some())
+            .count();
         [
             ("check_monitors", runs),
             ("check_ttls", ttls),
@@ -372,8 +376,8 @@ impl Agent {
     /// moment if the one before was just now.
     fn states_changed(&self, state: &mut State, change: &Change, now: Now) {
         if change.urgent {
-            let due = now.monotonic.max(state.next_status);
-            state.status_due.get_or_insert(due);
+            let due = now.monotonic.max(state.next_states);
+            state.states_due.get_or_insert(due);
         } else if !change.quiet {
             let interval = self.0.cfg.check_update_interval;
             for key in change.checks.keys() {
@@ -426,11 +430,13 @@ impl Agent {
                     if state.local.check(&key).is_some_and(Check::is_run) {
                         state.unstored.add_check(key);
                     }
-                    self.0.due.notify_one();
+                    state
+                        .states_due
+                        .get_or_insert(now.monotonic.max(state.next_states));
                 }
-                if state.status_due.is_some_and(|due| due <= now.monotonic) {
-                    state.status_due = None;
-                    state.next_status = now.monotonic + SYNC_EVERY;
+                if state.states_due.is_some_and(|due| due <= now.monotonic) {
+                    state.states_due = None;
+                    state.next_states = now.monotonic + SYNC_EVERY;
                     self.0.due.notify_one();
                 }
                 if !state.unstored.is_empty() && now.monotonic >= next_store {
@@ -446,7 +452,7 @@ impl Agent {
                 }
                 let store = (!state.unstored.is_empty()).then_some(next_store);
                 let output = state.outputs_due.first().map(|(due, _)| *due);
-                let next = [state.local.next_expiry(), store, output, state.status_due];
+                let next = [state.local.next_expiry(), store, output, state.states_due];
                 next.into_iter().flatten().min()
             };
             let sleep = async {

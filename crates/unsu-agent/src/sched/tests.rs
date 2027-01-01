@@ -4,6 +4,7 @@ use tokio::time::sleep;
 use unsu_checks::{Answer, End, Fixed, Probe, Ran, Status};
 
 use super::*;
+use crate::local::Kind;
 use crate::local::tests::{ALL, at, check, own};
 use crate::sync::tests::TestClock;
 use crate::{Definition, Local, Now, Saved, Source};

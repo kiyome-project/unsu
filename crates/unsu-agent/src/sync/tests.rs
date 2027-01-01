@@ -1133,6 +1133,27 @@ async fn the_catalog_follows_without_a_storm() {
     assert_eq!(set.stub.at(|c| c.checks["ttl"].status.clone()), "passing");
 }
 
+// req: AE-001 (ruling M11-Q14)
+#[tokio::test(start_paused = true)]
+async fn new_outputs_alone_make_no_storm_either() {
+    let mut n = 0;
+    let set = agent_that_runs(Vec::new(), "check_update_interval = \"30s\"", move |_| {
+        n += 1;
+        says(Status::Passing, &n.to_string())
+    });
+    let set = set.await;
+    for i in 0..600 {
+        let done = set.agent.register(asks(&i.to_string()), false);
+        done.await.unwrap();
+    }
+    // Each waits 15 to 45 s, so from here on some come due all the time.
+    sleep(S * 60).await;
+    set.stub.at(|c| c.reads.clear());
+    sleep(S * 60).await;
+    let reads = set.stub.at(|c| c.reads.len());
+    assert!((55..=61).contains(&reads), "{reads}");
+}
+
 // req: CHK-001, SEC-005 (rulings M11-Q10 and M11-Q17)
 #[tokio::test(start_paused = true)]
 async fn an_agent_without_the_key_runs_no_stored_script() {
@@ -1164,6 +1185,8 @@ async fn an_agent_without_the_key_runs_no_stored_script() {
         assert_eq!(is_passing, runs);
         sleep(S * 5).await;
         assert_eq!(set.runs.runs().is_empty(), !runs);
+        let monitors = usize::from(runs).to_string();
+        assert_eq!(set.agent.counts()["check_monitors"], monitors);
         let shown = |c: &mut Catalog| (c.checks["s"].status.clone(), c.checks["s"].output.clone());
         let (status, output) = set.stub.at(shown);
         assert_eq!(status, if runs { "passing" } else { "critical" });

@@ -10,7 +10,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use tracing::warn;
 use unsu_checks::{Places, Plan, Runs, State};
 
-use crate::local::{Check, Kind, Run};
+use crate::local::Run;
 use crate::{Change, Scripts};
 
 /// Within which time every check has begun its first run after a start (ruling M11-Q6).
@@ -89,7 +89,7 @@ impl Scheduler {
     pub(crate) fn follow(&mut self, change: &Change, starts: bool) {
         self.left.retain(|_, script| script.strong_count() > 0);
         for (key, check) in &change.checks {
-            let new = check.as_deref().and_then(|c| self.runner(c));
+            let new = check.as_deref().and_then(|c| c.runs(self.scripts).cloned());
             let old = self.tasks.get(key);
             if old.map(|t| t.generation) == new.as_ref().map(|r| r.generation) {
                 continue;
@@ -136,16 +136,6 @@ impl Scheduler {
             };
             self.tasks.insert(key.clone(), task);
         }
-    }
-
-    /// The runner that `check` should have. Whether its script may run was asked at its registration, but a store
-    /// can be older than the config (ruling M11-Q10).
-    fn runner(&self, check: &Check) -> Option<Run> {
-        let Kind::Run(run) = &check.kind else {
-            return None;
-        };
-        let may = !run.plan.is_script() || self.scripts.allows(check.source);
-        may.then(|| run.clone())
     }
 
     /// Ends all, but for scripts that run.

@@ -275,6 +275,15 @@ impl Check {
         matches!(self.kind, Kind::Run(_))
     }
 
+    /// What runs it, if `scripts` allow that. That was asked at its registration too, but a store can be older
+    /// than the config (ruling M11-Q10).
+    pub(crate) fn runs(&self, scripts: Scripts) -> Option<&Run> {
+        let Kind::Run(run) = &self.kind else {
+            return None;
+        };
+        (!run.plan.is_script() || scripts.allows(self.source)).then_some(run)
+    }
+
     /// Its TTL, if it is a TTL check.
     #[must_use]
     pub fn ttl(&self) -> Option<Duration> {
@@ -964,8 +973,7 @@ impl Local {
         let mut held = Vec::new();
         for (key, check) in &self.checks {
             if let Kind::Run(run) = &check.kind
-                && run.plan.is_script()
-                && !scripts.allows(check.source)
+                && check.runs(scripts).is_none()
             {
                 let state = State {
                     status: Status::Critical,
