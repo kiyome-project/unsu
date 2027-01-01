@@ -655,8 +655,8 @@ fn unknown_flag_is_refused() {
         assert_eq!(out.stderr, b"");
         let help = String::from_utf8(out.stdout).unwrap();
         assert!(help.contains("-serf-lan-port"), "{help}");
-        // -rejoin and -ui.
-        assert_eq!(help.matches("no effect yet").count(), 2, "{help}");
+        // -ui
+        assert_eq!(help.matches("no effect yet").count(), 1, "{help}");
         assert!(help.contains("SIGKILL"), "{help}");
         assert!(help.contains("API and DNS listen on"), "{help}");
     }

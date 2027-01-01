@@ -462,6 +462,63 @@ fn a_leaving_server_is_seen_left_and_lagged_events_are_dropped() -> Result {
     Ok(())
 }
 
+/// A server s2 that is in both pools of s1, leaves and starts again at its address without a join,
+/// with `rejoin_after_leave` `before` the leave and `after` it: whom it then lists in the LAN and in
+/// the WAN.
+fn back_after_a_leave(before: bool, after: bool) -> Result<[Vec<String>; 2]> {
+    let dirs = [tempfile::tempdir()?, tempfile::tempdir()?];
+    let s2 = |on: bool| cfg(dirs[1].path(), 2, &format!("rejoin_after_leave = {on}"));
+    let mut sim1 = sim(60);
+    let hosts = Hosts::default();
+    spawn(&mut sim1, &hosts, Spec::new(1, cfg(dirs[0].path(), 1, "")));
+    let mut leaver = Spec::new(2, s2(before)).join(1, LAN).join(1, WAN);
+    leaver.leave_at = Some(5);
+    spawn(&mut sim1, &hosts, leaver);
+    let h = hosts.clone();
+    sim1.client("test", async move {
+        let both = || [false, true].map(|wan| h.alive(1, wan).len()) == [2, 2];
+        within(Duration::from_secs(4), "s2 in both pools", both).await?;
+        let left = || h.shut.lock().unwrap().contains(&2);
+        within(Duration::from_secs(20), "s2 left", left).await
+    });
+    sim1.run()?;
+    drop((sim1, hosts));
+
+    let mut sim2 = sim(60);
+    let hosts = Hosts::default();
+    spawn(&mut sim2, &hosts, Spec::new(1, cfg(dirs[0].path(), 1, "")));
+    spawn(&mut sim2, &hosts, Spec::new(2, s2(after)));
+    let h = hosts.clone();
+    sim2.client("test", async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        Ok(())
+    });
+    sim2.run()?;
+    Ok([false, true].map(|wan| h.alive(2, wan)))
+}
+
+// req: AGT-002
+#[test]
+fn rejoin_after_leave_counts_at_the_start_and_for_both_pools() -> Result {
+    // agent.md §9.1
+    let wan = |i: usize| format!("{}.dc1", host(i));
+    let back = back_after_a_leave(false, true)?;
+    assert_eq!(back, [vec![host(1), host(2)], vec![wan(1), wan(2)]]);
+    let alone = back_after_a_leave(true, false)?;
+    assert_eq!(alone, [vec![host(2)], vec![wan(2)]]);
+    Ok(())
+}
+
+// req: SEC-002
+#[test]
+fn keyring_queries_are_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = cfg(dir.path(), 1, &format!("encrypt = \"{}\"\n", key(1)));
+    let opts = gossip_options(&c, node_id(1), [192, 0, 2, 1].into()).unwrap();
+    // ruling: M13-Q19c: only with the routes that need them.
+    assert!(!opts.lan.key_queries && !opts.wan.unwrap().key_queries);
+}
+
 // req: ARC-7
 #[test]
 fn wan_sockets_and_wan_options_go_together() -> Result {

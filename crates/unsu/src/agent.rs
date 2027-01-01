@@ -142,7 +142,7 @@ pub(crate) struct Args {
     /// The attempts to join before the agent gives up; 0 for no limit
     #[arg(long, value_name = "N")]
     retry_max: Option<i64>,
-    /// Rejoin the cluster after a leave; no effect yet
+    /// Join the members known before at start, also after a leave
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     rejoin: Option<bool>,
     /// The address the server and gossip ports listen on

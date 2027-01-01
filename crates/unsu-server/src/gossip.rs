@@ -367,6 +367,7 @@ fn pool_config(
     p.snapshot_path = dir.map(|d| d.join(format!("{stem}.snapshot")));
     p.keyring_path = keyring_file(cfg, stem);
     p.merge_check = Some(check);
+    p.rejoin_after_leave = cfg.rejoin_after_leave; // agent.md §9.1
     Ok(p)
 }
 

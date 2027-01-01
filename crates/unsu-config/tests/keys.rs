@@ -123,9 +123,11 @@ fn known_unused_keys_are_listed() {
 // req: AGT-001
 #[test]
 fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
-    let mut s = hcl("client_addr = \"127.0.0.1\"\nui = true\nrejoin_after_leave = true");
+    let mut s = hcl(
+        "client_addr = \"127.0.0.1\"\nui = true\nprimary_datacenter = \"dc1\"\nrejoin_after_leave = true",
+    );
     let loaded = load(&s).unwrap();
-    assert_eq!(loaded.ignored, ["rejoin_after_leave", "ui"]);
+    assert_eq!(loaded.ignored, ["primary_datacenter", "ui"]);
     // Read, for a listener that is not there yet. `domain` is in the name of a server's
     // certificate.
     let loaded = load(&hcl(
@@ -161,7 +163,7 @@ fn keys_without_an_effect_yet_are_listed_when_they_are_set() {
     s.flags.ui = Some(false);
     s.flags.rejoin = Some(true);
     let loaded = load(&s).unwrap();
-    assert_eq!(loaded.ignored, ["rejoin_after_leave", "ui_config.enabled"]);
+    assert_eq!(loaded.ignored, ["ui_config.enabled"]);
     assert!(!loaded.config.ui && loaded.config.rejoin_after_leave);
     // Not what -dev sets by itself.
     s = hcl("");

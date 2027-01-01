@@ -406,6 +406,88 @@ fn a_client_agent_that_does_not_leave_turns_critical() {
     });
 }
 
+/// The agent of `ports` once more, with `args`; it joins nobody by itself.
+fn again(ports: [u16; 5], args: &[&str], dir: &Path) -> Agent {
+    let agent = Agent::spawn(ports, args, dir);
+    wait_until("the start", BOUND, || agent.has_started());
+    agent
+}
+
+// req: AGT-002
+#[test]
+fn rejoin_after_leave_counts_at_the_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(&dir);
+    let data = format!("-data-dir={}", dir.path().join("c1").display());
+    let (plain, rejoin) = (["-node=c1", &data], ["-node=c1", &data, "-rejoin"]);
+    let passing = || health(&s).as_deref() == Some("passing");
+    let leave = |mut c: Agent| {
+        c.signal(Signal::SIGTERM);
+        let (code, log) = c.ended();
+        assert_eq!(code, Some(0), "{log}");
+        wait_until("the node to go", BOUND, || {
+            get(&s, "/v1/catalog/node/c1").is_null()
+        });
+    };
+    let kill = |c: Agent| {
+        drop(c);
+        wait_until("the node to fail", BOUND, || !passing());
+    };
+
+    // agent.md §9.1: left without the key and started with it, then the reverse.
+    let c = client_of(&s, &[], dir.path());
+    let ports = c.ports;
+    leave(c);
+    let c = again(ports, &rejoin, dir.path());
+    assert!(!c.has("rejoin_after_leave"), "{}", c.log());
+    wait_until("the client that is back", BOUND, passing);
+    leave(c);
+    let c = again(ports, &plain, dir.path());
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(members(&c), ["c1"]);
+    drop(c);
+
+    // After an end without a leave it is back either way.
+    let mut c = client_of(&s, &[], dir.path());
+    for args in [&plain[..], &rejoin] {
+        let ports = c.ports;
+        kill(c);
+        c = again(ports, args, dir.path());
+        wait_until("the client after the kill", BOUND, passing);
+    }
+}
+
+// req: AGT-002, RFT-006
+#[test]
+fn a_server_rejoins_after_a_leave_and_begins_as_a_non_voter() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(&dir);
+    let data = format!("-data-dir={}", dir.path().join("s2").display());
+    let join = format!("-retry-join=127.0.0.1:{}", s.ports[1]);
+    let args = ["-node=s2", "-server", &data, "-rejoin"];
+    let voter = || {
+        let found = get(&s, "/v1/operator/raft/configuration");
+        let servers = found["Servers"].as_array().unwrap();
+        let s2 = servers.iter().find(|s| s["Node"] == "s2");
+        s2.map(|s| s["Voter"] == true)
+    };
+    let leaves = ["-hcl", "leave_on_terminate = true"];
+    let mut first = args.to_vec();
+    first.push(&join);
+    first.extend(leaves);
+    let mut s2 = Agent::start(&first, dir.path());
+    wait_until("the second voter", BOUND, || voter() == Some(true));
+    s2.signal(Signal::SIGTERM);
+    let (code, log) = s2.ended();
+    assert_eq!(code, Some(0), "{log}");
+    wait_until("the server to go", BOUND, || voter().is_none());
+    let _s2 = again(s2.ports, &args, dir.path());
+    // Autopilot makes it a voter 10 s later at the earliest.
+    wait_until("the server that is back", BOUND, || voter().is_some());
+    assert_eq!(voter(), Some(false));
+    wait_until("the voter that is back", BOUND, || voter() == Some(true));
+}
+
 // req: AGT-001, AGT-002, API-001, DNS-001
 #[test]
 fn a_client_agent_without_a_server_says_so_at_once() {
