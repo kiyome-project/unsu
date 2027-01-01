@@ -506,7 +506,7 @@ impl Reader {
             lock(&self.sight).fails_since = None;
             let ports = answer.ports();
             let age = Duration::from_secs(answer.header("age").parse().unwrap_or_default());
-            let well = lock(&writes.well).unwrap_or(start);
+            let well = lock(&writes.well).unwrap();
             if age > well.elapsed() + TOO_OLD {
                 let text = format!("Age {age:?}, {:?} after all was well", well.elapsed());
                 lock(&self.sight).wrong.push(text);
@@ -676,6 +676,8 @@ fn rounds(rounds: usize, first: u16) {
     let (writes, stop) = (Writes::default(), AtomicBool::new(false));
     wait_until("the first write", BOUND, || writes.write(&all.http("s1")));
     all.settle();
+    // Else an `Age` in the first round would have nothing to be held against.
+    *lock(&writes.well) = Some(Instant::now());
     let readers: Vec<_> = CLIENTS
         .into_iter()
         .flat_map(|agent| {
