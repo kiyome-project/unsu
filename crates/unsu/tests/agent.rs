@@ -318,6 +318,54 @@ fn second_signal_ends_at_once() {
     assert_eq!(entries(tmp.path()).len(), 0);
 }
 
+/// Whether the process `pid` runs. One that has ended and that nobody has asked for yet does not.
+fn runs(pid: &str) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    // proc(5): the state comes after the name in brackets.
+    stat.rsplit_once(") ")
+        .is_some_and(|(_, s)| !s.starts_with('Z'))
+}
+
+// req: CHK-001, SEC-005 (ruling M11-Q11)
+#[test]
+fn no_script_of_a_check_outlives_the_agent() {
+    // At once, and in the middle of a leave.
+    for leaves in [false, true] {
+        let tmp = tmp();
+        let of_checks = tempfile::tempdir().unwrap();
+        let pids = of_checks.path().join("pids");
+        let script = "sleep 600 & echo $$ $! > \"$1.new\"; mv \"$1.new\" \"$1\"; wait";
+        let check = serde_json::json!({
+            "enable_script_checks": true,
+            "leave_on_terminate": leaves,
+            "check": {
+                "name": "long",
+                "args": ["sh", "-c", script, "sh", pids],
+                "interval": "1s",
+                "timeout": "600s",
+            }
+        });
+        let file = of_checks.path().join("check.json");
+        fs::write(&file, check.to_string()).unwrap();
+        let args = ["-dev", "-config-file", file.to_str().unwrap()];
+        let mut agent = Agent::start(&args, tmp.path());
+        agent.wait_leader();
+        wait_until("the script", BOUND, || pids.exists());
+        let pids = fs::read_to_string(&pids).unwrap();
+        let pids: Vec<_> = pids.split_whitespace().collect();
+        assert_eq!(pids.len(), 2);
+        assert!(pids.iter().all(|pid| runs(pid)));
+        agent.signal(Signal::SIGTERM);
+        if leaves {
+            wait_until("the leave", BOUND, || agent.has("leaving=\"yes\""));
+            agent.signal(Signal::SIGINT);
+        }
+        let (code, log) = agent.ended();
+        assert_eq!(code, Some(1), "{log}");
+        assert!(!pids.iter().any(|pid| runs(pid)), "{leaves}: {log}");
+    }
+}
+
 // req: AGT-001
 #[test]
 fn sighup_does_not_end_the_agent() {

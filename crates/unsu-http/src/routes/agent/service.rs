@@ -5,7 +5,6 @@ use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, put};
 use axum::{Extension, Router};
-use sha2::{Digest as _, Sha256};
 use unsu_agent::Definition;
 use unsu_structs::{AgentService, ServiceDefinition};
 
@@ -15,7 +14,7 @@ use crate::body::{Cap, bytes};
 use crate::budget::Charge;
 use crate::conventions::{json, rest, route, route_below, text};
 use crate::decode::{SERVICE, Shape, decode};
-use crate::params::{Query, token};
+use crate::params::{Query, index_and_wait, token};
 
 const ONE: &str = "/v1/agent/service/";
 const DEREGISTER: &str = "/v1/agent/service/deregister/";
@@ -43,18 +42,32 @@ async fn list((State(api), _, Extension(query), ..): Args) -> Result<Response, R
     by_id(&query, local.size(), |s: &AgentService| &s.id, all).await
 }
 
-/// `?hash=` answers at once.
-// ruling: M9-Q10
-async fn one((State(api), _, _, _, uri): Args) -> Result<Response, Response> {
+/// With `?hash=` once the service has another `ContentHash` than that, or the wait is over (cache.md
+/// §7.1).
+async fn one((State(api), _, Extension(query), _, uri): Args) -> Result<Response, Response> {
     let id = rest(&uri, ONE)?;
-    let found = services(&api)?
-        .local()
-        .shown_service(&id, &api.config.datacenter);
-    let Some(mut service) = found else {
+    let agent = services(&api)?;
+    let (_, wait) = index_and_wait(&query)?;
+    // 16 digits, zeros in front too. ruling: M9-Q10
+    let digits = |hash: u64| format!("{hash:016x}");
+    // Apart: in the head of the `if` the whole state would live as long as the wait.
+    let now = agent.local().content_hash(&id);
+    if let Some(now) = now
+        && query.get("hash") == Some(&*digits(now))
+    {
+        tokio::select! {
+            () = agent.changes_from(&id, now, wait) => {}
+            // As a blocked read (ruling M5-Q15).
+            () = api.stopping.cancelled() => {}
+        }
+    }
+    let local = agent.local();
+    let found = local.shown_service(&id, &api.config.datacenter);
+    let Some((mut service, hash)) = found.zip(local.content_hash(&id)) else {
         let problem = format!("unknown service ID: {id}");
         return Err(text(StatusCode::NOT_FOUND, problem));
     };
-    service.content_hash = content_hash(&service);
+    service.content_hash = digits(hash);
     let hash = HeaderValue::from_str(&service.content_hash);
     let mut res = json(service, Charge::new(0)?);
     if let Ok(hash) = hash {
@@ -62,17 +75,6 @@ async fn one((State(api), _, _, _, uri): Args) -> Result<Response, Response> {
         res.headers_mut().insert(name, hash);
     }
     Ok(res)
-}
-
-/// The first 16 digits of the SHA-256 over the JSON with sorted keys. Consul's is another one, of
-/// the same form.
-// ruling: M9-Q10
-fn content_hash(service: &AgentService) -> String {
-    // A `Value` sorts them.
-    let sorted = serde_json::to_value(service).unwrap_or_default();
-    let sum = Sha256::digest(sorted.to_string());
-    let first = sum.first_chunk().copied().unwrap_or_default();
-    format!("{:016x}", u64::from_be_bytes(first))
 }
 
 /// Whether `?replace-existing-checks` counts (agent.md §4.1).

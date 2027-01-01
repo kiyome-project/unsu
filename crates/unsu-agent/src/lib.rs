@@ -9,6 +9,7 @@ mod local;
 mod node;
 mod plan;
 mod rows;
+mod sched;
 mod servers;
 mod store;
 mod stream;
@@ -26,6 +27,7 @@ pub use local::{
 };
 pub use node::{ClientNode, ClientOptions};
 pub use plan::{Op, Own, Remote, Unread, plan};
+pub use sched::Ended;
 pub use servers::{Choice, Group, choose};
 pub use store::{ChangeError, RedbStore, StopsAt, Store, StoreError, Unstored, change};
 pub use sync::Agent;

@@ -159,3 +159,47 @@ async fn ping(
     http2.close(send, deadline).await;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncReadExt as _;
+    use tokio::time::sleep;
+
+    use super::*;
+
+    // req: CHK-001
+    #[tokio::test(start_paused = true)]
+    async fn a_goodbye_waits_a_moment_for_who_reads_late() {
+        // It does not fit into the pipe, so somebody has to read.
+        let (near, mut far) = tokio::io::duplex(8);
+        let opened = Opened {
+            stream: Box::new(near),
+            peer: SocketAddr::from(([127, 0, 0, 1], 1)),
+            alpn: None,
+        };
+        let reads = tokio::spawn(async move {
+            let mut all = Vec::new();
+            for _ in 0..500 {
+                sleep(GOODBYE / 1000).await;
+                let mut part = [0; 8];
+                let read = far.read(&mut part).await.unwrap();
+                all.extend_from_slice(&part[..read]);
+            }
+            all
+        });
+        let began = Instant::now();
+        let (http2, send) = Http2::new(opened).await.unwrap();
+        http2.close(send, began + Duration::from_secs(9)).await;
+        assert!(began.elapsed() <= 2 * GOODBYE);
+        let all = reads.await.unwrap();
+        // RFC 9113 §3.4, §4.1: after the preface frames with their length, type 7 is GOAWAY.
+        let mut rest = &all[24..];
+        let mut types = Vec::new();
+        while let [a, b, c, kind, ..] = rest {
+            types.push(*kind);
+            let length = u32::from_be_bytes([0, *a, *b, *c]);
+            rest = &rest[9 + length as usize..];
+        }
+        assert_eq!(types.last(), Some(&7), "{types:?}");
+    }
+}

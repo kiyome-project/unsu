@@ -21,6 +21,7 @@ kiyome-rpc.workspace = true
 redb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -52,6 +53,7 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "test-util"] }
 tracing-subscriber.workspace = true
 turmoil.workspace = true
+unsu-checks = { workspace = true, features = ["test"] }
 unsu-fsm.workspace = true
 unsu-testkit.workspace = true
 yamux.workspace = true

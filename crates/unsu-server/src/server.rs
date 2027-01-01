@@ -144,7 +144,12 @@ pub enum StartError {
     Machine(#[from] MachineError),
     /// The Raft log.
     // unsu text
-    #[error("raft log: {0}")]
+    #[error(
+        "raft log: {0}. If raft/raft.redb is damaged, first copy raft/ elsewhere: it may hold the \
+         only copy of the state. Only if this server never finished its first start, so if there \
+         is neither raft/group nor a snapshot in raft/snapshots, remove raft/ as a whole and start \
+         again. Otherwise: {WAY_OUT}"
+    )]
     Log(#[from] StoreError),
     /// The Raft log is purged beyond the newest snapshot pair that loads, so the entries between
     /// are gone (ruling M4d-Q84). The two ways out are explained in the crate docs.
@@ -152,8 +157,8 @@ pub enum StartError {
     #[error("raft: {0}; this server cannot continue from its data. {WAY_OUT}")]
     LogPurged(String),
     /// There is a snapshot, but the Raft log holds neither a vote nor an entry nor a purge mark;
-    /// or there is a group ID (`raft/group`) and `raft.redb` is gone or, without `bootstrap =
-    /// true`, as empty (rulings M4d-Q95, Q113): it was deleted or replaced. Raft would go on from
+    /// or there is a group ID (`raft/group`) and `raft.redb` is gone, a file of 0 bytes or, without
+    /// `bootstrap = true`, without data (rulings M4d-Q95, Q113): it was deleted or replaced. Raft would go on from
     /// the snapshot's membership, vote a second time in a term, or lead itself if it was the only
     /// voter then.
     // unsu text
@@ -1425,7 +1430,8 @@ impl Drop for Inner {
 /// # Errors
 /// [`StartError::LogLost`] when there is a group ID but no log (ruling M4d-Q113): the log is
 /// created, and its directory synced, before an ID is stored, so only a deleted log leaves that.
-/// Nothing is changed then.
+/// Also for a log of 0 bytes beside a group ID or a snapshot pair: no start leaves that, and redb
+/// would begin it anew. Nothing is changed then.
 fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
     let log = raft_dir.join("raft.redb");
     // The ID first: another process may be starting here, and it creates the log first.
@@ -1435,6 +1441,10 @@ fn open_log(raft_dir: &Path) -> Result<RedbLogStore<TypeConfig>, StartError> {
         file.try_exists().map_err(named)
     };
     if there(&raft_dir.join("group"))? && !there(&log)? {
+        return Err(StartError::LogLost);
+    }
+    let is_empty = fs::metadata(&log).is_ok_and(|m| m.is_file() && m.len() == 0);
+    if is_empty && (there(&raft_dir.join("group"))? || has_pair(&raft_dir.join("snapshots"))?) {
         return Err(StartError::LogLost);
     }
     private_dir(raft_dir)?;

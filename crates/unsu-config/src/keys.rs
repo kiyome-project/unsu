@@ -50,6 +50,7 @@ const KEYS: &[Key] = &[
     Key("log_level", Ty::Str, U),
     Key("enable_script_checks", Ty::Bool, U),
     Key("enable_local_script_checks", Ty::Bool, U),
+    Key("enable_agent_tls_for_checks", Ty::Bool, U),
     // §5.1: general, node, join, bootstrap, log
     Key("node_name", Ty::Str, U),
     Key("node_id", Ty::Str, U),

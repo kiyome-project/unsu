@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, anyhow};
@@ -25,6 +25,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{error, info, warn};
 use unsu_agent::{Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream};
+use unsu_checks::{Places, Runner, SOCKETS, System, TlsFiles};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
 use unsu_config::{Config, Flags, Format, Loaded, Secret, Source, Sources, load};
@@ -44,6 +45,9 @@ const DEV_GRACE: Duration = Duration::from_secs(1);
 /// The kernel receive buffer asked for a gossip socket (gossip.md §8.7) and for one of DNS (ruling
 /// M6-Q20).
 const UDP_BUFFER: usize = 2 << 20;
+
+/// The most checks of the network at once (ruling M11-Q13).
+const PLACES: u64 = 1024;
 
 /// The agent flags of `fixtures/cli/golden/help-agent.stdout` that unsu does not have.
 const UNSUPPORTED: &[&str] = &[
@@ -344,6 +348,9 @@ pub(crate) fn run(sources: Sources) -> ExitCode {
     ended.unwrap_or(ExitCode::FAILURE)
 }
 
+/// What runs the checks, once there is one.
+type RunnerSlot = Arc<OnceLock<Arc<Runner>>>;
+
 fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode> {
     let rt = Runtime::new().context("cannot start the runtime")?;
     let signals = {
@@ -361,7 +368,13 @@ fn run_dev_or_server(sources: Sources, err: &Stderr) -> anyhow::Result<ExitCode>
         .transpose()
         .context("cannot create the temporary directory of -dev")?;
     let path = dev.as_ref().map(|d| d.path().to_owned());
-    let code = until_end(&rt, serve(sources, path, signals, err.clone()));
+    let runner = RunnerSlot::default();
+    let code = until_end(&rt, serve(sources, path, signals, err.clone(), &runner));
+    if let Some(runner) = runner.get() {
+        // Here, as this is on every way out: the runtime is forgotten below, and nobody else would end the programs
+        // of checks (ruling M11-Q11).
+        rt.block_on(runner.stop());
+    }
     if let Some(dir) = dev {
         remove(rt, dir).context("cannot remove the temporary directory of -dev")?;
     } else {
@@ -390,7 +403,9 @@ async fn serve(
     dev: Option<PathBuf>,
     mut signals: mpsc::Receiver<Signal>,
     err: Stderr,
+    runner: &RunnerSlot,
 ) -> ExitCode {
+    let runner = Arc::clone(runner);
     let (rt, is_dev) = (Handle::current(), dev.is_some());
     let (starting, cut_short) = oneshot::channel::<()>();
     // On a thread of its own: it reads the log and the snapshot in synchronous calls, and with one
@@ -398,7 +413,7 @@ async fn serve(
     let mut start = tokio::task::spawn_blocking(move || {
         rt.block_on(async {
             tokio::select! {
-                agent = start(sources, dev, err) => agent,
+                agent = start(sources, dev, err, &runner) => agent,
                 _ = cut_short => None,
             }
         })
@@ -424,7 +439,12 @@ async fn serve(
 
 /// Reads the config, begins the log and starts the agent; `None`, with the reason on stderr, when
 /// one of them fails.
-async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Agent> {
+async fn start(
+    sources: Sources,
+    dev: Option<PathBuf>,
+    err: Stderr,
+    runner: &RunnerSlot,
+) -> Option<Agent> {
     let out = err.clone();
     let ready = configure(&sources, dev).and_then(|loaded| {
         logging::init(&loaded.config.log_level, move |line| out.push(line))?;
@@ -434,7 +454,7 @@ async fn start(sources: Sources, dev: Option<PathBuf>, err: Stderr) -> Option<Ag
     let (loaded, env) = ready
         .map_err(|why| err.push(refused(&why).into_bytes()))
         .ok()?;
-    let agent = Agent::start(loaded, env).await;
+    let agent = Agent::start(loaded, env, runner).await;
     agent
         .map_err(|e| error!("the agent does not start: {e}"))
         .ok()
@@ -710,6 +730,25 @@ impl Options {
     }
 }
 
+/// What runs the checks, with the TLS that `config` gives them; `slot` has it, too.
+fn runs(config: &Config, slot: &RunnerSlot) -> anyhow::Result<Arc<Runner>> {
+    let tls = unsu_config::checks_tls(config)?;
+    let tls = TlsFiles {
+        ca: tls.ca,
+        own: tls.own,
+    };
+    let runner = Runner::new(Arc::new(System::default()), tls);
+    let runner = Arc::new(runner.context("tls.defaults, for checks")?);
+    Ok(Arc::clone(slot.get_or_init(|| runner)))
+}
+
+/// How many checks run at once: they get a quarter of the files that this process may open.
+fn places() -> Places {
+    let files = unsu_sys::open_files().unwrap_or(PLACES);
+    let places = (files / 4 / SOCKETS as u64).clamp(1, PLACES);
+    Places::new(usize::try_from(places).unwrap_or(1))
+}
+
 /// What the agent is, for its log.
 fn kind(config: &Config) -> &'static str {
     if config.server { "server" } else { "client" }
@@ -730,8 +769,12 @@ pub(crate) struct Agent {
 
 impl Agent {
     /// Listens on the ports of the node, the API and DNS, then starts all three. An error leaves
-    /// nothing running.
-    pub(crate) async fn start(loaded: Loaded, env: Env) -> anyhow::Result<Self> {
+    /// nothing running but what `runner` has, which is there as soon as a check can run.
+    pub(crate) async fn start(
+        loaded: Loaded,
+        env: Env,
+        runner: &RunnerSlot,
+    ) -> anyhow::Result<Self> {
         report(&loaded);
         // Each client connection holds a file, and Raft and gossip need some, too.
         if let Err(e) = unsu_sys::raise_open_files() {
@@ -741,6 +784,7 @@ impl Agent {
         let dir = config.data_dir.as_deref();
         // Before anything is written or a port is bound.
         let tls = unsu_config::https_tls(&config)?;
+        let checks = runs(&config, runner)?;
         Dns::check(&config)?;
         // The start of the services says the warnings.
         unsu_agent::check_files(definitions.clone(), (&*config).into())?;
@@ -781,6 +825,7 @@ impl Agent {
             definitions,
             about,
             node.gossip(),
+            (checks, places()),
             env.clone(),
         );
         let own = match own.await {
@@ -1478,7 +1523,7 @@ mod tests {
             let mut args: Vec<&str> = ports.iter().map(String::as_str).collect();
             args.extend(["-dev", "-hcl", hcl]);
             let loaded = configure(&sources(&args), Some(dir.to_owned())).unwrap();
-            match Agent::start(loaded, Env::system().unwrap()).await {
+            match Agent::start(loaded, Env::system().unwrap(), &RunnerSlot::default()).await {
                 Ok(agent) => return agent,
                 Err(e) if e.to_string().contains("Address already in use") => {}
                 Err(e) => panic!("{e}"),

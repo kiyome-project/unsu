@@ -80,6 +80,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
             },
         enable_script_checks,
         enable_local_script_checks,
+        enable_agent_tls_for_checks,
         disable_http_unprintable_char_filter,
         discovery_max_stale,
         use_streaming_backend,
@@ -240,6 +241,10 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ),
         ("DisableKeyringFile", json!(disable_keyring_file)),
         ("DiscoveryMaxStale", duration(*discovery_max_stale)),
+        (
+            "EnableAgentTLSForChecks",
+            json!(enable_agent_tls_for_checks),
+        ),
         ("EnableLocalScriptChecks", json!(enable_local_script_checks)),
         ("EnableRemoteScriptChecks", json!(enable_script_checks)),
         ("EncryptKey", json!(HIDDEN)),
@@ -436,6 +441,7 @@ mod tests {
     fn a_config_of_its_own_has_the_same_types() {
         let got = with(
             r#"serf_wan = "::1"
+            enable_agent_tls_for_checks = true
             node_meta { rack = "r1" }
             retry_join = ["192.0.2.2"]
             reconnect_timeout = "8h"
@@ -497,6 +503,7 @@ mod tests {
                     "udp://[::1]:8600"
                 ]),
             ),
+            ("/EnableAgentTLSForChecks", json!(true)),
             ("/DNSAllowStale", json!(false)),
             ("/DNSMaxStale", json!("1s")),
             ("/DNSNodeTTL", json!("5s")),

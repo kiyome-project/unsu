@@ -67,6 +67,8 @@ pub struct Config {
     pub enable_script_checks: bool,
     /// `enable_local_script_checks` (§4), false: such checks come in files.
     pub enable_local_script_checks: bool,
+    /// `enable_agent_tls_for_checks` (checks.md §4), false: checks use the CA and the certificate of `tls.defaults`.
+    pub enable_agent_tls_for_checks: bool,
     /// `disable_http_unprintable_char_filter` (http-api.md §9.3), false.
     pub disable_http_unprintable_char_filter: bool,
     /// `discovery_max_stale` (http-api.md §9.10); unset, 0 and below are zero, which is off.
@@ -1289,6 +1291,7 @@ pub(crate) fn build(
         },
         enable_script_checks: t.bool("enable_script_checks").unwrap_or(false),
         enable_local_script_checks: t.bool("enable_local_script_checks").unwrap_or(false),
+        enable_agent_tls_for_checks: t.bool("enable_agent_tls_for_checks").unwrap_or(false),
         disable_http_unprintable_char_filter: t
             .bool("disable_http_unprintable_char_filter")
             .unwrap_or(false),

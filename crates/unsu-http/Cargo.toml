@@ -19,7 +19,6 @@ kiyome-http.workspace = true
 percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util = { workspace = true, features = ["io"] }
@@ -56,6 +55,7 @@ rcgen = { workspace = true, features = ["pem"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 turmoil.workspace = true
+unsu-checks = { workspace = true, features = ["test"] }
 unsu-fsm.workspace = true
 unsu-state.workspace = true
 unsu-testkit.workspace = true

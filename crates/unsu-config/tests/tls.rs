@@ -16,7 +16,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::version::{TLS12, TLS13};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
-use unsu_config::{Config, RpcTls, https_tls, load, no_own_certificate, rpc_tls};
+use unsu_config::{Config, RpcTls, checks_tls, https_tls, load, no_own_certificate, rpc_tls};
 
 /// A CA, and a server certificate for `server.dc1.consul` with server and
 /// client usage, as `consul tls cert create -server` makes (rpc.md §8.3).
@@ -871,4 +871,48 @@ async fn https_checks_its_clients_with_its_own_ca() {
         let e = handshake(&tls, a.client(Some(&a), &versions)).await;
         assert!(e.unwrap_err().starts_with("server:"));
     }
+}
+
+// req: CHK-001, WIRE-006 (checks.md §4; ruling M11-Q16)
+#[test]
+fn checks_use_the_agents_tls_only_with_their_key() {
+    let pki = Pki::new();
+    let of = |on: bool, keys: &[(&str, &Path)]| {
+        let keys = keys
+            .iter()
+            .map(|(key, path)| format!("{key} = \"{}\"\n", path.display()));
+        let keys = keys.collect::<String>();
+        let hcl = format!("enable_agent_tls_for_checks = {on}\ntls {{ defaults {{\n{keys}}} }}");
+        let tls = checks_tls(&config(&hcl)).map_err(|e| e.to_string());
+        tls.map(|tls| (tls.ca.len(), tls.own.is_some()))
+    };
+    let [ca, cert, key] = ["ca.pem", "cert.pem", "key.pem"].map(|name| pki.path(name));
+    let (ca, cert, key) = (
+        ("ca_file", &*ca),
+        ("cert_file", &*cert),
+        ("key_file", &*key),
+    );
+    assert_eq!(of(false, &[ca, cert, key]), Ok((0, false)));
+    assert_eq!(of(true, &[ca, cert, key]), Ok((1, true)));
+    assert_eq!(of(true, &[ca]), Ok((1, false)));
+    // The system's CAs, as nobody asked for others.
+    assert_eq!(of(true, &[]), Ok((0, false)));
+    assert_eq!(of(true, &[cert, key]), Ok((0, true)));
+
+    // Never the system's instead of those that were asked for.
+    let dir = tempfile::tempdir().unwrap();
+    let path = ("ca_path", dir.path());
+    let refused = Err(format!(
+        "Error reading {}: no valid PEM certificate",
+        dir.path().display()
+    ));
+    assert_eq!(of(true, &[path]), refused);
+    std::fs::write(dir.path().join("README"), "none here\n").unwrap();
+    assert_eq!(of(true, &[path, cert, key]), refused);
+    // `ca_file` counts first (ruling M4c-Q46).
+    assert_eq!(of(true, &[path, ca]), Ok((1, false)));
+    std::fs::copy(ca.1, dir.path().join("ca.crt")).unwrap();
+    assert_eq!(of(true, &[path]), Ok((1, false)));
+    let none = dir.path().join("README");
+    assert!(of(true, &[("ca_file", &none), path]).is_err());
 }

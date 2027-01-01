@@ -5,9 +5,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
-use imbl::OrdMap;
+use imbl::{OrdMap, OrdSet};
 use indexmap::IndexMap;
 use kiyome_core::Clock;
+use sha2::{Digest as _, Sha256};
 use unsu_checks::{Counter, Critical, Event, Plan, Probe, State, Status, Tls, Ttl, Update};
 use unsu_config::{CheckDefinition, Config, Definition, Secret};
 use unsu_rpc::BODY_MAX_ELEMENTS;
@@ -20,6 +21,7 @@ use unsu_structs::{
     RegisterRequest, ServiceAddress, ServiceDefinition, ServicePort, check_meta,
 };
 
+use crate::Ended;
 use crate::plan::{Own, Remote};
 
 /// The most that all services and checks of an agent take, as the catalog has them: the answer that
@@ -29,8 +31,10 @@ pub const SIZE_MAX: usize = 32 << 20;
 /// The most bytes of an output that are kept (`agent.md` §4.3).
 const OUTPUT_MAX: usize = 4096;
 
-/// What a check takes besides its texts: the names of its keys and those of its `Definition`.
-const CHECK_KEYS: usize = 700;
+/// What a check takes in memory besides its texts, which is more than the names of its keys in the catalog, and
+/// one with a plan on top (measured; ruling M11-Q17).
+const CHECK_KEYS: usize = 1100;
+const PLAN: usize = 200;
 
 /// What a copy of a text takes in memory besides its bytes (ruling M9-Q20).
 const COPY: usize = 48;
@@ -171,7 +175,6 @@ pub(crate) enum Kind {
 #[derive(Clone)]
 pub(crate) struct Run {
     pub(crate) plan: Arc<Plan>,
-    #[allow(dead_code, reason = "the scheduler reads it, which comes next")]
     pub(crate) counter: Counter,
     pub(crate) state: State,
     /// The number of the runner: a result with another one counts for nobody (ruling M11-Q5).
@@ -242,7 +245,6 @@ pub struct Check {
     /// The definition as it came, but for what is above: ID, name and notes.
     pub(crate) def: Arc<CheckType>,
     /// Since when a result has it critical; anew with each registration (ruling M11-Q9).
-    #[allow(dead_code, reason = "the scheduler sets it, which comes next")]
     pub(crate) critical: Critical,
 }
 
@@ -267,6 +269,20 @@ impl Check {
             Kind::Alias(state) => Some(state),
             Kind::Maintenance => None,
         }
+    }
+
+    /// Whether the agent asks something for it now and then.
+    pub(crate) fn is_run(&self) -> bool {
+        matches!(self.kind, Kind::Run(_))
+    }
+
+    /// What runs it, if `scripts` allow that. That was asked at its registration too, but a store can be older
+    /// than the config (ruling M11-Q10).
+    pub(crate) fn runs(&self, scripts: Scripts) -> Option<&Run> {
+        let Kind::Run(run) = &self.kind else {
+            return None;
+        };
+        (!run.plan.is_script() || scripts.allows(self.source)).then_some(run)
     }
 
     /// Its TTL, if it is a TTL check.
@@ -378,6 +394,10 @@ impl Change {
 pub struct Local {
     services: OrdMap<String, Arc<Service>>,
     checks: OrdMap<String, Arc<Check>>,
+    /// When the TTL checks run out, the next first.
+    ends: OrdSet<(Duration, String)>,
+    /// See [`Local::content_hash`].
+    hashes: OrdMap<String, u64>,
     /// The last states of checks of files that are not registered yet.
     last: OrdMap<String, Last>,
     pub(crate) size: usize,
@@ -536,9 +556,12 @@ impl Local {
             };
             return Err(Refusal::Failed(text.to_owned()));
         }
-        // shortcut: nothing runs these checks yet; to be taken out with the scheduler (M11, Task 6).
-        if let Some(c) = new.clone().find(|c| !cfg!(test) && c.kind.runs()) {
-            let text = "a check that is no TTL check comes with a later version of unsu";
+        // shortcut: nothing follows an alias yet; to be taken out with that (M11, Task 7).
+        if let Some(c) = new
+            .clone()
+            .find(|c| !cfg!(test) && matches!(c.kind, Kind::Alias(_)))
+        {
+            let text = "an alias comes with a later version of unsu";
             return Err(Refusal::Invalid(format!("check {}: {text}", quote(&c.id))));
         }
         if checks > 0 {
@@ -865,33 +888,126 @@ impl Local {
     pub fn expire(&mut self, now: Now) -> Change {
         let mut change = Change::default();
         let mut copies = Copies::default();
-        // Changing `self.checks` leaves a clone as it was.
-        for (key, check) in &self.checks.clone() {
+        while let Some((ends, key)) = self.ends.get_min().cloned()
+            && ends <= now.monotonic
+        {
+            #[cfg(test)]
+            tests::LOOKS.set(tests::LOOKS.get() + 1);
+            let Some(check) = self.checks.get(&key).cloned() else {
+                self.ends.remove(&(ends, key));
+                continue;
+            };
             let Kind::Ttl(ttl) = &check.kind else {
+                self.ends.remove(&(ends, key));
                 continue;
             };
             let (next, update) = ttl.step(Event::Tick, now.monotonic);
-            if update != Update::None {
-                let next = Check {
-                    kind: Kind::Ttl(next),
-                    ..Check::clone(check)
-                };
-                let urgent = change.urgent || update == Update::Status;
-                self.put_check(&mut change, &mut copies, key.clone(), Some(next));
-                change.urgent = urgent;
+            let next = Check {
+                kind: Kind::Ttl(next),
+                ..Check::clone(&check)
+            };
+            if update == Update::None {
+                // As it looked before.
+                self.set_check(key, Some(Arc::new(next)));
+                continue;
             }
+            let urgent = change.urgent || update == Update::Status;
+            self.put_check(&mut change, &mut copies, key, Some(next));
+            change.urgent = urgent;
         }
         change
+    }
+
+    /// Takes the `results` of runs, but for those of definitions that are not there any more (ruling
+    /// M11-Q5). First the checks with a new status, and then those with a new output alone. An output for
+    /// which there is no room left is dropped.
+    pub fn apply(&mut self, results: Vec<Ended>, now: Now) -> (Change, Change) {
+        let (mut statuses, mut outputs) = (Change::default(), Change::default());
+        let mut copies = Copies::default();
+        for Ended {
+            key,
+            generation,
+            state,
+        } in results
+        {
+            #[cfg(test)]
+            tests::LOOKS.set(tests::LOOKS.get() + 1);
+            let Some(old) = self.checks.get(&key).cloned() else {
+                continue;
+            };
+            let Kind::Run(run) = &old.kind else {
+                continue;
+            };
+            if run.generation != generation {
+                continue;
+            }
+            let (counter, said) = run.counter.step(state);
+            let mut state = said.unwrap_or_else(|| run.state.clone());
+            let room = SIZE_MAX.saturating_sub(self.size);
+            if text_size(&state.output) > text_size(old.output()).saturating_add(room) {
+                state.output.clear();
+            }
+            let update = state.since(&run.state);
+            let next = Check {
+                critical: old.critical.step(state.status, now.monotonic),
+                kind: Kind::Run(Run {
+                    counter,
+                    state,
+                    ..run.clone()
+                }),
+                ..Check::clone(&old)
+            };
+            match update {
+                Update::None => self.set_check(key, Some(Arc::new(next))),
+                Update::Output => self.put_check(&mut outputs, &mut copies, key, Some(next)),
+                Update::Status => {
+                    outputs.checks.remove(&key);
+                    self.put_check(&mut statuses, &mut copies, key, Some(next));
+                }
+            }
+        }
+        outputs.urgent = false;
+        (statuses, outputs)
+    }
+
+    /// Turns the stored scripts critical that `scripts` does not allow any more, with an output that says why;
+    /// the scheduler does not run them (ruling M11-Q10). And how many there are.
+    pub(crate) fn hold_scripts(&mut self, scripts: Scripts) -> (Change, usize) {
+        let mut held = Vec::new();
+        for (key, check) in &self.checks {
+            if let Kind::Run(run) = &check.kind
+                && check.runs(scripts).is_none()
+            {
+                let state = State {
+                    status: Status::Critical,
+                    // unsu text
+                    output: "not run: scripts are disabled on this agent; to enable, configure \
+                             'enable_script_checks' to true"
+                        .to_owned(),
+                };
+                let kind = Kind::Run(Run {
+                    state,
+                    ..run.clone()
+                });
+                let check = Check {
+                    kind,
+                    ..Check::clone(check)
+                };
+                held.push((key.clone(), check));
+            }
+        }
+        let (mut change, mut copies) = (Change::default(), Copies::default());
+        let count = held.len();
+        for (key, check) in held {
+            self.put_check(&mut change, &mut copies, key, Some(check));
+        }
+        (change, count)
     }
 
     /// When [`Local::expire`] has something to do next, on the monotonic clock.
     #[must_use]
     pub fn next_expiry(&self) -> Option<Duration> {
-        let ends = |c: &Arc<Check>| match &c.kind {
-            Kind::Ttl(ttl) => ttl.ends(),
-            _ => None,
-        };
-        self.checks.values().filter_map(ends).min()
+        self.ends.get_min().map(|(ends, _)| *ends)
     }
 
     /// Turns the maintenance mode of `of` on, for `reason`, or off. Doing it twice is no error. A
@@ -1072,6 +1188,18 @@ impl Local {
         self.checks.get(&fold(id)).map(|c| &**c)
     }
 
+    /// All checks, as if they were new.
+    pub(crate) fn all_checks(&self) -> Change {
+        let checks = self
+            .checks
+            .iter()
+            .map(|(key, c)| (key.clone(), Some(Arc::clone(c))));
+        Change {
+            checks: checks.collect(),
+            ..Change::default()
+        }
+    }
+
     /// The services and checks with these [`fold`]ed IDs as they are now, for the store.
     pub(crate) fn entries(&self, services: &BTreeSet<String>, checks: &BTreeSet<String>) -> Change {
         let service = |key: &String| (key.clone(), self.services.get(key).cloned());
@@ -1132,6 +1260,7 @@ impl Local {
             Some(new) => self.services.insert(key.clone(), Arc::clone(new)),
             None => self.services.remove(&key),
         };
+        self.hash_service(&key);
         self.size = (self.size + weigh(self)).saturating_sub(before);
         self.no_room.clear();
         change.services.insert(key, new);
@@ -1152,16 +1281,34 @@ impl Local {
         let before = old.map_or(0, |c| copies.check_size(self, c));
         // Its service is the same before and after.
         change.urgent |= self.sent_part(self.checks.get(&key)) != self.sent_part(new.as_ref());
-        match &new {
-            Some(new) => self.checks.insert(key.clone(), Arc::clone(new)),
-            None => self.checks.remove(&key),
-        };
+        self.set_check(key.clone(), new.clone());
         let after = new.as_ref().map_or(0, |c| copies.check_size(self, c));
         self.size = (self.size + after).saturating_sub(before);
         if after != before {
             self.no_room.clear();
         }
         change.checks.insert(key, new);
+    }
+
+    /// Puts `new` in its place, and nothing else.
+    fn set_check(&mut self, key: String, new: Option<Arc<Check>>) {
+        let ends = |c: Option<&Arc<Check>>| match &c?.kind {
+            Kind::Ttl(ttl) => ttl.ends(),
+            _ => None,
+        };
+        let (before, after) = (ends(self.checks.get(&key)), ends(new.as_ref()));
+        if before != after {
+            if let Some(ends) = before {
+                self.ends.remove(&(ends, key.clone()));
+            }
+            if let Some(ends) = after {
+                self.ends.insert((ends, key.clone()));
+            }
+        }
+        match new {
+            Some(new) => self.checks.insert(key, new),
+            None => self.checks.remove(&key),
+        };
     }
 
     /// What a sync sends of `check` besides what it takes from its service; none if that is not there.
@@ -1189,6 +1336,32 @@ impl Local {
             let names = [&s.service.id, &s.service.service].map(|t| text_size(t) + COPY);
             names.iter().sum::<usize>() + tags.sum::<usize>()
         })
+    }
+
+    /// The `ContentHash` of the service `id` as a number, made when it was registered: what of its
+    /// registration is in it stands in `cache.md` §7.2. Consul's is another one.
+    // ruling: M9-Q10, M12-Q7
+    #[must_use]
+    pub fn content_hash(&self, id: &str) -> Option<u64> {
+        self.hashes.get(&fold(id)).copied()
+    }
+
+    /// Makes the hash of the service with the [`fold`]ed ID `key`, or removes it with its service.
+    fn hash_service(&mut self, key: &str) {
+        // The node is not in it.
+        let Some(mut shown) = self.shown_service(key, "") else {
+            self.hashes.remove(key);
+            return;
+        };
+        #[cfg(test)]
+        tests::HASHES.set(tests::HASHES.get() + 1);
+        shown.locality = None;
+        // A `Value` sorts the keys.
+        let sorted = serde_json::to_value(shown).unwrap_or_default();
+        let sum = Sha256::digest(sorted.to_string());
+        let first = sum.first_chunk().copied().unwrap_or_default();
+        self.hashes
+            .insert(key.to_owned(), u64::from_be_bytes(first));
     }
 
     /// The service `key` as `GET /v1/agent/service/:id` shows it, without `ContentHash`.
@@ -1355,7 +1528,7 @@ fn own_size(c: &Check) -> usize {
     let own = [&*c.id, &c.name, &c.notes, c.output()].map(text_size);
     // The plan has a copy of its own.
     let plan = match &c.kind {
-        Kind::Run(run) => run.plan.size(),
+        Kind::Run(run) => PLAN + run.plan.size(),
         _ => 0,
     };
     let def = def_size(&c.def) + plan;
@@ -1492,7 +1665,9 @@ fn node_service(def: ServiceDefinition) -> Result<NodeService, Refusal> {
     Ok(service)
 }
 
-/// What `c` asks for. Of two kinds the first of `checks.md` §2 counts.
+/// What `c` asks for. Of two kinds the first of `checks.md` §2 counts. The order of the refusals is recorded for
+/// interval, TTL and thresholds (`checks.md` §9, `agent.md` §4.2), and unsu's own for `OutputMaxSize`, UDP, H2PING,
+/// OS services and aliases.
 fn kind_of(c: &CheckType) -> Result<Asked, Refusal> {
     let invalid = |why: &str| Err(Refusal::Invalid(format!("Invalid check: {why}")));
     // agent.md §4.2

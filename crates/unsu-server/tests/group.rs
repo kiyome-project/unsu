@@ -2197,6 +2197,53 @@ fn a_raft_log_deleted_beside_its_group_file_is_refused() {
     sim.run().unwrap();
 }
 
+// req: RFT-004, RFT-003
+#[test]
+fn an_emptied_raft_log_founds_no_second_group() {
+    // ruling: M4d-Q113: also for a founder, which begins anew only beside a whole log without data.
+    let mut sim = sim(60);
+    sim.client("s1", async move {
+        for bootstrap in ["bootstrap = true", "bootstrap_expect = 1"] {
+            let tmp = tempfile::tempdir()?;
+            let dir = tmp.path();
+            let start = async || {
+                let ids = SeqIdGen::default();
+                let opts = ServerOptions::from_config(config(dir, "", bootstrap), &ids)?;
+                let listener = turmoil::net::TcpListener::bind(("0.0.0.0", PORT)).await?;
+                Server::start(TurmoilNet, listener, opts, support::env(1)).await
+            };
+            start().await?.shutdown().await;
+            let log = dir.join("raft/raft.redb");
+            let refused = async |what: &str| {
+                let before = raft_files(dir);
+                let e = start().await.err().unwrap();
+                assert!(
+                    matches!(e, StartError::LogLost),
+                    "{bootstrap}, {what}: {e:?}"
+                );
+                assert_eq!(raft_files(dir), before);
+                assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+            };
+            std::fs::write(&log, b"")?;
+            refused("a group ID").await;
+            std::fs::remove_file(group_file(dir))?;
+            for end in ["snap", "json"] {
+                std::fs::write(dir.join(format!("raft/snapshots/{:020}.{end}", 1)), b"x")?;
+            }
+            refused("a snapshot").await;
+            std::fs::write(&log, [0; 4096])?;
+            let e = start().await.err().unwrap();
+            assert!(matches!(e, StartError::Log(_)), "{e:?}");
+            let text = e.to_string();
+            for part in ["first copy raft/", "neither raft/group nor a snapshot"] {
+                assert!(text.contains(part), "{text}");
+            }
+        }
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
 // req: RFT-004, RFT-005
 #[test]
 fn a_learner_cut_off_before_it_has_the_id_is_added_again() {

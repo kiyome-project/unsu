@@ -5,6 +5,7 @@ use kiyome_rpc::{Net, Router, SessionConfig, serve_session};
 use kiyome_testkit::{SeededRng, SeqIdGen};
 use tokio::io::{AsyncReadExt as _, DuplexStream};
 use tokio::time::{Instant, sleep};
+use unsu_checks::{Answer, Fixed, Plan};
 use unsu_config::{Source as From, Sources, load};
 use unsu_rpc::FORWARDED;
 use unsu_structs::{
@@ -15,7 +16,7 @@ use unsu_structs::{
 use super::*;
 use crate::Saved;
 use crate::client::Client;
-use crate::local::tests::{check, service};
+use crate::local::tests::{ALL, HASHES, at, check, own, service};
 use crate::servers::Servers;
 
 const S: Duration = Duration::from_secs(1);
@@ -27,7 +28,7 @@ const CHECK_READ: &str = "Health.NodeChecks";
 
 /// Follows the paused clock of tokio.
 #[derive(Debug)]
-struct TestClock(Instant);
+pub(crate) struct TestClock(pub(crate) Instant);
 
 impl kiyome_core::Clock for TestClock {
     fn now(&self) -> jiff::Timestamp {
@@ -241,11 +242,16 @@ impl Net for Stub {
 struct Memory {
     commits: StdMutex<Vec<(Vec<String>, bool)>>,
     full: std::sync::atomic::AtomicBool,
+    /// The checks that it has at the start.
+    saved: StdMutex<Vec<Check>>,
 }
 
 impl Store for Memory {
     fn load(&self, _: Now) -> Result<Saved, StoreError> {
-        Ok(Saved::default())
+        Ok(Saved {
+            checks: std::mem::take(&mut self.saved.lock().unwrap()),
+            ..Saved::default()
+        })
     }
 
     fn commit(&self, change: &Change, synced: bool) -> Result<(), StoreError> {
@@ -278,6 +284,7 @@ struct Set {
     stub: Stub,
     servers: Arc<Servers>,
     store: Arc<Memory>,
+    runs: Arc<Fixed>,
 }
 
 /// A client agent of a server with `stub`.
@@ -291,6 +298,31 @@ async fn agent_with(
     hcl: &str,
     definitions: Vec<Definition>,
 ) -> Result<Set, ChangeError> {
+    let store = Memory::default();
+    start(stub, store, hcl, definitions, |_| Answer::Never).await
+}
+
+/// An agent with `checks` in its store, whose runs answer as `script` says.
+async fn agent_that_runs(
+    checks: Vec<Check>,
+    hcl: &str,
+    script: impl FnMut(&Plan) -> Answer + Send + 'static,
+) -> Set {
+    let store = Memory {
+        saved: StdMutex::new(checks),
+        ..Memory::default()
+    };
+    let set = start(Stub::default(), store, hcl, Vec::new(), script);
+    set.await.unwrap()
+}
+
+async fn start(
+    stub: Stub,
+    store: Memory,
+    hcl: &str,
+    definitions: Vec<Definition>,
+    script: impl FnMut(&Plan) -> Answer + Send + 'static,
+) -> Result<Set, ChangeError> {
     let cfg = config(hcl);
     let servers = Arc::new(Servers::fixed(vec!["a".to_owned()]));
     let client = Client::new(stub.clone(), Arc::clone(&cfg), None, Arc::clone(&servers));
@@ -300,7 +332,8 @@ async fn agent_with(
         Arc::new(SeqIdGen::default()),
     );
     let own = Own::new(&cfg, 0xaa);
-    let store = Arc::new(Memory::default());
+    let store = Arc::new(store);
+    let runs = Arc::new(Fixed::new(env.clone(), script));
     let agent = Agent::start(
         client.into(),
         Arc::clone(&store) as Arc<dyn Store>,
@@ -313,6 +346,7 @@ async fn agent_with(
             .collect(),
         (cfg, own),
         Gossip::default(),
+        (Arc::clone(&runs) as Arc<dyn Runs>, Places::new(1024)),
         env,
     );
     Ok(Set {
@@ -320,6 +354,7 @@ async fn agent_with(
         stub,
         servers,
         store,
+        runs,
     })
 }
 
@@ -1055,4 +1090,209 @@ async fn an_unknown_entry_is_refused() {
         .unwrap();
     sleep(S).await;
     assert_eq!(set.stub.writes(), [r#"put - ["_node_maintenance"]"#]);
+}
+
+/// A check that asks something every second.
+fn asks(id: &str) -> Definition {
+    own(id, "", serde_json::json!({"UDP": "x", "Interval": "1s"}))
+}
+
+fn says(status: Status, output: &str) -> Answer {
+    let output = output.to_owned();
+    Answer::After(Duration::ZERO, unsu_checks::State { status, output })
+}
+
+// req: CHK-001 (ruling M11-Q4)
+#[tokio::test(start_paused = true)]
+async fn no_registration_waits_for_a_run() {
+    let set = agent("").await;
+    for i in 0..100 {
+        let done = set.agent.register(asks(&i.to_string()), false);
+        done.await.unwrap();
+    }
+    set.agent.register(check("ttl", ""), false).await.unwrap();
+    sleep(S * 5).await;
+    assert_eq!(set.runs.runs().len(), 100);
+    assert_eq!(set.agent.counts()["check_monitors"], "100");
+    let began = Instant::now();
+    set.agent.register(asks("0"), false).await.unwrap();
+    set.beat("ttl", Status::Passing, "").await;
+    set.agent.deregister_check("1").await.unwrap();
+    let beat = set.agent.update_check("2", Status::Passing, "").await;
+    // agent.md §4.3
+    let text = "CheckID \"2\" does not have associated TTL";
+    assert_eq!(beat.unwrap_err().to_string(), text);
+    set.agent.shutdown().await;
+    assert_eq!(began.elapsed(), Duration::ZERO);
+    sleep(S).await;
+    let ended = |r: &unsu_checks::Ran| matches!(r.end, unsu_checks::End::Dropped(_));
+    assert!(set.runs.runs().iter().all(ended));
+}
+
+// req: AGT-003 (ruling M11-Q14)
+#[tokio::test(start_paused = true)]
+async fn outputs_alone_are_not_stored() {
+    let mut n = 0;
+    let set = agent_that_runs(Vec::new(), "", move |_| {
+        n += 1;
+        says(Status::Passing, &n.to_string())
+    });
+    let set = set.await;
+    set.agent.register(asks("c"), false).await.unwrap();
+    sleep(S * 3).await;
+    let of = |synced| (vec!["c".to_owned()], synced);
+    assert_eq!(set.store.took(), [of(true), of(false)]);
+    sleep(S * 1000).await;
+    // Each waits 2.5 to 7.5 minutes for the catalog.
+    let took = set.store.took().len();
+    assert!((1..=7).contains(&took), "{took}");
+    let output = set.stub.at(|c| c.checks["c"].output.clone());
+    assert!(output.parse::<u32>().unwrap() > 100, "{output}");
+    // A clean end stores the last.
+    sleep(S * 2).await;
+    set.store.took();
+    set.agent.shutdown().await;
+    assert_eq!(set.store.took(), [of(false)]);
+}
+
+// req: AE-001 (ruling M11-Q14)
+#[tokio::test(start_paused = true)]
+async fn the_catalog_follows_without_a_storm() {
+    let (ends, mut n) = (Instant::now() + S * 61, 0);
+    let set = agent_that_runs(Vec::new(), "", move |_| {
+        n += 1;
+        let is_up = Instant::now() < ends && n % 2 == 0;
+        says(
+            if is_up {
+                Status::Passing
+            } else {
+                Status::Critical
+            },
+            "",
+        )
+    });
+    let set = set.await;
+    // An odd number, so that each has another status each time.
+    for i in 0..301 {
+        let done = set.agent.register(asks(&i.to_string()), false);
+        done.await.unwrap();
+    }
+    sleep(S).await;
+    set.stub.at(|c| c.reads.clear());
+    sleep(S * 60).await;
+    // One read for each sync, as the last write was just now.
+    let reads = set.stub.at(|c| c.reads.len());
+    assert!((55..=61).contains(&reads), "{reads}");
+    sleep(S * 2).await;
+    let critical = |c: &mut Catalog| c.checks.values().all(|c| c.status == "critical");
+    assert!(set.stub.at(critical));
+    // The first change after a rest is there at once.
+    set.agent.register(check("ttl", ""), false).await.unwrap();
+    sleep(S * 5).await;
+    set.beat("ttl", Status::Passing, "").await;
+    sleep(S / 20).await;
+    assert_eq!(set.stub.at(|c| c.checks["ttl"].status.clone()), "passing");
+}
+
+// req: AE-001 (ruling M11-Q14)
+#[tokio::test(start_paused = true)]
+async fn new_outputs_alone_make_no_storm_either() {
+    let mut n = 0;
+    let set = agent_that_runs(Vec::new(), "check_update_interval = \"30s\"", move |_| {
+        n += 1;
+        says(Status::Passing, &n.to_string())
+    });
+    let set = set.await;
+    for i in 0..600 {
+        let done = set.agent.register(asks(&i.to_string()), false);
+        done.await.unwrap();
+    }
+    // Each waits 15 to 45 s, so from here on some come due all the time.
+    sleep(S * 60).await;
+    set.stub.at(|c| c.reads.clear());
+    sleep(S * 60).await;
+    let reads = set.stub.at(|c| c.reads.len());
+    assert!((55..=61).contains(&reads), "{reads}");
+}
+
+// req: CHK-001, SEC-005 (rulings M11-Q10 and M11-Q17)
+#[tokio::test(start_paused = true)]
+async fn an_agent_without_the_key_runs_no_stored_script() {
+    let mut old = Local::default();
+    let def = serde_json::json!({"ScriptArgs": ["s"], "Interval": "1s", "Status": "passing"});
+    let done = old.register(own("s", "", def), false, Source::Api, ALL, at(0));
+    done.unwrap();
+    let stored = old.check("s").unwrap();
+    assert_eq!(stored.status(), Status::Passing);
+    for (hcl, runs) in [
+        ("", false),
+        ("enable_local_script_checks = true", false),
+        ("enable_script_checks = true", true),
+    ] {
+        let stored = vec![stored.clone()];
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let to = StdMutex::new(file.reopen().unwrap());
+        let log = tracing_subscriber::fmt().with_writer(to).finish();
+        let log = tracing::subscriber::set_default(log);
+        let set = agent_that_runs(stored, hcl, |_| says(Status::Passing, "")).await;
+        drop(log);
+        let log = std::fs::read_to_string(file.path()).unwrap();
+        assert_eq!(
+            log.contains("stored checks that are scripts do not run"),
+            !runs
+        );
+        // Never passing, not even at the start.
+        let is_passing = set.agent.local().check("s").unwrap().status() == Status::Passing;
+        assert_eq!(is_passing, runs);
+        sleep(S * 5).await;
+        assert_eq!(set.runs.runs().is_empty(), !runs);
+        let monitors = usize::from(runs).to_string();
+        assert_eq!(set.agent.counts()["check_monitors"], monitors);
+        let shown = |c: &mut Catalog| (c.checks["s"].status.clone(), c.checks["s"].output.clone());
+        let (status, output) = set.stub.at(shown);
+        assert_eq!(status, if runs { "passing" } else { "critical" });
+        assert_eq!(output.contains("'enable_script_checks'"), !runs);
+        assert_eq!(set.store.took().is_empty(), runs);
+    }
+}
+
+// req: BQ-3 (ruling: M12-Q7)
+#[tokio::test(start_paused = true)]
+async fn a_beat_costs_a_waiter_nothing() {
+    let set = agent("").await;
+    let mut web = service("web", "web", &["c1"]);
+    web.tags = Some((0..5000).map(|i| format!("{i:0100}")).collect());
+    let before = HASHES.get();
+    set.put(web.clone()).await;
+    assert_eq!(HASHES.get() - before, 1);
+    let hash = set.agent.local().content_hash("Web").unwrap();
+    let mut waiters = tokio::task::JoinSet::new();
+    for _ in 0..1000 {
+        let agent = set.agent.clone();
+        waiters.spawn(async move {
+            agent.changes_from("Web", hash, 0).await;
+            Instant::now()
+        });
+    }
+    for i in 0..1000 {
+        set.beat("c1", Status::Passing, &i.to_string()).await;
+        tokio::task::yield_now().await;
+    }
+    // It goes and comes back between two looks.
+    let back = Definition::from(web);
+    let change = set.agent.change(move |local, now| {
+        let mut change = local.deregister("web")?;
+        let scripts = Scripts::default();
+        change.merge(local.register(back, true, Source::Api, scripts, now)?);
+        Ok(change)
+    });
+    change.await.unwrap();
+    sleep(S).await;
+    assert!(waiters.try_join_next().is_none());
+    assert_eq!(HASHES.get() - before, 2);
+    let start = Instant::now();
+    set.agent.deregister("web").await.unwrap();
+    let woken = waiters.join_all().await;
+    assert_eq!(woken.len(), 1000);
+    assert!(woken.iter().all(|at| *at == start));
 }
