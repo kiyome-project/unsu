@@ -310,6 +310,12 @@ impl Client {
         })
     }
 
+    /// The host that is asked, an IPv6 address in brackets.
+    #[must_use]
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
     /// Sends a request, once. `path` begins with `/v1` and is encoded already. `limit` is the time
     /// until the header of the answer; without one the caller has to look at the time.
     pub(crate) async fn call(

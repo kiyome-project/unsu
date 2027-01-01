@@ -386,7 +386,7 @@ fn commands_that_wait_say_so() {
     // itself: each goes away with its command.
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
-        event,exec,watch,reload,keyring,debug,resource"
+        event,exec,watch,reload,keyring,resource"
         .split(',')
         .collect();
     want.sort_unstable();

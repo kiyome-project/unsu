@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 clap.workspace = true
+# the archive of `debug`, with `tar`
+flate2.workspace = true
 # `snapshot inspect -kvdetails` reads the key of a record
 kiyome-codec.workspace = true
 # `kv import` reads JSON with the errors of Go
@@ -22,6 +24,7 @@ nix = { workspace = true, features = ["process", "signal"] }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tar.workspace = true
 # `snapshot save` removes its part after a signal; `lock` waits for its child
 tokio = { workspace = true, features = ["process", "signal"] }
 # `lock` ends its wait
@@ -32,7 +35,6 @@ unsu-config.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
-flate2.workspace = true
 nix = { workspace = true, features = ["user"] }
 percent-encoding.workspace = true
 proptest.workspace = true

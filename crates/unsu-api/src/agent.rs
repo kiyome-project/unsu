@@ -48,7 +48,20 @@ fn partition(name: Option<&str>) -> Pairs {
     pair.into_iter().collect()
 }
 
-/// The log of an agent as it comes, see [`Client::agent_monitor`].
+/// What `debug` keeps as the agent sends it.
+#[derive(Clone, Copy, Debug)]
+pub enum AgentPage {
+    /// Its machine.
+    Host,
+    /// The members of all datacenters.
+    Members,
+    /// Its metrics, an object each time an interval ends, without end.
+    Metrics,
+    /// The agent itself.
+    Own,
+}
+
+/// An answer of an agent as it comes, see [`Client::agent_monitor`] and [`Client::agent_page`].
 pub struct Monitor<'a>(Answer<'a>);
 
 impl Monitor<'_> {
@@ -194,6 +207,21 @@ impl Client {
             query.extend(given.then(|| (name, "1".to_owned())));
         }
         self.put(&path, query, Body::None).await?.empty().await
+    }
+
+    /// The JSON of `page`, unread.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn agent_page(&self, page: AgentPage) -> Result<Monitor<'_>, Error> {
+        let (path, own) = match page {
+            AgentPage::Host => ("/v1/agent/host", Vec::new()),
+            // agent-operations.md §6
+            AgentPage::Members => ("/v1/agent/members", vec![("wan", "1".to_owned())]),
+            AgentPage::Metrics => ("/v1/agent/metrics/stream", Vec::new()),
+            AgentPage::Own => ("/v1/agent/self", Vec::new()),
+        };
+        self.get(path, own, &Query::default()).await.map(Monitor)
     }
 
     /// What the agent logs from now on at `level`, as text or `json`.

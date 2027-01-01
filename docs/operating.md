@@ -290,7 +290,7 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked |
 | all other commands of Consul, such as `acl` or `reload` | not there yet: they end with exit code 1 and what they wait for, as in `unsu reload is not supported yet: it needs ...`. Use the HTTP API |
 
@@ -356,6 +356,17 @@ More is under "Writes that fail" below.
 - A `join` ends after 30 seconds with a 500, also if the name has more addresses that were not asked yet: join by an address that answers. Members that it found until then stay.
 - `force-leave` of a member that lives has no lasting effect, as the member answers that it is there. If it joined only a moment ago it can stay `leaving` (gossip.md §13.3, in Consul too): wait some seconds after a join, or ask again. After a `force-leave` of the last server that a client agent knows, the agent goes to another cluster in the same gossip pool, if there is one.
 - **`unsu monitor` does not hold up the agent.** Who reads too slowly gets a line that says how many are missing, and who takes nothing for 60 seconds is cut off. 16 can read at once, the next one gets a 429. Any level can be asked for, whatever the agent's own log shows. `?logjson=false` is text; in Consul any value means JSON.
+
+### Debug
+
+`unsu debug` writes the archive that `consul debug` writes, with the same files, but for this:
+
+- **Tokens, keys and passwords are `hidden` where their name says what they are**, by the rules of `snapshot decode`, in the JSON files and in the log. A line of the log ends at the first of them, and at the query of a URL. unsu agents log none; an agent of Consul logs the tokens that it does not know. **Look into the archive before you pass it on**, all the more one of a Consul agent: what has no such name is kept, and so are names, addresses and the metadata of nodes.
+- There are no profiles: an unsu agent has none, and of a Consul agent `unsu debug` takes none, `enable_debug` or not. The warning about them is that of Consul.
+- It ends early if the agent ends, if the files would have more than 512 MiB, or if fewer than 64 MiB and the room for the archive are left on the disk. What is there is then in the archive, standard error says why, and the exit code is 1. After Ctrl-C and SIGTERM it is 0, as in Consul. An answer that is refused is a warning, and its file is missing.
+- Nothing is overwritten, also if it appears during the run. If the archive cannot be made, as on a file system without hard links, the files stay and the error names their directory: `-archive=false` writes no archive. After a `kill -9` a directory `NAME.tar.gz.PID.part` is left; remove it.
+- `-since` is refused: it starts another program.
+- `ports.json` names the TCP ports of the agent that take a connection at the address that `-http-addr` names, and those that do not.
 
 ### Services and operator
 

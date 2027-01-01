@@ -7,6 +7,7 @@ mod agent_ops;
 mod catalog;
 mod child;
 pub mod command;
+mod debug;
 mod decode;
 mod feature;
 pub mod flags;

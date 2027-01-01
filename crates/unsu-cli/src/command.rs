@@ -10,6 +10,7 @@ use clap::error::ErrorKind;
 use crate::agent_ops::{ForceLeave, Join, Keygen, Leave, Maint};
 use crate::catalog;
 use crate::child::Guard;
+use crate::debug::Debug;
 use crate::decode::Decode;
 use crate::feature;
 use crate::flags::{flag_error_text, flags_first, go_flags, value_flags};
@@ -95,7 +96,11 @@ const TREE: &[Entry] = &[
     ),
     waits("config", ENTRIES),
     waits("connect", CONNECT),
-    waits("debug", CLIENTS),
+    (
+        "debug",
+        "Collect what helps to find a fault of an agent, as one file",
+        leaf::<Debug>(),
+    ),
     waits("event", CLIENTS),
     waits("exec", CLIENTS),
     (

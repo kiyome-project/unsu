@@ -379,7 +379,7 @@ fn renamed(path: &Path, synced: io::Result<()>) -> Result<(), Stop> {
 const STOPPED: &str = "stopped by a signal";
 
 /// Waits for SIGINT or SIGTERM. From this call on they do not end the process.
-fn signalled() -> io::Result<impl Future<Output = ()>> {
+pub(crate) fn signalled() -> io::Result<impl Future<Output = ()>> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     Ok(async move {

@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 
 use unsu_api::{AutopilotConfig, AutopilotState, Error, RaftPeer, escape};
+use unsu_structs::RaftConfigurationResponse;
 use unsu_structs::go::duration::{format_go_signed, parse_go_signed};
 use unsu_structs::go::quote;
 
@@ -114,44 +115,49 @@ impl Run for ListPeers {
             let why = "Error getting peers: Failed to retrieve raft configuration";
             Stop::Failed(format!("{why}: {e}"))
         })?;
-        let servers = found.servers.unwrap_or_default();
-        let leader = servers.iter().find(|s| s.leader);
-        // Without a leader it is 0, and the lag that of the recording: near 2^64.
-        let last = leader.map_or(0, |s| s.last_index);
-        let head = [
-            "Node",
-            "ID",
-            "Address",
-            "State",
-            "Voter",
-            "RaftProtocol",
-            "Commit Index",
-            "Trails Leader By",
-        ];
-        let mut rows = vec![head.map(str::to_owned).to_vec()];
-        rows.extend(servers.into_iter().map(|s| {
-            let lag = match last.wrapping_sub(s.last_index) {
-                _ if s.leader => "-".to_owned(),
-                1 => "1 commit".to_owned(),
-                n => format!("{n} commits"),
-            };
-            let state = if s.leader { "leader" } else { "follower" };
-            let (voter, index) = (s.voter.to_string(), s.last_index.to_string());
-            let state = state.to_owned();
-            vec![
-                s.node,
-                s.id,
-                s.address,
-                state,
-                voter,
-                s.protocol_version,
-                index,
-                lag,
-            ]
-        }));
-        io.out(columns(&rows).as_bytes())?;
+        io.out(peers_table(found).as_bytes())?;
         Ok(Exit::Ok)
     }
+}
+
+/// The servers as `list-peers` shows them.
+pub(crate) fn peers_table(found: RaftConfigurationResponse) -> String {
+    let servers = found.servers.unwrap_or_default();
+    let leader = servers.iter().find(|s| s.leader);
+    // Without a leader it is 0, and the lag that of the recording: near 2^64.
+    let last = leader.map_or(0, |s| s.last_index);
+    let head = [
+        "Node",
+        "ID",
+        "Address",
+        "State",
+        "Voter",
+        "RaftProtocol",
+        "Commit Index",
+        "Trails Leader By",
+    ];
+    let mut rows = vec![head.map(str::to_owned).to_vec()];
+    rows.extend(servers.into_iter().map(|s| {
+        let lag = match last.wrapping_sub(s.last_index) {
+            _ if s.leader => "-".to_owned(),
+            1 => "1 commit".to_owned(),
+            n => format!("{n} commits"),
+        };
+        let state = if s.leader { "leader" } else { "follower" };
+        let (voter, index) = (s.voter.to_string(), s.last_index.to_string());
+        let state = state.to_owned();
+        vec![
+            s.node,
+            s.id,
+            s.address,
+            state,
+            voter,
+            s.protocol_version,
+            index,
+            lag,
+        ]
+    }));
+    columns(&rows)
 }
 
 impl Run for RemovePeer {

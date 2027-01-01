@@ -349,3 +349,37 @@ fn an_interrupt_ends_the_monitor() {
         assert_eq!(*err.lock().unwrap(), b"");
     }
 }
+
+// req: CLI-001, API-009 (agent-operations.md §6): what an agent of unsu gives, for the whole of the shortest time.
+#[test]
+fn debug_collects_what_an_agent_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(&dir);
+    let to = dir.path().join("debug");
+    let output = format!("-output={}", to.display());
+    let args = ["-archive=false", "-duration=10s", "-interval=5s", &output];
+    let (code, text) = std::thread::scope(|scope| {
+        let ran = scope.spawn(|| unsu(&s, &[&["debug"], &args[..]].concat()));
+        // An agent at rest logs nothing.
+        while !ran.is_finished() {
+            noise(&s);
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        ran.join().unwrap()
+    });
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains("is missing"), "{text}");
+    let read = |name: &str| std::fs::read_to_string(to.join(name)).unwrap();
+    for (name, want) in [
+        ("agent.json", "\"DebugConfig\""),
+        ("consul.log", "DEBUG unsu_http::serve: "),
+        ("host.json", "\"Memory\""),
+        ("index.json", "\"Targets\""),
+        ("listpeers.json", "leader"),
+        ("members.json", "\"Name\""),
+        ("metrics.json", "\"Timestamp\""),
+        ("ports.json", &s.http_addr()),
+    ] {
+        assert!(read(name).contains(want), "{name}: {}", read(name));
+    }
+}

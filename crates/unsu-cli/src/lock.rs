@@ -81,7 +81,7 @@ pub(crate) struct Lock {
 }
 
 /// cli.md §6.5.4: not the text that other commands have.
-fn duration(value: &str) -> Result<i64, String> {
+pub(crate) fn duration(value: &str) -> Result<i64, String> {
     parse_go_signed(value).map_err(|_| "parse error".to_owned())
 }
 
