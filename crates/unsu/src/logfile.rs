@@ -80,7 +80,14 @@ fn open_again(path: &str, mode: Option<u32>) -> io::Result<File> {
         }
         // Somebody else made it, who chose its mode.
         (Err(e), _) if e.kind() == io::ErrorKind::AlreadyExists => {
-            how.custom_flags(OFlag::O_NOFOLLOW.bits()).open(path)
+            // Nor does a pipe without a reader hold up the log.
+            let flags = OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK;
+            let file = how.custom_flags(flags.bits()).open(path)?;
+            if !file.metadata()?.is_file() {
+                // unsu text
+                return Err(io::Error::other("it is no regular file"));
+            }
+            Ok(file)
         }
         (new, _) => new,
     }
@@ -594,6 +601,16 @@ mod tests {
         file.write_all(LINE).unwrap();
         assert_eq!(f.read("b.log").as_bytes(), [LINE, LINE].concat());
         assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o600);
+        // No pipe, whether somebody reads it or not.
+        nix::unistd::mkfifo(Path::new(&f.path("pipe")), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        assert!(open_again(&f.path("pipe"), None).is_err());
+        let _reader = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(f.path("pipe"))
+            .unwrap();
+        let why = open_again(&f.path("pipe"), None).unwrap_err();
+        assert_eq!(why.to_string(), "it is no regular file");
         // No more than reading and writing.
         let file = open_again(&f.path("c.log"), Some(0o4777)).unwrap();
         assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o666);
