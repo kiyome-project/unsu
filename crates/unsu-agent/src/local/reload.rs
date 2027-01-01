@@ -67,7 +67,6 @@ impl Local {
         now: Now,
     ) -> Result<(Self, Vec<String>), Refusal> {
         let mut local = Self {
-            own: self.own.clone(),
             generation: self.generation,
             ..Self::default()
         };

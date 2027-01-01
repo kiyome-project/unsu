@@ -308,6 +308,12 @@ mod tests {
     use crate::keys::{KEYS, Ty};
     use crate::{Source, Sources};
 
+    // req: SEC-004
+    #[test]
+    fn debug_shows_no_value() {
+        assert_eq!(format!("{:?}", Live::<u32>::from(7)), "Live");
+    }
+
     /// The config of `hcl` over a server, without the checks that look at files.
     fn config(hcl: &str) -> Config {
         let mut s = Sources::default();

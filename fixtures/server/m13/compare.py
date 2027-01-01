@@ -18,6 +18,7 @@ def plain(text):
     text = re.sub(r"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "ID", text)
     text = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?(Z| \+0000 UTC)?", "TIME", text)
     text = re.sub(r'(Index\\?"?: ?|index \D{0,3})\d+', r"\1N", text)
+    text = re.sub(r"\(_ssl\.c:\d+\)", "(_ssl.c)", text)  # a line in the source of the Python that asked
     text = text.replace("timeout --preserve-status", "timeout")
     text = re.sub(r"cas=\d\d+", "cas=N", text)
     return re.sub(r"consul-debug-\S*?(?=[./\s'\"]|$)", "consul-debug-TIME", text)
