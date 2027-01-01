@@ -16,8 +16,8 @@ use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use unsu_config::{Config, RpcTls};
 use unsu_rpc::{
-    Class, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, LEADER_LOST, NO_LEADER, NO_PATH,
-    NO_ROOM, NO_SERVERS, Request, STOPPED, TIMED_OUT,
+    Class, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, LEADER_LOST, Method, NO_LEADER,
+    NO_PATH, NO_ROOM, NO_SERVERS, Request, STOPPED, TIMED_OUT,
 };
 use unsu_server::{
     Archive, BLOCKING_REPLY_BUDGET, Forward, RPC_GRPC, RawReply, SNAPSHOT_BYTE, Snapshots,
@@ -57,6 +57,11 @@ const NO_FIELDS: &[u8] = &[0x80];
 
 /// How long the search waits once it has tried every server (unsu value).
 const ROUND: Duration = Duration::from_millis(250);
+
+/// How long a server may take for a keyring operation (unsu value): in pools of 10 members and more where one
+/// is silent, 16 s to list the keys, then 16 s and 6.4 s to change them. Not for a wait behind other slow ones: a
+/// change whose turn has not come by then does not begin.
+const KEYRING: Duration = Duration::from_secs(60);
 
 /// The way of a client agent to its servers. Clones share it.
 #[derive(Clone)]
@@ -616,7 +621,11 @@ impl Client {
         self.name_datacenter(&mut request);
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
-        let write = method.class() == Class::Write;
+        let of_keyring = method == Method::InternalKeyringOperation;
+        // All but the list changes something too, so one server does it, and only once.
+        let changes_keys =
+            matches!(&request, Request::InternalKeyringOperation(r) if r.0.operation != "list");
+        let write = method.class() == Class::Write || changes_keys;
         let mut blocking = request.read_options().filter(|o| o.min_query_index > 0);
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
@@ -633,7 +642,11 @@ impl Client {
             }
             before = group.or(before);
             // The hold of the server, that of a leader it asks (ruling M4c-Q82), and the wait.
-            let wait = blocking.map_or(self.hold(), |o| longest_wait(o.max_query_time));
+            let wait = match blocking {
+                Some(o) => longest_wait(o.max_query_time),
+                None if of_keyring => KEYRING,
+                None => self.hold(),
+            };
             let until = Instant::now() + self.hold() * 2 + wait;
             let follows = followed.is_some() && blocking.is_some();
             let at = self.0.go_to(&addr);
@@ -974,7 +987,7 @@ mod tests {
     use tokio::io::{AsyncReadExt as _, DuplexStream};
     use unsu_config::{Source, Sources, load};
     use unsu_structs::{
-        KVSRequest, KeyRequest, Node, RegisterRequest, TxnNodeOp, TxnOp, TxnRequest,
+        KVSRequest, KeyRequest, KeyringRequest, Node, RegisterRequest, TxnNodeOp, TxnOp, TxnRequest,
     };
 
     use super::*;
@@ -1027,7 +1040,8 @@ mod tests {
                 _ => String::new(),
             };
             self.1.note(format!("{} {method}{home}{index}", self.0));
-            if self.0 == "a" && (method == "KVS.Apply" || !index.is_empty()) {
+            let changes = ["KVS.Apply", "Internal.KeyringOperation"].contains(&&*method);
+            if self.0 == "a" && (changes || !index.is_empty()) {
                 std::future::pending::<()>().await;
             }
             if self.0 == "slow" {
@@ -1181,6 +1195,38 @@ mod tests {
         client.0.servers.failed("b");
         assert!(timeout(hold * 2, client.call(waits())).await.is_err());
         assert_eq!(client.server().as_deref(), Some("a"));
+    }
+
+    // req: SEC-002 (agent-operations.md §8.2)
+    #[tokio::test(start_paused = true)]
+    async fn a_client_asks_one_server() {
+        let (client, net, _servers) = client();
+        let start = Instant::now();
+        let request = Request::InternalKeyringOperation(unsu_rpc::Keyring::default());
+        let lost = client.call(request).await.map(drop).unwrap_err();
+        assert!(lost.ends_with(MAYBE_DONE), "{lost}");
+        // It may ask two pools, and some of them twice.
+        assert_eq!(start.elapsed(), client.hold() * 2 + KEYRING);
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a Internal.KeyringOperation", "a closed"]);
+    }
+
+    // req: SEC-002
+    #[tokio::test(start_paused = true)]
+    async fn the_keys_are_listed_by_the_next_server() {
+        let (client, net, servers) = client();
+        let list = KeyringRequest {
+            operation: "list".to_owned(),
+            ..KeyringRequest::default()
+        };
+        let list = Request::InternalKeyringOperation(unsu_rpc::Keyring(Box::new(list)));
+        let call = tokio::spawn(async move { client.call(list).await.map(drop) });
+        sleep(SOON).await;
+        servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
+        call.await.unwrap().unwrap();
+        let took = net.took();
+        let asked = took.iter().filter(|call| !call.ends_with("closed"));
+        assert!(asked.eq(["a Internal.KeyringOperation", "b Internal.KeyringOperation"]));
     }
 
     // req: WIRE-002 (ruling M9-Q5)

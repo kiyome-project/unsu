@@ -1,16 +1,18 @@
 //! Typed requests: each method's body decoded once into its `rpc.md` §5.1 request struct
 //! (ruling M4c-Q55), the reply encoding and the endpoint error texts of §9.2–§9.4.
 
+use std::fmt;
+
 use kiyome_codec::Options;
 use kiyome_rpc::{ErrorReply, Reply};
 use serde::{Deserialize, Serialize};
 use unsu_structs::{
     AutopilotSetConfigRequest, ChecksInStateRequest, CoordinateUpdateRequest, DCSpecificRequest,
     DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, FeatureGateSetRequest,
-    KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest, PreparedQueryExecuteRequest,
-    PreparedQueryRequest, PreparedQuerySpecificRequest, RaftRemovePeerRequest, RegisterRequest,
-    ServiceSpecificRequest, SessionRequest, SessionSpecificRequest, TxnReadRequest, TxnRequest,
-    UsageRequest,
+    KVSRequest, KeyListRequest, KeyRequest, KeyringRequest, NodeSpecificRequest,
+    PreparedQueryExecuteRequest, PreparedQueryRequest, PreparedQuerySpecificRequest,
+    RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest, SessionRequest,
+    SessionSpecificRequest, TxnReadRequest, TxnRequest, UsageRequest,
 };
 
 use crate::decode::decode_body;
@@ -25,6 +27,12 @@ pub const UNKNOWN_GATE: &str = "unknown feature gate ";
 /// good (ruling M13-Q16).
 // unsu text
 pub const GATES_NEED_ALL: &str = "no feature gate can be set now: not every server of this datacenter is known to be able to apply it; update all servers first, and remove those that do not come back with force-leave";
+/// Why a server takes no keyring operation: one runs, and as many wait as may.
+// unsu text
+pub const KEYRING_BUSY: &str = "unsu: too many keyring operations at once; try again";
+/// In the `Messages` of a keyring operation: this node did not answer in time (ruling M13-Q6).
+// unsu text
+pub const KEYRING_SILENT: &str = "unsu: no answer";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
 /// What a leader answers a write that it gave to Raft and that was not done within the hold.
@@ -86,6 +94,17 @@ pub struct Elect {
     pub term: u64,
     /// Whether to call an election now, or only to say that this server could.
     pub now: bool,
+}
+
+/// The request of a keyring operation. Its `Debug` shows nothing of it, as it holds a gossip key
+/// (SEC-004).
+#[derive(Clone, Default, PartialEq)]
+pub struct Keyring(pub Box<KeyringRequest>);
+
+impl fmt::Debug for Keyring {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Keyring").finish_non_exhaustive()
+    }
 }
 
 /// A decoded request: one variant per [`Method`], holding its `rpc.md` §5.1 request struct.
@@ -183,6 +202,8 @@ pub enum Request {
     OperatorFeatureGateSet(Box<FeatureGateSetRequest>),
     /// `Operator.Usage`.
     OperatorUsage(Box<UsageRequest>),
+    /// `Internal.KeyringOperation`.
+    InternalKeyringOperation(Keyring),
 }
 
 /// The query options a read acts on (`rpc.md` §9.4, §9.5).
@@ -260,6 +281,7 @@ impl Request {
             Self::OperatorFeatureGateGet(_) => Method::OperatorFeatureGateGet,
             Self::OperatorFeatureGateSet(_) => Method::OperatorFeatureGateSet,
             Self::OperatorUsage(_) => Method::OperatorUsage,
+            Self::InternalKeyringOperation(_) => Method::InternalKeyringOperation,
         }
     }
 
@@ -309,6 +331,7 @@ impl Request {
             Self::OperatorAutopilotSetConfiguration(r) => &r.datacenter,
             Self::OperatorFeatureGateGet(r) => &r.datacenter,
             Self::OperatorFeatureGateSet(r) => &r.datacenter,
+            Self::InternalKeyringOperation(r) => &r.0.datacenter,
             Self::PreparedQueryApply(r) => &r.datacenter,
             Self::PreparedQueryGet(r) => &r.datacenter,
             Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => &r.datacenter,
@@ -381,7 +404,8 @@ impl Request {
             | Self::OperatorRaftRemovePeerById(_)
             | Self::OperatorRaftRemovePeerByAddress(_)
             | Self::OperatorAutopilotSetConfiguration(_)
-            | Self::OperatorFeatureGateSet(_) => None,
+            | Self::OperatorFeatureGateSet(_)
+            | Self::InternalKeyringOperation(_) => None,
         }
     }
 
@@ -484,6 +508,7 @@ impl Request {
             Self::OperatorFeatureGateGet(r) => encode_reply(method, r),
             Self::OperatorFeatureGateSet(r) => encode_reply(method, r),
             Self::OperatorUsage(r) => encode_reply(method, r),
+            Self::InternalKeyringOperation(r) => encode_reply(method, &r.0),
         }
     }
 }
@@ -548,6 +573,9 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::OperatorFeatureGateGet => Request::OperatorFeatureGateGet(decode_body(body)?),
         Method::OperatorFeatureGateSet => Request::OperatorFeatureGateSet(decode_body(body)?),
         Method::OperatorUsage => Request::OperatorUsage(decode_body(body)?),
+        Method::InternalKeyringOperation => {
+            Request::InternalKeyringOperation(Keyring(decode_body(body)?))
+        }
         Method::StatusRaftStats => {
             // rpc.md §9.19: any body is answered; it is still decoded under the body budget.
             decode_body::<serde::de::IgnoredAny>(body)?;

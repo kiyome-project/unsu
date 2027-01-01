@@ -675,7 +675,8 @@ mod tests {
                     let what = format!("{method} {path}: {status} {text}");
                     if !allow.split(',').any(|m| m == method) {
                         assert_eq!(status, 405, "{what}");
-                    } else if method == "GET" {
+                    } else if method == "GET" && path != "/v1/operator/keyring" {
+                        // ruling: M13-Q5: the keys are as a write.
                         assert_ne!(status, 403, "{what}");
                     } else {
                         assert_eq!((status, &*text), (403, "Access is restricted"), "{what}");

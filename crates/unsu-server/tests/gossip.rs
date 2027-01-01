@@ -512,12 +512,24 @@ fn rejoin_after_leave_counts_at_the_start_and_for_both_pools() -> Result {
 
 // req: SEC-002
 #[test]
-fn keyring_queries_are_off() {
+fn keyring_queries_need_both_checks_and_a_snapshot() {
+    // ruling: M13-Q19c
     let dir = tempfile::tempdir().unwrap();
-    let c = cfg(dir.path(), 1, &format!("encrypt = \"{}\"\n", key(1)));
-    let opts = gossip_options(&c, node_id(1), [192, 0, 2, 1].into()).unwrap();
-    // ruling: M13-Q19c: only with the routes that need them.
-    assert!(!opts.lan.key_queries && !opts.wan.unwrap().key_queries);
+    for (more, has_dir, want) in [
+        ("", true, true),
+        ("encrypt_verify_incoming = false", true, false),
+        ("encrypt_verify_outgoing = false", true, false),
+        ("", false, false),
+    ] {
+        let hcl = format!("encrypt = \"{}\"\n{more}\n", key(1));
+        let mut c = (*cfg(dir.path(), 1, &hcl)).clone();
+        if !has_dir {
+            c.data_dir = None;
+        }
+        let opts = gossip_options(&c, node_id(1), [192, 0, 2, 1].into()).unwrap();
+        let on = [opts.lan.key_queries, opts.wan.unwrap().key_queries];
+        assert_eq!(on, [want; 2], "{more:?} {has_dir}");
+    }
 }
 
 // req: ARC-7

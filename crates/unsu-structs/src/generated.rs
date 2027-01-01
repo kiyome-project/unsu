@@ -4599,6 +4599,238 @@ impl GoZero for KeyRequest {
     }
 }
 
+/// Go `KeyringRequest`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct KeyringRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `Forwarded`, Go type `bool`.
+    #[serde(rename = "Forwarded")]
+    pub forwarded: bool,
+    /// Wire key `Key`, Go type `string`.
+    #[serde(rename = "Key")]
+    pub key: String,
+    /// Wire key `LocalOnly`, Go type `bool`.
+    #[serde(rename = "LocalOnly")]
+    pub local_only: bool,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `Operation`, Go type `string`.
+    #[serde(rename = "Operation")]
+    pub operation: String,
+    /// Wire key `RelayFactor`, Go type `uint8`.
+    #[serde(rename = "RelayFactor")]
+    pub relay_factor: u8,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for KeyringRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("KeyringRequest", 18)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("Forwarded", &self.forwarded)?;
+        st.serialize_field("Key", &self.key)?;
+        st.serialize_field("LocalOnly", &self.local_only)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("Operation", &self.operation)?;
+        st.serialize_field("RelayFactor", &self.relay_factor)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for KeyringRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.forwarded.is_go_zero()
+            && self.key.is_go_zero()
+            && self.local_only.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.operation.is_go_zero()
+            && self.relay_factor.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
+/// Go `KeyringResponse`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct KeyringResponse {
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Error`, Go type `string`.
+    #[serde(rename = "Error")]
+    pub error: String,
+    /// Wire key `Keys`, Go type `map[string]int`.
+    #[serde(rename = "Keys")]
+    pub keys: Option<IndexMap<String, i64>>,
+    /// Wire key `Messages`, Go type `map[string]string`.
+    #[serde(rename = "Messages")]
+    pub messages: Option<IndexMap<String, String>>,
+    /// Wire key `NumNodes`, Go type `int`.
+    #[serde(rename = "NumNodes")]
+    pub num_nodes: i64,
+    /// Wire key `Partition`, Go type `string`.
+    #[serde(rename = "Partition")]
+    pub partition: String,
+    /// Wire key `PrimaryKeys`, Go type `map[string]int`.
+    #[serde(rename = "PrimaryKeys")]
+    pub primary_keys: Option<IndexMap<String, i64>>,
+    /// Wire key `Segment`, Go type `string`.
+    #[serde(rename = "Segment")]
+    pub segment: String,
+    /// Wire key `WAN`, Go type `bool`.
+    #[serde(rename = "WAN")]
+    pub wan: bool,
+}
+
+impl Serialize for KeyringResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("KeyringResponse", 9)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Error", &self.error)?;
+        st.serialize_field("Keys", &self.keys)?;
+        st.serialize_field("Messages", &self.messages)?;
+        st.serialize_field("NumNodes", &self.num_nodes)?;
+        st.serialize_field("Partition", &self.partition)?;
+        st.serialize_field("PrimaryKeys", &self.primary_keys)?;
+        st.serialize_field("Segment", &self.segment)?;
+        st.serialize_field("WAN", &self.wan)?;
+        st.end()
+    }
+}
+
+impl GoZero for KeyringResponse {
+    fn is_go_zero(&self) -> bool {
+        self.datacenter.is_go_zero()
+            && self.error.is_go_zero()
+            && self.keys.is_go_zero()
+            && self.messages.is_go_zero()
+            && self.num_nodes.is_go_zero()
+            && self.partition.is_go_zero()
+            && self.primary_keys.is_go_zero()
+            && self.segment.is_go_zero()
+            && self.wan.is_go_zero()
+    }
+}
+
+/// Go `KeyringResponses`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct KeyringResponses {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `Responses`, Go type `[]KeyringResponse`.
+    #[serde(rename = "Responses")]
+    pub responses: Option<Vec<KeyringResponse>>,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+}
+
+impl Serialize for KeyringResponses {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("KeyringResponses", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("Responses", &self.responses)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.end()
+    }
+}
+
+impl GoZero for KeyringResponses {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.responses.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+    }
+}
+
 /// Go `Locality` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -8607,6 +8839,9 @@ pub fn reencode_msgpack(
         "KVSRequest" => go::<KVSRequest>(bytes),
         "KeyListRequest" => go::<KeyListRequest>(bytes),
         "KeyRequest" => go::<KeyRequest>(bytes),
+        "KeyringRequest" => go::<KeyringRequest>(bytes),
+        "KeyringResponse" => go::<KeyringResponse>(bytes),
+        "KeyringResponses" => go::<KeyringResponses>(bytes),
         "Locality" => go::<Locality>(bytes),
         "MeshGatewayConfig" => go::<MeshGatewayConfig>(bytes),
         "Node" => go::<Node>(bytes),

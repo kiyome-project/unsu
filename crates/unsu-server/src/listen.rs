@@ -29,6 +29,7 @@ use unsu_rpc::{
 use crate::Server;
 use crate::group::{GroupFile, follows_member, is_voter, serves};
 use crate::grpc_conn::serve_grpc;
+use crate::keyring::NOT_A_MEMBER;
 use crate::raft::{Machine, TypeConfig, UNSU_RAFT_FRAME, logged};
 use crate::rare::Rare;
 use crate::server::Inner;
@@ -244,9 +245,13 @@ impl Serving {
     /// Whether `conn` may speak: with `verify_incoming` a plain one may not (rpc.md §8.1), as of its
     /// beginning.
     fn takes(&self, conn: &Conn<Route>) -> bool {
+        conn.tls.is_some() || !self.verifies()
+    }
+
+    /// Whether `verify_incoming` is on now.
+    fn verifies(&self) -> bool {
         let verifies = |t: &RpcTls| t.verify_incoming();
-        let needs_tls = self.tls.as_ref().map_or(self.verify_incoming, verifies);
-        conn.tls.is_some() || !needs_tls
+        self.tls.as_ref().map_or(self.verify_incoming, verifies)
     }
 }
 
@@ -266,8 +271,11 @@ impl Handler<Route> for Serving {
                     &self.name,
                     self.verify_server_hostname,
                 );
+                let has_cert = conn.tls.as_ref().is_some_and(|t| !t.peer_certs.is_empty());
                 let router = RpcRouter(Endpoint {
                     server: self.server.clone(),
+                    verified: has_cert && self.verifies(),
+                    refused: self.refused.clone(),
                     from_server: named.is_ok(),
                 });
                 if let Err(e) = serve_session(conn.io, conn.peer, router, cfg).await {
@@ -687,6 +695,10 @@ impl WriteSlots {
 #[derive(Clone)]
 struct Endpoint {
     server: Weak<Inner>,
+    /// Whether the caller had to show a certificate, and did.
+    verified: bool,
+    /// As [`log_reports`] has it.
+    refused: Rare,
     /// Whether the caller may be a server, as for Raft. Client agents have certificates of the same
     /// CA, and what only servers send ends a term or serves reads as the leader's.
     from_server: bool,
@@ -703,6 +715,15 @@ impl Endpoints for Endpoint {
         let server = self.server.upgrade();
         async move {
             match server {
+                // ruling: M13-Q19d
+                Some(inner)
+                    if matches!(request, Request::InternalKeyringOperation(_))
+                        && !self.verified
+                        && !Server(Arc::clone(&inner)).gives_keys_to(peer.ip()) =>
+                {
+                    warn_refused(&self.refused, peer, NOT_A_MEMBER);
+                    Err(ErrorReply::from(NOT_A_MEMBER))
+                }
                 Some(inner) => Server(inner).handle(request, body, peer, forwarded).await,
                 None => Err(ErrorReply::from(STOPPED)),
             }

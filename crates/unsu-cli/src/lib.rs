@@ -15,6 +15,7 @@ pub mod global;
 mod info;
 mod inspect;
 pub mod io;
+mod keyring;
 mod kv;
 mod lock;
 mod members;

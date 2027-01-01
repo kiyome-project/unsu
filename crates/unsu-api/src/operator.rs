@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use unsu_structs::{RaftConfigurationResponse, TransferLeaderResponse};
 
-use crate::client::{ANSWER, Body, dc, or_empty, segment};
-use crate::{Client, Error, Query};
+use crate::client::{ANSWER, Body, Pairs, dc, or_empty, segment};
+use crate::{Client, Error, Query, Secret};
 
 /// The configuration of autopilot. The type in `unsu-structs` is that of the RPC, where a duration is
 /// a number. An answer without one of the fields that a write sets is an error: the write would set it
@@ -131,6 +131,49 @@ pub struct FeatureGate {
     /// The `cas` of the next write; the same for all gates.
     pub policy_index: u64,
     pub status_index: u64,
+}
+
+const KEYRING: &str = "/v1/operator/keyring";
+
+fn relay_factor(relay: u8) -> Pairs {
+    let relay = (relay > 0).then(|| ("relay-factor", relay.to_string()));
+    relay.into_iter().collect()
+}
+
+/// A change of the gossip keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyChange {
+    /// Adds a key.
+    Install,
+    /// Encrypts with a key that is installed.
+    Use,
+    /// Takes away a key that nobody encrypts with.
+    Remove,
+}
+
+/// The gossip keys of a pool, in base64. Not `Debug` (SEC-004).
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct KeyRing {
+    /// The WAN pool, else the LAN pool of `datacenter`.
+    #[serde(rename = "WAN")]
+    pub wan: bool,
+    /// The datacenter.
+    pub datacenter: String,
+    /// How many nodes have each key.
+    #[serde(deserialize_with = "or_empty")]
+    pub keys: BTreeMap<String, u64>,
+    /// How many nodes encrypt with each key.
+    #[serde(deserialize_with = "or_empty")]
+    pub primary_keys: BTreeMap<String, u64>,
+    /// How many nodes were asked.
+    pub num_nodes: u64,
+    /// What went wrong.
+    #[serde(default)]
+    pub errors: Vec<String>,
+    /// The nodes that did not answer.
+    #[serde(default)]
+    pub silent: Vec<String>,
 }
 
 /// What a write to a feature gate did.
@@ -259,6 +302,40 @@ impl Client {
         query.extend((cas > 0).then(|| ("cas", cas.to_string())));
         let body = Body::json(&serde_json::json!({ "Enabled": enabled }))?;
         self.put(&path, query, body).await?.json().await
+    }
+
+    /// The gossip keys of the WAN pool and of each datacenter, or with `local_only` of the LAN pool of the agent
+    /// alone; `relay` members pass on each answer as well. An agent of unsu gives those it knows also if something
+    /// went wrong, and then says so in [`KeyRing::errors`]; of another one it is an error.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn keyring(&self, local_only: bool, relay: u8) -> Result<Vec<KeyRing>, Error> {
+        let mut query = relay_factor(relay);
+        query.extend(local_only.then(|| ("local-only", "true".to_owned())));
+        query.push(("partial", String::new()));
+        let answer = self.call(Method::GET, KEYRING, query, Body::None, Some(ANSWER));
+        answer.await?.json().await
+    }
+
+    /// Changes the gossip keys of all nodes.
+    ///
+    /// # Errors
+    /// Any of [`Error`]: also if some nodes have made the change.
+    pub async fn keyring_change(
+        &self,
+        change: KeyChange,
+        key: &Secret,
+        relay: u8,
+    ) -> Result<(), Error> {
+        let method = match change {
+            KeyChange::Install => Method::POST,
+            KeyChange::Use => Method::PUT,
+            KeyChange::Remove => Method::DELETE,
+        };
+        let body = Body::json(&serde_json::json!({ "Key": key.expose() }))?;
+        let answer = self.call(method, KEYRING, relay_factor(relay), body, Some(ANSWER));
+        answer.await?.empty().await
     }
 
     /// The servers in the Raft configuration.

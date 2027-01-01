@@ -18,9 +18,9 @@ use support::{Calls, LEADER, Stub, TARGET, TICK, peers, reply, session, stub};
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use unsu_rpc::{
-    BODY_MAX_ELEMENTS, Class, Elect, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, ReadOptions,
-    Request, RpcRouter, Target, decode_body, decode_request, encode_reply, parse_method,
-    session_config, status_leader_reply, status_peers_reply,
+    BODY_MAX_ELEMENTS, Class, Elect, Keyring, LISTENER_BUDGET, Method, RELEASE_BODY_MAX,
+    ReadOptions, Request, RpcRouter, Target, decode_body, decode_request, encode_reply,
+    parse_method, session_config, status_leader_reply, status_peers_reply,
 };
 use unsu_structs::{DCSpecificRequest, KeyRequest, PreparedQueryExecuteRequest};
 
@@ -189,7 +189,7 @@ async fn rpc_layer_errors_match_section_9_2() {
         ),
         (
             "Internal.NodeDump",
-            "rpc: can't find service Internal.NodeDump",
+            "rpc: can't find method Internal.NodeDump",
         ),
         (
             "PreparedQuery.Nope",
@@ -396,6 +396,7 @@ fn every_method_name_parses_back() {
             "Operator.FeatureGateGet",
             "Operator.FeatureGateSet",
             "Operator.Usage",
+            "Internal.KeyringOperation",
             "Status.RaftStats",
         ]
     );
@@ -456,6 +457,7 @@ fn method_classes_follow_section_9_4() {
         (OperatorFeatureGateGet, Class::Read),
         (OperatorFeatureGateSet, Class::Write),
         (OperatorUsage, Class::Read),
+        (InternalKeyringOperation, Class::Status),
         // ruling: M4d-Q52: answered by any server, never forwarded.
         (StatusRaftStats, Class::Status),
     ];
@@ -683,6 +685,7 @@ async fn nil_body_is_the_default_request() {
         Request::OperatorFeatureGateGet(Box::default()),
         Request::OperatorFeatureGateSet(Box::default()),
         Request::OperatorUsage(Box::default()),
+        Request::InternalKeyringOperation(Keyring::default()),
         Request::StatusRaftStats,
     ];
     let (_client, mut s, stub) = recorded().await;
@@ -726,4 +729,14 @@ fn encode_reply_names_the_method_on_failure() {
     let e = encode_reply(Method::TxnApply, &Unencodable).unwrap_err();
     assert!(e.text.contains("Txn.Apply"), "{e:?}");
     assert!(!e.end_stream);
+}
+
+// req: SEC-004
+#[test]
+fn a_keyring_request_shows_no_key() {
+    let mut keyring = Keyring::default();
+    keyring.0.key = "unsu-test-key".to_owned();
+    keyring.0.token = "unsu-test-token".to_owned();
+    let request = Request::InternalKeyringOperation(keyring);
+    assert!(!format!("{request:?} {request:#?}").contains("unsu-test"));
 }
