@@ -123,11 +123,12 @@ const DIFFERENT: &[(&str, Unsu, &[&str])] = &[
     (
         "Keys that unsu does not know",
         Refused,
-        &[
-            "list-start-join",
-            "list-start-join-once",
-            "twice-config-entries-bootstrap",
-        ],
+        &["list-start-join", "list-start-join-once"],
+    ),
+    (
+        "A key without an effect yet, whose value is not kept",
+        Accepted,
+        &["twice-config-entries-bootstrap"],
     ),
     (
         "Own: a block with and without a label gives two objects, which no key that unsu reads takes",
