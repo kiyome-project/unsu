@@ -24,6 +24,7 @@ mod changes;
 mod coordinate;
 mod data;
 mod error;
+mod gates;
 mod kv;
 mod metadata;
 mod query;
@@ -37,6 +38,7 @@ pub use catalog::{check_node_id, fold, folds_equal, node_key};
 pub use changes::{Changes, NodeChange, Object, changes};
 pub use data::{Data, Reader, Snapshot, Store, TableIndexFor, Write, write};
 pub use error::{INSERTING_NODE, StateError};
+pub use gates::{FEATURE_GATES_STATE, FeatureGates};
 pub use kv::KvRead;
 pub use query::{EXPANSION_GROWTH_MAX, expand_query};
 pub use restore::{

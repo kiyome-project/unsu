@@ -8,6 +8,7 @@ mod catalog;
 mod child;
 pub mod command;
 mod decode;
+mod feature;
 pub mod flags;
 pub mod global;
 mod info;
@@ -22,6 +23,7 @@ mod rtt;
 mod services;
 mod snapshot;
 pub mod table;
+mod usage;
 mod validate;
 mod version;
 

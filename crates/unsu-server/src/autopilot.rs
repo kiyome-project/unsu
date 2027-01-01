@@ -526,6 +526,7 @@ mod tests {
             voter,
             leader: false,
             serf,
+            same_version: true,
             stats: healthy.then(Stats::default),
             unheard: false,
             last: Stats::default(),

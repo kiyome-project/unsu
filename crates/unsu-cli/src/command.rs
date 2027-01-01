@@ -11,7 +11,8 @@ use crate::agent_ops::{ForceLeave, Join, Keygen, Leave, Maint};
 use crate::catalog;
 use crate::child::Guard;
 use crate::decode::Decode;
-use crate::flags::{flag_error_text, go_flags, value_flags};
+use crate::feature;
+use crate::flags::{flag_error_text, flags_first, go_flags, value_flags};
 use crate::global::Env;
 use crate::info::Info;
 use crate::inspect::Inspect;
@@ -25,6 +26,7 @@ use crate::rtt::Rtt;
 use crate::services;
 use crate::snapshot;
 use crate::table::columns;
+use crate::usage::Instances;
 use crate::validate::Validate;
 use crate::version::Version;
 
@@ -32,6 +34,9 @@ use crate::version::Version;
 /// the help: `#[command(after_help = …)]` holds what is to stand there beside the line of the tree. All arguments are one `Vec<OsString>`: they
 /// can begin with `-` and be no UTF-8, and clap's own errors say too little or show them.
 pub(crate) trait Run: clap::Args {
+    /// Whether its flags can also stand behind its arguments.
+    const FLAGS_ANYWHERE: bool = false;
+
     /// Runs it. The runtime has one thread.
     async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop>;
 }
@@ -42,8 +47,8 @@ type Start = fn(&ArgMatches, Env<'_>, &mut Io<'_>) -> Result<Exit, Stop>;
 enum Node {
     /// More words.
     Group(&'static [Entry]),
-    /// A command: its flags, and how it is run.
-    Leaf(fn(clap::Command) -> clap::Command, Start),
+    /// A command: its flags, whether they can stand behind the arguments, and how it is run.
+    Leaf(fn(clap::Command) -> clap::Command, bool, Start),
     /// A command of Consul that unsu does not have yet, and what it needs (ruling M7-Q6).
     Waits(&'static str),
     /// A command that Consul has only for Enterprise, and says so itself.
@@ -56,7 +61,7 @@ enum Node {
 type Entry = (&'static str, &'static str, Node);
 
 const fn leaf<T: Run>() -> Node {
-    Node::Leaf(T::augment_args, start::<T>)
+    Node::Leaf(T::augment_args, T::FLAGS_ANYWHERE, start::<T>)
 }
 
 const fn waits(name: &'static str, needs: &'static str) -> Entry {
@@ -180,7 +185,15 @@ const TREE: &[Entry] = &[
                     ),
                 ]),
             ),
-            waits("feature", RECORDING),
+            (
+                "feature",
+                "Look at the feature gates of Consul agents, and set them",
+                Node::Group(&[
+                    ("get", "Show a feature gate", leaf::<feature::Get>()),
+                    ("list", "Show the feature gates", leaf::<feature::List>()),
+                    ("set", "Set a feature gate", leaf::<feature::Set>()),
+                ]),
+            ),
             (
                 "raft",
                 "Look at the servers of the Raft group, and change them",
@@ -202,7 +215,15 @@ const TREE: &[Entry] = &[
                     ),
                 ]),
             ),
-            waits("usage", RECORDING),
+            (
+                "usage",
+                "Count what is registered",
+                Node::Group(&[(
+                    "instances",
+                    "Show how many services, instances and nodes there are",
+                    leaf::<Instances>(),
+                )]),
+            ),
             ("utilization", "Only in Consul Enterprise", Node::Enterprise),
         ]),
     ),
@@ -347,12 +368,14 @@ fn run_in(
                 break Exit::Error;
             }
             Node::Agent => return None,
-            Node::Leaf(flags_of, start) => {
+            Node::Leaf(flags_of, anywhere, start) => {
                 // After the flags: the comments of flattened structs would take its place.
                 let cmd = flags_of(clap::Command::new("unsu").bin_name(&path)).about(*about);
                 let cmd = cmd.args_override_self(true);
                 let args = if help {
                     vec!["-h".into()]
+                } else if *anywhere {
+                    flags_first(words, &value_flags(&cmd))
                 } else {
                     words.collect()
                 };

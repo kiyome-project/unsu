@@ -39,7 +39,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, **with checks let the agent connect to any host and port that it reaches, and read the answers** (see "The services and checks of an agent"), and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, **let this agent leave its cluster and end (`/v1/agent/leave`), or join another one**, take failed members for gone, read its log as it is written, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, **with checks let the agent connect to any host and port that it reaches, and read the answers** (see "The services and checks of an agent"), and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, **let this agent leave its cluster and end (`/v1/agent/leave`), or join another one**, take failed members for gone, read its log as it is written, move the leadership, change autopilot's configuration and the feature gates of Consul agents; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes; with `recursors`, look up any other name too. On any other address it can also be used against third parties, see "DNS" below |
 | 8300, server RPC, on servers only | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
@@ -290,7 +290,7 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked |
 | all other commands of Consul, such as `acl` or `reload` | not there yet: they end with exit code 1 and what they wait for, as in `unsu reload is not supported yet: it needs ...`. Use the HTTP API |
 
@@ -370,6 +370,13 @@ More is under "Writes that fail" below.
 - After a lost answer to `remove-peer` or `transfer-leader` look at `unsu operator raft list-peers` before you try again. `Success` of `transfer-leader -id=ID` means that this server leads.
 - `services register`, `services deregister`, `remove-peer`, `snapshot restore`, `kv put`, `kv delete` and `kv import` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
 - `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
+
+**Feature gates.** `unsu operator feature list` shows the two gates of Consul 2.1, `set NAME enabled` changes one. unsu does nothing by them: they are for Consul agents in the cluster. Flags of `set` may stand behind its arguments, as in Consul.
+
+- **First update all servers, then set a gate.** An older unsu server skips that entry of the Raft log without a word, and then it has another state for good. So the leader answers 503 `no feature gate can be set now: ...` unless every server of the Raft configuration runs its own version and revision. A server that has just joined, or comes back with another version, counts after about 2 s. Once a gate is set, add no server with an older version of unsu.
+- A snapshot takes the gates along, to Consul 2.1 and from it.
+
+**Usage.** `unsu operator usage instances` counts nodes, services and their instances. Any server answers from its own state; with `?consistent` the leader does, where a follower of Consul answers 500. `-all-datacenters` shows one datacenter, as unsu has no more yet. `Billable` are all instances but `consul`, proxies and gateways; unsu costs nothing.
 
 ### Locks
 

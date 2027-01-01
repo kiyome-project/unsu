@@ -20,6 +20,9 @@ pub use client::{Client, Query};
 pub use error::{Error, escape, os_text, printable};
 pub use kv::{KvDelete, KvPut, check_key};
 pub use lock::{Held, LockError, LockFailure, LockOptions, Lost, acquire};
-pub use operator::{AutopilotConfig, AutopilotServer, AutopilotState, RaftPeer};
+pub use operator::{
+    AutopilotConfig, AutopilotServer, AutopilotState, FeatureGate, FeatureGateSet, RaftPeer,
+    ServiceUsage,
+};
 pub use session::NewSession;
 pub use settings::{Secret, Settings};

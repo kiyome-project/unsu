@@ -371,7 +371,7 @@ fn no_arguments(given: &[OsString]) -> Result<(), Stop> {
 }
 
 /// `fixtures/cli/more/f13-operator.txt`
-fn number(text: &str) -> Result<u64, String> {
+pub(crate) fn number(text: &str) -> Result<u64, String> {
     let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     let why = if digits {
         "value out of range"

@@ -101,6 +101,99 @@ fields = [
   { name = "StatusIndex", wire = "StatusIndex", type = "uint64", evidence = "fixint 8" },
 ]
 
+# Operator.FeatureGateSet, Operator.Usage and the Raft entry of the gates (M13 task 8; ../agent-operations.md
+# 11.1 to 11.3; fixtures/server/m13/logs/e4wire-1.txt, e4wire-2.txt). FeatureGateSetRequest is in the error text
+# of PUT /v1/operator/feature/:name; the other names are not wire-visible and are chosen here.
+
+[types.FeatureGateSetRequest]
+evidence = "Operator.FeatureGateSet request: 5 keys"
+fields = [
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "Name", wire = "Name", type = "string" },
+  { name = "Enabled", wire = "Enabled", type = "bool" },
+  { name = "ExpectedPolicyIndex", wire = "ExpectedPolicyIndex", type = "uint64", evidence = "the value of ?cas=, 0 without it" },
+  { name = "Token", wire = "Token", type = "string" },
+]
+
+[types.FeatureGateSetResponse]
+evidence = "Operator.FeatureGateSet response: 2 keys, no query meta keys"
+fields = [
+  { name = "Applied", wire = "Applied", type = "bool" },
+  { name = "Feature", wire = "Feature", type = "FeatureGate" },
+]
+
+[types.FeatureGateSetting]
+evidence = "Raft entry of type 45 .Policy.Settings[<name>]: 2 keys"
+fields = [
+  { name = "Enabled", wire = "Enabled", type = "bool" },
+  { name = "Source", wire = "Source", type = "string", evidence = "\"operator\"" },
+]
+
+[types.FeatureGatePolicy]
+evidence = "Raft entry of type 45 .Policy: 3 keys"
+fields = [
+  { name = "Settings", wire = "Settings", type = "map[string]FeatureGateSetting", evidence = "an empty map before a gate is set" },
+  { name = "CreateIndex", wire = "CreateIndex", type = "uint64" },
+  { name = "ModifyIndex", wire = "ModifyIndex", type = "uint64" },
+]
+
+[types.FeatureGateResult]
+evidence = "Raft entry of type 45 .Status.Features[<name>]: 5 keys"
+fields = [
+  { name = "DesiredEnabled", wire = "DesiredEnabled", type = "bool" },
+  { name = "EffectiveEnabled", wire = "EffectiveEnabled", type = "bool" },
+  { name = "Eligible", wire = "Eligible", type = "bool" },
+  { name = "Source", wire = "Source", type = "string" },
+  { name = "Reason", wire = "Reason", type = "string" },
+]
+
+[types.FeatureGateStatus]
+evidence = "Raft entry of type 45 .Status: 6 keys"
+fields = [
+  { name = "PolicyIndex", wire = "PolicyIndex", type = "uint64" },
+  { name = "RegistryDigest", wire = "RegistryDigest", type = "string", evidence = "64 hexadecimal digits, the same in all runs" },
+  { name = "Features", wire = "Features", type = "map[string]FeatureGateResult" },
+  { name = "CreateIndex", wire = "CreateIndex", type = "uint64" },
+  { name = "ModifyIndex", wire = "ModifyIndex", type = "uint64" },
+]
+
+[types.FeatureGateStateRequest]
+evidence = "Raft entry of type 45, byte 0xad: 4 keys"
+fields = [
+  { name = "ExpectedPolicyIndex", wire = "ExpectedPolicyIndex", type = "uint64" },
+  { name = "ExpectedStatusIndex", wire = "ExpectedStatusIndex", type = "uint64" },
+  { name = "Policy", wire = "Policy", type = "FeatureGatePolicy" },
+  { name = "Status", wire = "Status", type = "FeatureGateStatus" },
+]
+
+[types.UsageRequest]
+evidence = "Operator.Usage request: flattened query options plus Datacenter, Global, NodeMetaFilters, PeerName, Source"
+fields = [
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "Global", wire = "Global", type = "bool" },
+  { name = "NodeMetaFilters", wire = "NodeMetaFilters", type = "map[string]string", evidence = "nil; same name as DCSpecificRequest.NodeMetaFilters" },
+  { name = "PeerName", wire = "PeerName", type = "string" },
+  { name = "Source", wire = "Source", type = "QuerySource" },
+  { embedded = true, type = "QueryOptions" },
+]
+
+[types.UsageResponse]
+evidence = "Operator.Usage response: Usage plus the flattened query meta"
+fields = [
+  { name = "Usage", wire = "Usage", type = "map[string]ServiceUsage", evidence = "by datacenter" },
+  { embedded = true, type = "QueryMeta" },
+]
+
+[types.ServiceUsage]
+evidence = "Operator.Usage response.Usage[<datacenter>]: 5 keys"
+fields = [
+  { name = "Services", wire = "Services", type = "int" },
+  { name = "ServiceInstances", wire = "ServiceInstances", type = "int" },
+  { name = "ConnectServiceInstances", wire = "ConnectServiceInstances", type = "map[string]int", evidence = "always seven kinds, in changing order" },
+  { name = "BillableServiceInstances", wire = "BillableServiceInstances", type = "int" },
+  { name = "Nodes", wire = "Nodes", type = "int" },
+]
+
 # Operator.AutopilotState reply (M4c-2 task 14, item m). No type of the v1.16.1 base matches it;
 # the five names below are chosen here (the base already has AutopilotServerHealth, the
 # Operator.ServerHealth entry, so that name is not reused). Every key and msgpack format is from

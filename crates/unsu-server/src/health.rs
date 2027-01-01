@@ -32,7 +32,7 @@ use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{AutopilotConfig, RaftStats};
 
 use crate::Server;
-use crate::gossip::MemberView;
+use crate::gossip::{self, MemberView};
 use crate::group::Groups;
 use crate::leader::Members;
 use crate::raft::logged;
@@ -184,6 +184,18 @@ pub(crate) fn serf_state(
     })
 }
 
+/// Whether the member of node `id` of this group runs this server's version of unsu, and each of them
+/// if there are several that have not left.
+fn same_version(members: &[MemberView], dc: &str, groups: &Groups, id: u128) -> bool {
+    let is_it = |m: &&MemberView| {
+        matches!(server_member(m, dc), Some(ServerMember::Unsu { id: of, .. }) if of == id)
+            && !matches!(m.status, MemberStatus::Left | MemberStatus::None)
+            && !groups.stranger(m)
+    };
+    let mut its = members.iter().filter(is_it).peekable();
+    its.peek().is_some() && its.all(|m| gossip::same_version(&m.tags))
+}
+
 /// Whether another server than node `id` of this group answers at `addr`: `members` show a live one
 /// there, with another node ID or of another group, and not node `id` itself (ruling M4d-Q97).
 fn answered_by_another(
@@ -226,6 +238,8 @@ pub(crate) struct ServerHealth {
     pub(crate) voter: bool,
     pub(crate) leader: bool,
     pub(crate) serf: SerfState,
+    /// Its member says that it runs this server's version of unsu.
+    pub(crate) same_version: bool,
     /// This tick's figures, which its health is judged on; `None` when its poll failed or its
     /// reply did not parse (ruling M4d-Q53).
     pub(crate) stats: Option<Stats>,
@@ -500,6 +514,7 @@ async fn tick(
             voter: n.voter,
             leader: view.leader == Some(n.id),
             serf,
+            same_version: n.id == view.me || same_version(members, dc, groups, n.id),
             stats,
             unheard,
             last: Stats::default(),
@@ -662,6 +677,7 @@ mod tests {
             voter: true,
             leader: false,
             serf: SerfState::Alive,
+            same_version: true,
             stats,
             unheard: false,
             last: Stats::default(),
@@ -1129,6 +1145,49 @@ mod tests {
             own: own.then_some([0x61; 16]),
             strangers: strangers.iter().map(|s| (*s).to_owned()).collect(),
         }
+    }
+
+    // req: FSM-1 (ruling M13-Q16)
+    #[test]
+    fn the_version_of_a_server_is_that_of_each_of_its_members() {
+        let (ours, theirs) = ("61".repeat(16), "72".repeat(16));
+        let with = |name: &str, status, group: &str, build: Option<&str>| {
+            let mut m = grouped(name, 2, "10.0.0.2", status, group);
+            let mut tags = gossip::version_tags();
+            tags[0].1 = build.map_or_else(|| tags[0].1.clone(), str::to_owned);
+            m.tags.extend(tags.map(|(k, v)| (k.to_owned(), v)));
+            m
+        };
+        let (alive, failed, left) = (
+            MemberStatus::Alive,
+            MemberStatus::Failed,
+            MemberStatus::Left,
+        );
+        let same = |members: &[MemberView]| same_version(members, DC, &groups(true, &["x"]), 2);
+        let now = with("s2", alive, &ours, None);
+        let old = Some("1.18.0:00000000");
+        assert!(same(std::slice::from_ref(&now)));
+        assert!(same(&[with("s2", failed, &ours, None)]));
+        for (what, members) in [
+            ("nobody", vec![]),
+            ("older", vec![with("s2", alive, &ours, old)]),
+            (
+                "one of two",
+                vec![now.clone(), with("s2b", failed, &ours, old)],
+            ),
+            ("gone", vec![with("s2", left, &ours, None)]),
+            ("of others", vec![with("x", alive, &theirs, None)]),
+            ("another", vec![grouped("s2", 2, "10.0.0.2", alive, &ours)]),
+        ] {
+            assert!(!same(&members), "{what}");
+        }
+        // What does not count does no harm.
+        let members = [
+            now,
+            with("old", left, &ours, old),
+            with("x", alive, &theirs, old),
+        ];
+        assert!(same(&members));
     }
 
     // req: RFT-005

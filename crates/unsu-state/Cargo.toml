@@ -18,13 +18,13 @@ regex.workspace = true
 regex-automata.workspace = true
 regex-syntax.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]
 kiyome-testkit.workspace = true
 proptest.workspace = true
-serde_json.workspace = true
 
 [package.metadata.cargo-machete]
 ignored = ["regex-automata"]

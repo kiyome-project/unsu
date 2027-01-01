@@ -56,14 +56,32 @@ const MS: Duration = Duration::from_millis(1);
 /// catalog (unsu name; ruling M8-Q29).
 pub(crate) const WAN_TAG: &str = "unsu_wan";
 
-/// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
-/// that a client agent has.
-fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
-    // ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
-    // unset or empty one is `00000000`.
+/// The value of the `build` tag (§4 build).
+// ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
+// unset or empty one is `00000000`.
+fn build_tag() -> String {
     let rev: Option<String> = option_env!("UNSU_REVISION")
         .filter(|r| !r.is_empty())
         .map(|r| r.chars().take(8).collect());
+    format!("{BUILD_VERSION}:{}", rev.as_deref().unwrap_or(NO_REVISION))
+}
+
+/// The tags that say which version of unsu this process is.
+pub(crate) fn version_tags() -> [(&'static str, String); 2] {
+    [
+        ("build", build_tag()),
+        (UNSU_TAG, env!("CARGO_PKG_VERSION").to_owned()), // ruling: M4d-Q10
+    ]
+}
+
+/// Whether the member with these tags runs the version of unsu that this process does.
+pub(crate) fn same_version(tags: &BTreeMap<String, String>) -> bool {
+    version_tags().iter().all(|(k, v)| tags.get(*k) == Some(v))
+}
+
+/// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
+/// that a client agent has.
+fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
     let role = if cfg.server { SERVER_ROLE } else { CLIENT_ROLE };
     let mut tags: BTreeMap<_, _> = [
         ("role", role.to_owned()),      // §4 role
@@ -73,14 +91,9 @@ fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, 
         ("vsn", "2".to_owned()),        // §4 vsn
         ("vsn_min", "2".to_owned()),    // §4 vsn_min
         ("vsn_max", "3".to_owned()),    // §4 vsn_max
-        // §4 build; ruling: M4d-Q11
-        (
-            "build",
-            format!("{BUILD_VERSION}:{}", rev.as_deref().unwrap_or(NO_REVISION)),
-        ),
-        (UNSU_TAG, env!("CARGO_PKG_VERSION").to_owned()), // ruling: M4d-Q10
     ]
     .into_iter()
+    .chain(version_tags())
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
     // ruling: M8-Q29

@@ -12,6 +12,7 @@ use unsu_structs::{
     IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
     IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
     PreparedQueryExecuteResponse, PreparedQueryExplainResponse, QueryMeta, TxnReadResponse,
+    UsageResponse,
 };
 
 use crate::offload::{Kind, offload};
@@ -251,7 +252,8 @@ with_meta!(
     IndexedPreparedQueries,
     PreparedQueryExecuteResponse,
     PreparedQueryExplainResponse,
-    TxnReadResponse
+    TxnReadResponse,
+    UsageResponse
 );
 
 #[cfg(test)]

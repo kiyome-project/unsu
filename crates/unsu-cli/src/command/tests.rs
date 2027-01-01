@@ -386,8 +386,7 @@ fn commands_that_wait_say_so() {
     // itself: each goes away with its command.
     let mut want: Vec<_> = "connect,intention,peering,config,services export,\
         services exported-services,services imported-services,troubleshoot,acl,login,logout,tls,\
-        event,exec,watch,reload,keyring,debug,resource,\
-        operator feature,operator usage"
+        event,exec,watch,reload,keyring,debug,resource"
         .split(',')
         .collect();
     want.sort_unstable();
@@ -589,7 +588,7 @@ fn every_flag_is_there() {
         let mut flags = help.lines().filter_map(|l| l.strip_prefix("  -"));
         let there = match node {
             None => false,
-            Some(Node::Leaf(flags_of, _)) => {
+            Some(Node::Leaf(flags_of, ..)) => {
                 let cmd = flags_of(clap::Command::new("x"));
                 let values = value_flags(&cmd);
                 flags.all(|line| {

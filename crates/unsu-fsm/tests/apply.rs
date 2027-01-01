@@ -130,7 +130,7 @@ fn non_phase1_types_fail_loudly() {
 }
 
 /// The Phase 1 types that decode a body (`RaftLogVerifierCheckpoint` ignores it).
-const PHASE1: [MessageType; 10] = [
+const PHASE1: [MessageType; 11] = [
     MessageType::Register,
     MessageType::Deregister,
     MessageType::Kvs,
@@ -141,6 +141,7 @@ const PHASE1: [MessageType; 10] = [
     MessageType::Txn,
     MessageType::Autopilot,
     MessageType::SystemMetadata,
+    MessageType::FeatureGates,
 ];
 
 /// Applies `body` as each Phase 1 type: a decode error naming it, store unchanged.
@@ -433,6 +434,8 @@ fn type_table_is_indexed_by_id() {
     for id in 0..=43 {
         assert_eq!(MessageType::from_id(id).unwrap().id(), id);
     }
+    let known: Vec<_> = (44..=255).filter_map(MessageType::from_id).collect();
+    assert_eq!(known, [MessageType::FeatureGates]);
 }
 
 // req: FSM-1
