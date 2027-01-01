@@ -93,6 +93,8 @@ struct At {
     server: Option<String>,
     /// The connections with a stream, by their server. There are several only if one was full.
     all: HashMap<String, Weak<Conn>>,
+    /// Since when none has said that it has a leader, if a server was left: the next one can be without.
+    lost: Option<Instant>,
 }
 
 /// A connection. It ends with its last stream.
@@ -227,6 +229,7 @@ impl Inner {
 
     /// The next stream goes to another server than `server`.
     fn leave(&self, server: &str) {
+        self.at().lost.get_or_insert_with(Instant::now);
         if self.next().is_some_and(|now| now == server) {
             let after = self.client.after(server);
             self.at().server = after;
@@ -292,7 +295,10 @@ impl Inner {
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
-        let state = Arc::<State>::default();
+        let state = Arc::new(State {
+            out_of_contact: watch::Sender::new(self.at().lost),
+            ..State::default()
+        });
         let conn = Arc::new(Conn {
             server: server.to_owned(),
             send,
@@ -330,6 +336,9 @@ impl Inner {
         let _ = state.ended.set("the connection ended");
         if let Err(why) = ended {
             debug!(server, "the connection of the streams ended: {why}");
+            if let Some(out) = *state.out_of_contact.borrow() {
+                self.at().lost = Some(out);
+            }
             self.leave(server);
             return;
         }
@@ -351,7 +360,8 @@ impl Inner {
             // Nobody else took it.
             return "no PING";
         };
-        let (mut good, mut without) = (Instant::now(), 0);
+        let out = *state.out_of_contact.borrow();
+        let (mut good, mut without) = (out.unwrap_or_else(Instant::now), 0);
         let mut other = server.to_owned();
         let mut at = Instant::now();
         // Kept from one look to the next, so that `Status.Leader` does not dial each time.
@@ -384,6 +394,7 @@ impl Inner {
             if leads {
                 (good, without) = (at, 0);
                 server.clone_into(&mut other);
+                self.at().lost = None;
                 state
                     .out_of_contact
                     .send_if_modified(|out| out.take().is_some());
