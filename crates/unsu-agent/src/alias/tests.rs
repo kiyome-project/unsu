@@ -205,6 +205,19 @@ fn aliases_of_nodes() {
     let dead = see(vec![far("warning"), dead], there, false);
     let fail = (Critical, fails("serfHealth", "why"));
     assert_eq!(dead[..2], [fail.clone(), fail]);
+    // An alias of another agent counts for the service that it is a check of, and one of the node for all.
+    let alias = |of| {
+        vec![
+            far("passing"),
+            serf.clone(),
+            of_node("al", of, "critical", "alias"),
+        ]
+    };
+    let got = see(alias("x"), there, false);
+    assert_eq!(got[..2], [well.clone(), well.clone()]);
+    let got = see(alias(""), there, false);
+    let fail = (Critical, fails("al", ""));
+    assert_eq!(got[..2], [fail.clone(), fail]);
     // It has the service, which has no check.
     let got = see(vec![serf.clone()], there, false);
     assert_eq!(got[1], well);
@@ -826,4 +839,29 @@ fn what_nobody_found_removes_nothing() {
         assert_eq!(shows(&l, "alias").0, Critical, "{of_servers}");
         assert_eq!(reaped(&l, 1_000), []);
     }
+}
+
+// req: CHK-001 (ruling M11-Q21)
+#[test]
+fn what_nobody_found_is_not_found_behind_an_alias_either() {
+    let ttl = |ttl: &str| json!({"TTL": ttl});
+    let mut l = in_front(ttl("1h"), json!({}));
+    put(&mut l, own("well", "web", ttl("1h")), 0);
+    beat(&mut l, "well", Passing, "", 0);
+    put(&mut l, service("", "outer", &[]), 0);
+    let far = json!({"AliasService": "front"});
+    put(&mut l, dropped("far", "outer", far, "1m"), 0);
+    // `c` has no result yet.
+    assert_eq!(shows(&l, "far").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
+    beat(&mut l, "c", Critical, "", 10);
+    assert_eq!((reaped(&l, 69).len(), reaped(&l, 70).len()), (0, 2));
+    // Its result is gone: that the alias was critical by it does not count.
+    put(&mut l, own("c", "web", ttl("2h")), 20);
+    assert_eq!(shows(&l, "far").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
+    // A service that is not there was found.
+    l.deregister("web").unwrap();
+    l.follow_aliases(&mut Change::default(), at(30));
+    assert_eq!((reaped(&l, 89).len(), reaped(&l, 90).len()), (0, 2));
 }
