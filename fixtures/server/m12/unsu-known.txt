@@ -29,7 +29,8 @@ both @ d1gone|d1noleader @ (server is back|server that hangs) @ Age @ 2\d\d @ 0 
 # Cache-Control and errors (cache.md 3, 5.1)
 both @ d1stale|d1gone|d1noleader @ (must-revalidate|max-age) @ answer @ 200 (MISS|HIT) @ 500 (No known Consul servers|rpc error making call: (the server is gone from the pool|No cluster leader|NET.11:8300: connect timed out)) @ Q2, Q3: what the header asks for and no server gives is an error
 both @ d1stale|d1gone @ stale-if-error @ answer @ 200 MISS|500 .* @ 200 HIT @ Q2: stale-if-error counts
-both @ d1gone|d1noleader @ . @ Age @ 0 @ \d+ @ Q1: without contact the age counts, for views as well
+both @ d1gone|d1noleader @ s (without a (server|leader)|with a server that hangs) .*(health|catalog)/service @ Age @ 0 @ \d+ @ Q1: without contact the age counts, for views as well (compare.py looks at the number)
+both @ d1gone @ the server is back .*/service @ Age @ 0 @ \d+ @ Q1: what has not tried again yet still counts, for 30 s at most (compare.py looks at the number) (not in each run)
 both @ d1gone @ server is back.*(max-age|must-revalidate) @ answer @ 200 HIT @ 200 MISS @ Q3: what has no contact yet asks a server (not in each run)
 both @ d1noleader @ without a leader.*catalog/service/.*(max-age|must-revalidate) @ answer @ 200 HIT @ 200 MISS @ Q3: it is too old, and the server that is left answers (not in each run)
 both @ d1noleader @ (600 s without a leader.*catalog/) @ leader @ true @ false @ Q1: the blocking call came back from a server without a leader (not in each run)
@@ -41,7 +42,8 @@ both @ d1gone|d1noleader @ . @ answer @ 500 rpc error .*(failed to g|EOF).* @ 50
 
 # Streams (cache.md 4, 5)
 both @ d1gone|d1noleader @ health/service/.*(server is back|server that hangs|follows to)|(server is back|server that hangs|without a server).*health/service @ backend @ streaming @ blocking-query @ Q14: after three failures it asks, and tries the stream again after 2 to 3 min
-both @ d1gone|d1noleader @ (server is back|server that hangs).*health/service @ leader|contact @ .* @ .* @ Q14: as that call says
+both @ d1gone|d1noleader @ (server is back|server that hangs).*health/service @ leader @ false @ true @ Q14: as that call says, where Consul never says it of a stream
+both @ d1gone|d1noleader @ (server is back|server that hangs).*health/service @ contact @ 0 @ more @ Q14: as that call says, where Consul never says it of a stream
 both @ d1gone|d1noleader @ health/service/.* follows to @ after @ within 40 s @ within 5 s @ Q14: the second way is there before the stream
 
 # Keys (cache.md 2)

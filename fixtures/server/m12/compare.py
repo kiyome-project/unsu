@@ -142,6 +142,48 @@ def facts(path):
     return out
 
 
+def ages(path, server):
+    """What is wrong with the `Age` of unsu by the log's own times (M12-Q1): 0 while the agent follows, and without contact the time since the server ended. What is kept counts from its question."""
+    lines = [line.rstrip("\n") for line in open(path)]
+    events = [(float(m[1]), "back" if m[3] or m[2] == "CONT" else m[2]) for m in (re.match(r" *([\d.]+) (?:=== (KILL|STOP|CONT) to|   .*(leads again|a leader again))", x) for x in lines) if m]
+    wrong, asked, follows = [], {}, {}
+    for line in lines:
+        m = re.match(r" *([\d.]+) (?:c1|  ) (\S+\?cached)(?: \[.*?\]| has port \d+ .*? change)? ?(?:->|:) (?:200 (HIT|MISS)(?:, Age (\d+))?.*?; ([\d.]+) s;|Age ([1-9]\d*), before)", line)
+        if not m:
+            continue
+        at, what = float(m[1]), m[2]
+        # A read of all at once is logged with the time of its question, one of a row with that of its answer.
+        end = at + float(m[5] or 0) if line[9:11] == "c1" else at
+        if m[3] == "MISS":
+            asked[what] = at
+            follows[what] = end
+            continue
+        age = int(m[4] or m[6])
+        if what.startswith(("query/", "catalog/datacenters")):
+            right, lost = near(age, end - asked[what]), asked[what]
+        else:
+            # The first end of a server since it was last seen to follow.
+            lost = next((t for t, e in events if e != "back" and follows.get(what, 0) < t <= end), end)
+            gone, last = end - lost, [(t, e) for t, e in events if t <= end][-1:]
+            right = near(age, gone)
+            if not last or last[0][1] == "back":
+                # It tries again after 30 s at most, and a subscription looks for a leader as often.
+                right = age == 0 or right and end - last[0][0] < 35
+            elif "noleader" in path:
+                # The server that is left says nothing of it: 80 s for a subscription, and for a request its time, 5 min 19 s, after which the answer says it. A server of Consul says how it was as
+                # the request came, so there it can be two (M12-Q23).
+                unaware = 85 if "health/" in what and "blocking-query" not in line else 325 if server == "unsu" else 645
+                right = right or age <= gone and gone < unaware
+            elif last[0][1] == "STOP":
+                # Gossip finds that after some 12 s.
+                right = right or gone - 15 < age < gone
+            if age == 0 and (not last or last[0][1] == "back"):
+                follows[what] = end
+        if not right:
+            wrong.append(f"{os.path.basename(path)}: {line[:60].strip()}: Age {age} cannot be right" + (f", {end - lost:.0f} s after the end" if lost < end else ""))
+    return wrong
+
+
 def known(server):
     for n, line in enumerate(open(f"{HERE}/unsu-known.txt"), 1):
         if line.strip() and line[0] != "#":
@@ -156,6 +198,7 @@ def main(server, cases):
     full = not cases  # an entry may belong to a case that is left out
     cases = cases or sorted({f.rsplit("-", 1)[0] for f in os.listdir(HERE + "/logs")})
     for case in cases:
+        broken += ages(f"{logs}/{case}-1.txt", server) if case in ("d1gone", "d1noleader") else []
         ours, theirs = facts(f"{logs}/{case}-1.txt"), [facts(f"{HERE}/logs/{case}-{i}.txt") for i in (1, 2)]
         for key in [k for k in dict.fromkeys([*theirs[0], *ours]) if k in ours or k in theirs[1]]:
             got = ours.get(key) or {"line": "none"}
@@ -163,8 +206,10 @@ def main(server, cases):
             total += 1
             for f in ["line"] if "line" in got or "line" in want[0] else dict.fromkeys([*got, *want[0]]):
                 a, bs = got.get(f, "none"), [w.get(f, "none") for w in want]
-                if f != "answer" and "answer" in got and "answer" not in {k for k in got if got[k] in [w.get(k) for w in want]}:
-                    continue  # the rest follows from that
+                # An error has another body and no headers, and who did not have to ask has an age and not the time of a call.
+                ok = lambda of: of.get("answer", "").startswith("200")  # noqa: E731
+                if f != "answer" and all(w.get("answer") != got.get("answer") for w in want) and (not ok(got) or not any(map(ok, want)) or f in ("Age", "took")):
+                    continue
                 same = near if f.startswith("took") or "while the address changes" in key else age if f == "Age" else None
                 if a in bs or BY_CHANCE.fullmatch(f"{case}: {key}: {f}") or same and any("none" not in (a, b) and same(a, b) for b in bs):
                     continue

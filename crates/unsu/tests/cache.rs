@@ -38,6 +38,12 @@ const UNAWARE: Duration = Duration::from_secs(85);
 /// The same while a request feeds the view, as after three streams that failed (ruling M12-Q14): it is out
 /// for up to 5 min 19 s, and `Age` is 0 for so long (ruling M12-Q1).
 const UNAWARE_BY_CALLS: Duration = Duration::from_secs(325);
+/// By how much an `Age` may be above the time since all was well: an agent may count from its last look at
+/// the server, which is up to 30 s old, and a busy machine takes its time.
+const TOO_OLD: Duration = Duration::from_secs(40);
+/// How long a reader with an index may be without an answer: an election, and a wait that ends at a server
+/// that is gone. In a cut it is that much longer at the agent that is cut off.
+const SPEECHLESS: Duration = Duration::from_secs(90);
 /// How long the agent may take for the last state once all is well again. After a cut it has tried for so
 /// long that its pauses are up to 2 min (ruling M12-Q14).
 const LATE: Duration = Duration::from_secs(150);
@@ -261,6 +267,8 @@ struct Writes {
     turn: Mutex<u64>,
     /// The port, and when it was answered if it was.
     all: Mutex<Vec<(u64, Option<Instant>)>>,
+    /// When all last had the state of then.
+    well: Mutex<Option<Instant>>,
 }
 
 impl Writes {
@@ -293,6 +301,9 @@ struct Sight {
     errors: usize,
     /// How long at most an answer was wrong beyond its `Age`.
     worst: Duration,
+    /// Since when there are only errors, and for how long at most there were.
+    fails_since: Option<Instant>,
+    speechless: Duration,
     wrong: Vec<String>,
 }
 
@@ -484,11 +495,22 @@ impl Reader {
                 path.to_owned()
             };
             let Some(answer) = get(&self.http, &of_it) else {
-                lock(&self.sight).errors += 1;
+                let mut sight = lock(&self.sight);
+                sight.errors += 1;
+                let since = *sight.fails_since.get_or_insert(start);
+                sight.speechless = sight.speechless.max(since.elapsed());
+                drop(sight);
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             };
+            lock(&self.sight).fails_since = None;
             let ports = answer.ports();
+            let age = Duration::from_secs(answer.header("age").parse().unwrap_or_default());
+            let well = lock(&writes.well).unwrap_or(start);
+            if age > well.elapsed() + TOO_OLD {
+                let text = format!("Age {age:?}, {:?} after all was well", well.elapsed());
+                lock(&self.sight).wrong.push(text);
+            }
             self.saw(&ports, true, &format!("{:?}", answer.headers));
             if waits {
                 // As every watcher does (http-api.md §3.4).
@@ -502,8 +524,7 @@ impl Reader {
             if let Some(port) = ports.first()
                 && let Some(wrong) = writes.wrong_for(*port, start)
             {
-                let age = answer.header("age").parse().unwrap_or_default();
-                let more = wrong.saturating_sub(Duration::from_secs(age));
+                let more = wrong.saturating_sub(age);
                 let mut sight = lock(&self.sight);
                 sight.worst = sight.worst.max(more);
                 let most = if answer.cached().2 == "streaming" {
@@ -512,7 +533,7 @@ impl Reader {
                     UNAWARE_BY_CALLS
                 };
                 if more > most {
-                    let text = format!("port {port} is wrong since {wrong:?}, with Age {age}");
+                    let text = format!("port {port} is wrong since {wrong:?}, with Age {age:?}");
                     sight.wrong.push(text);
                 }
             }
@@ -592,7 +613,7 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
 }
 
 /// Nobody missed the last state or saw a wrong one.
-fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], what: &str) {
+fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], event: Event, what: &str) {
     let _nobody_writes = lock(&writes.turn);
     all.settle();
     let (now, start) = (all.now().unwrap(), Instant::now());
@@ -601,6 +622,7 @@ fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], what: &str
         std::thread::sleep(Duration::from_millis(5));
     }
     println!("  all have the last state after {:?}", start.elapsed());
+    *lock(&writes.well) = Some(Instant::now());
     for reader in readers {
         // Who waits says nothing until the next change.
         let next = Sight {
@@ -609,12 +631,23 @@ fn all_see_it(all: &Cluster<'_>, writes: &Writes, readers: &[Reader], what: &str
         };
         let sight = std::mem::replace(&mut *lock(&reader.sight), next);
         println!(
-            "  {}: {} answers, {} errors, {:?} wrong beyond its Age",
-            reader.name, sight.answers, sight.errors, sight.worst
+            "  {}: {} answers, {} errors, for up to {:?}; {:?} wrong beyond its Age",
+            reader.name, sight.answers, sight.errors, sight.speechless, sight.worst
         );
         let (name, wrong) = (&reader.name, sight.wrong);
         assert!(wrong.is_empty(), "{what}: {name}: {wrong:#?}");
         assert_eq!(sight.port, now, "{what}: {name} missed the last state");
+        // What is kept answers all the time.
+        let most = match (reader.path, event) {
+            (Some(path), _) if path.ends_with("?cached") => Duration::ZERO,
+            (_, Event::Cut) if name.starts_with("c2") => CUT + SPEECHLESS,
+            _ => SPEECHLESS,
+        };
+        let without = sight.speechless;
+        assert!(
+            without <= most,
+            "{what}: {name} had only errors for {without:?}"
+        );
     }
 }
 
@@ -691,7 +724,7 @@ fn rounds(rounds: usize, first: u16) {
                 let what = format!("seed {seed}, round {round}, {event:?}");
                 println!("{what}");
                 happens(*event, &mut all, &writes, &mut random);
-                all_see_it(&all, &writes, &readers, &what);
+                all_see_it(&all, &writes, &readers, *event, &what);
             }
         }));
         stop.store(true, Ordering::Relaxed);
