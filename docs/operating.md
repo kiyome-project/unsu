@@ -646,6 +646,13 @@ About 10 to 20 s after a server failed, the leader takes it out of the voters, a
 - SIGTERM stops a server without a leave, and it ends with exit code 1, unless `leave_on_terminate = true`. After a leave the exit code is 0.
 - **A leader that leaves needs time**, because it hands over the leadership first. With up to three voters that is a moment, with more about 11 s at the default `raft_multiplier`, and 30 s at most if nobody takes over. Then come the 5 s of `leave_drain_time`. Do not let a service manager or a container runtime kill it earlier: many give a container only 10 s.
 
+### A Raft log that cannot be opened
+
+A server whose log, `raft/raft.redb` in the data directory, is damaged, lost or emptied does not start, and the error says `raft log: …` or that the file `is gone or holds neither a vote nor a log entry`. First make sure that no other unsu runs on the directory and that the disk works, and **copy `raft/` elsewhere**: it may hold the only copy of the state.
+
+- **Remove `raft/` as a whole only if the server never finished its first start**, for instance because the disk was full: then there is neither `raft/group` nor a `.snap` file in `raft/snapshots`. It starts as a new server after that.
+- In any other case the server has voted or stored writes, and a new log would forget them. Follow the error text: with other servers that have a leader, remove this one from the cluster and let it start empty, as in step 2 of the next section; without them, restore the newest snapshot into a new cluster.
+
 ### A snapshot that cannot be read
 
 A server does not start if the disk fails to read its newest snapshot. The error names the file, for example `snapshot directory: /var/lib/unsu/raft/snapshots/00000000000000000007.snap: Input/output error (os error 5)`. unsu does not take the older snapshot by itself then, as the error may pass.
