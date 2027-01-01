@@ -449,7 +449,8 @@ fn execute_parameters() {
             assert_eq!(get(app, &path).await.header("x-cache"), None, "{path}");
         }
         let a = get(app, &format!("{QUERY}/none/execute?cached")).await;
-        assert_eq!((a.status.as_u16(), a.header("x-cache")), (404, None));
+        // cache.md §1, `d1time.py`: recorded at a client agent.
+        assert_eq!((a.status.as_u16(), a.header("x-cache")), (500, None));
     });
 }
 

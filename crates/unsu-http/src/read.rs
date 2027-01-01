@@ -116,7 +116,8 @@ pub(crate) async fn read<T: Indexed>(
     build: impl Fn(&ReadParams) -> Request,
 ) -> Result<(HeaderMap, T, Charge), Response> {
     let call = |p: &ReadParams| {
-        let read = api.read::<T>(build(p), p.cached(), conn, |e| failed(kind, e));
+        let cached = p.cached;
+        let read = api.read::<T>(build(p), p.cached(), conn, move |e| failed(kind, cached, e));
         async {
             let (reply, charge, hit) = read.await?;
             Ok((reply, charge, hit, false))
@@ -146,7 +147,7 @@ pub(crate) async fn read_service(
         api.health(build(p), ask, aged, conn, |e| {
             // http-api.md §9.5
             let bare = e.trim_start_matches(FORWARDED).strip_prefix(EVALUATOR);
-            failed(Kind::Service, bare.map(str::to_owned).unwrap_or(e))
+            failed(Kind::Service, aged, bare.map(str::to_owned).unwrap_or(e))
         })
     };
     read_by(api, p, Kind::Service, call).await
@@ -260,10 +261,10 @@ fn streams(kind: Kind, p: &ReadParams) -> bool {
 }
 
 /// A 500 with the server's text (http-api.md §9.6; rulings M5-Q17, Q30); a 404 for a prepared
-/// query that is not there (§7.2).
-fn failed(kind: Kind, problem: String) -> Response {
+/// query that is not there (§7.2), but not with `?cached` (`m12/logs/d1time-1.txt`, errors).
+fn failed(kind: Kind, cached: bool, problem: String) -> Response {
     let bare = problem.trim_start_matches(FORWARDED);
-    let status = if kind == Kind::Query && bare == "Query not found" {
+    let status = if kind == Kind::Query && !cached && bare == "Query not found" {
         StatusCode::NOT_FOUND
     } else {
         StatusCode::INTERNAL_SERVER_ERROR
@@ -312,9 +313,12 @@ mod tests {
         // rpc.md §9.4: a client agent and the server it asks prefix the error of the leader.
         for prefixes in 0..3 {
             let problem = format!("{}Query not found", FORWARDED.repeat(prefixes));
-            let status = |kind| failed(kind, problem.clone()).status();
-            assert_eq!(status(Kind::Query), StatusCode::NOT_FOUND, "{prefixes}");
-            assert_eq!(status(Kind::Plain), StatusCode::INTERNAL_SERVER_ERROR);
+            let status = |kind, cached| failed(kind, cached, problem.clone()).status();
+            assert_eq!(status(Kind::Query, false), StatusCode::NOT_FOUND);
+            for (kind, cached) in [(Kind::Query, true), (Kind::Plain, false)] {
+                let status = status(kind, cached);
+                assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{prefixes}");
+            }
         }
     }
 
