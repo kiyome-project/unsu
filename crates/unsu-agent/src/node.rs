@@ -191,15 +191,7 @@ impl<T: Transport> ClientNode<T> {
     /// a node that left out of the catalog (ruling M9-Q13).
     pub async fn shutdown(self, leave: bool) {
         let (clock, root) = (Arc::clone(self.0.env.clock()), self.0.root.clone());
-        let ended = |r: Result<(), ShutdownError>| {
-            if let Err(e) = r {
-                warn!(error = %e, "node shutdown"); // unsu text
-            }
-        };
-        ended(self.0.work.shutdown(&*clock, SHUTDOWN_GRACE).await);
-        if leave {
-            self.0.membership.leave().await;
-        }
+        self.stop_work(leave).await;
         if let Ok(inner) = Arc::try_unwrap(self.0) {
             // It says itself if a pool is still shared.
             let _ = inner.membership.shutdown().await;
@@ -208,5 +200,24 @@ impl<T: Transport> ClientNode<T> {
             warn!("client node still shared at shutdown: the pool is stopped, not waited for");
         }
         ended(root.shutdown(&*clock, SHUTDOWN_GRACE).await);
+    }
+
+    /// The leave of [`ClientNode::shutdown`], which has to follow; the client still answers then.
+    pub async fn leave(&self) {
+        self.stop_work(true).await;
+    }
+
+    async fn stop_work(&self, leave: bool) {
+        let clock = &**self.0.env.clock();
+        ended(self.0.work.shutdown(clock, SHUTDOWN_GRACE).await);
+        if leave {
+            self.0.membership.leave().await;
+        }
+    }
+}
+
+fn ended(stopped: Result<(), ShutdownError>) {
+    if let Err(e) = stopped {
+        warn!(error = %e, "node shutdown"); // unsu text
     }
 }

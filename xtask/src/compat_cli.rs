@@ -31,21 +31,16 @@ struct Args {
 }
 
 /// `unsu WORD -h` for the commands of later phases (rulings M7-Q6 and Q36). Whoever builds one takes it out.
-const WAITING: [&str; 20] = [
+const WAITING: [&str; 15] = [
     "acl",
     "config",
     "connect",
-    "debug",
     "event",
     "exec",
-    "force-leave",
     "intention",
-    "join",
     "keyring",
-    "leave",
     "login",
     "logout",
-    "monitor",
     "peering",
     "reload",
     "resource",
@@ -673,22 +668,22 @@ mod tests {
     // req: CLI-001 (ruling M7-Q6)
     #[test]
     fn a_command_that_waits_says_so() {
-        let recorded = [KV, ("help-join", "0", "Usage: consul join\n", "")];
-        let text = "unsu join is not supported yet: it needs client agents\n";
-        let (code, out) = compare(&recorded, &[KV, ("help-join", "1", "", text)], "", "100");
+        let recorded = [KV, ("help-keyring", "0", "Usage: consul keyring\n", "")];
+        let text = "unsu keyring is not supported yet: it needs client agents\n";
+        let (code, out) = compare(&recorded, &[KV, ("help-keyring", "1", "", text)], "", "100");
         assert_eq!(
             (code, &*out),
             (0, "1 of 1 cases agree, 1 wait for later phases\n")
         );
         for got in [
-            ("help-join", "0", "", text),
-            ("help-join", "1", "x", text),
-            ("help-join", "1", "", "unknown command: join\n"),
-            ("help-join", "0", "Usage: unsu join\n", ""),
+            ("help-keyring", "0", "", text),
+            ("help-keyring", "1", "x", text),
+            ("help-keyring", "1", "", "unknown command: keyring\n"),
+            ("help-keyring", "0", "Usage: unsu keyring\n", ""),
         ] {
             let (code, out) = compare(&recorded, &[KV, got], "", "0");
             assert_eq!(code, 1);
-            assert!(out.starts_with("help-join: it should wait"), "{out}");
+            assert!(out.starts_with("help-keyring: it should wait"), "{out}");
         }
     }
 }

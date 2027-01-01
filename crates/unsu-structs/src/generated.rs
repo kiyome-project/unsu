@@ -2473,6 +2473,260 @@ impl GoZero for FeatureGateGetResponse {
     }
 }
 
+/// Go `FeatureGatePolicy`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGatePolicy {
+    /// Wire key `CreateIndex`, Go type `uint64`.
+    #[serde(rename = "CreateIndex")]
+    pub create_index: u64,
+    /// Wire key `ModifyIndex`, Go type `uint64`.
+    #[serde(rename = "ModifyIndex")]
+    pub modify_index: u64,
+    /// Wire key `Settings`, Go type `map[string]FeatureGateSetting`.
+    #[serde(rename = "Settings")]
+    pub settings: Option<IndexMap<String, FeatureGateSetting>>,
+}
+
+impl Serialize for FeatureGatePolicy {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGatePolicy", 3)?;
+        st.serialize_field("CreateIndex", &self.create_index)?;
+        st.serialize_field("ModifyIndex", &self.modify_index)?;
+        st.serialize_field("Settings", &self.settings)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGatePolicy {
+    fn is_go_zero(&self) -> bool {
+        self.create_index.is_go_zero()
+            && self.modify_index.is_go_zero()
+            && self.settings.is_go_zero()
+    }
+}
+
+/// Go `FeatureGateResult`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGateResult {
+    /// Wire key `DesiredEnabled`, Go type `bool`.
+    #[serde(rename = "DesiredEnabled")]
+    pub desired_enabled: bool,
+    /// Wire key `EffectiveEnabled`, Go type `bool`.
+    #[serde(rename = "EffectiveEnabled")]
+    pub effective_enabled: bool,
+    /// Wire key `Eligible`, Go type `bool`.
+    #[serde(rename = "Eligible")]
+    pub eligible: bool,
+    /// Wire key `Reason`, Go type `string`.
+    #[serde(rename = "Reason")]
+    pub reason: String,
+    /// Wire key `Source`, Go type `string`.
+    #[serde(rename = "Source")]
+    pub source: String,
+}
+
+impl Serialize for FeatureGateResult {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGateResult", 5)?;
+        st.serialize_field("DesiredEnabled", &self.desired_enabled)?;
+        st.serialize_field("EffectiveEnabled", &self.effective_enabled)?;
+        st.serialize_field("Eligible", &self.eligible)?;
+        st.serialize_field("Reason", &self.reason)?;
+        st.serialize_field("Source", &self.source)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGateResult {
+    fn is_go_zero(&self) -> bool {
+        self.desired_enabled.is_go_zero()
+            && self.effective_enabled.is_go_zero()
+            && self.eligible.is_go_zero()
+            && self.reason.is_go_zero()
+            && self.source.is_go_zero()
+    }
+}
+
+/// Go `FeatureGateSetRequest`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGateSetRequest {
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Enabled`, Go type `bool`.
+    #[serde(rename = "Enabled")]
+    pub enabled: bool,
+    /// Wire key `ExpectedPolicyIndex`, Go type `uint64`.
+    #[serde(rename = "ExpectedPolicyIndex")]
+    pub expected_policy_index: u64,
+    /// Wire key `Name`, Go type `string`.
+    #[serde(rename = "Name")]
+    pub name: String,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+}
+
+impl Serialize for FeatureGateSetRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGateSetRequest", 5)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Enabled", &self.enabled)?;
+        st.serialize_field("ExpectedPolicyIndex", &self.expected_policy_index)?;
+        st.serialize_field("Name", &self.name)?;
+        st.serialize_field("Token", &self.token)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGateSetRequest {
+    fn is_go_zero(&self) -> bool {
+        self.datacenter.is_go_zero()
+            && self.enabled.is_go_zero()
+            && self.expected_policy_index.is_go_zero()
+            && self.name.is_go_zero()
+            && self.token.is_go_zero()
+    }
+}
+
+/// Go `FeatureGateSetResponse`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGateSetResponse {
+    /// Wire key `Applied`, Go type `bool`.
+    #[serde(rename = "Applied")]
+    pub applied: bool,
+    /// Wire key `Feature`, Go type `FeatureGate`.
+    #[serde(rename = "Feature")]
+    pub feature: FeatureGate,
+}
+
+impl Serialize for FeatureGateSetResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGateSetResponse", 2)?;
+        st.serialize_field("Applied", &self.applied)?;
+        st.serialize_field("Feature", &self.feature)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGateSetResponse {
+    fn is_go_zero(&self) -> bool {
+        self.applied.is_go_zero() && self.feature.is_go_zero()
+    }
+}
+
+/// Go `FeatureGateSetting`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGateSetting {
+    /// Wire key `Enabled`, Go type `bool`.
+    #[serde(rename = "Enabled")]
+    pub enabled: bool,
+    /// Wire key `Source`, Go type `string`.
+    #[serde(rename = "Source")]
+    pub source: String,
+}
+
+impl Serialize for FeatureGateSetting {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGateSetting", 2)?;
+        st.serialize_field("Enabled", &self.enabled)?;
+        st.serialize_field("Source", &self.source)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGateSetting {
+    fn is_go_zero(&self) -> bool {
+        self.enabled.is_go_zero() && self.source.is_go_zero()
+    }
+}
+
+/// Go `FeatureGateStateRequest`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGateStateRequest {
+    /// Wire key `ExpectedPolicyIndex`, Go type `uint64`.
+    #[serde(rename = "ExpectedPolicyIndex")]
+    pub expected_policy_index: u64,
+    /// Wire key `ExpectedStatusIndex`, Go type `uint64`.
+    #[serde(rename = "ExpectedStatusIndex")]
+    pub expected_status_index: u64,
+    /// Wire key `Policy`, Go type `FeatureGatePolicy`.
+    #[serde(rename = "Policy")]
+    pub policy: FeatureGatePolicy,
+    /// Wire key `Status`, Go type `FeatureGateStatus`.
+    #[serde(rename = "Status")]
+    pub status: FeatureGateStatus,
+}
+
+impl Serialize for FeatureGateStateRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGateStateRequest", 4)?;
+        st.serialize_field("ExpectedPolicyIndex", &self.expected_policy_index)?;
+        st.serialize_field("ExpectedStatusIndex", &self.expected_status_index)?;
+        st.serialize_field("Policy", &self.policy)?;
+        st.serialize_field("Status", &self.status)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGateStateRequest {
+    fn is_go_zero(&self) -> bool {
+        self.expected_policy_index.is_go_zero()
+            && self.expected_status_index.is_go_zero()
+            && self.policy.is_go_zero()
+            && self.status.is_go_zero()
+    }
+}
+
+/// Go `FeatureGateStatus`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct FeatureGateStatus {
+    /// Wire key `CreateIndex`, Go type `uint64`.
+    #[serde(rename = "CreateIndex")]
+    pub create_index: u64,
+    /// Wire key `Features`, Go type `map[string]FeatureGateResult`.
+    #[serde(rename = "Features")]
+    pub features: Option<IndexMap<String, FeatureGateResult>>,
+    /// Wire key `ModifyIndex`, Go type `uint64`.
+    #[serde(rename = "ModifyIndex")]
+    pub modify_index: u64,
+    /// Wire key `PolicyIndex`, Go type `uint64`.
+    #[serde(rename = "PolicyIndex")]
+    pub policy_index: u64,
+    /// Wire key `RegistryDigest`, Go type `string`.
+    #[serde(rename = "RegistryDigest")]
+    pub registry_digest: String,
+}
+
+impl Serialize for FeatureGateStatus {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("FeatureGateStatus", 5)?;
+        st.serialize_field("CreateIndex", &self.create_index)?;
+        st.serialize_field("Features", &self.features)?;
+        st.serialize_field("ModifyIndex", &self.modify_index)?;
+        st.serialize_field("PolicyIndex", &self.policy_index)?;
+        st.serialize_field("RegistryDigest", &self.registry_digest)?;
+        st.end()
+    }
+}
+
+impl GoZero for FeatureGateStatus {
+    fn is_go_zero(&self) -> bool {
+        self.create_index.is_go_zero()
+            && self.features.is_go_zero()
+            && self.modify_index.is_go_zero()
+            && self.policy_index.is_go_zero()
+            && self.registry_digest.is_go_zero()
+    }
+}
+
 /// Go `FederationState` (`federation_state.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -6510,6 +6764,49 @@ impl GoZero for ServiceSpecificRequest {
     }
 }
 
+/// Go `ServiceUsage`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ServiceUsage {
+    /// Wire key `BillableServiceInstances`, Go type `int`.
+    #[serde(rename = "BillableServiceInstances")]
+    pub billable_service_instances: i64,
+    /// Wire key `ConnectServiceInstances`, Go type `map[string]int`.
+    #[serde(rename = "ConnectServiceInstances")]
+    pub connect_service_instances: Option<IndexMap<String, i64>>,
+    /// Wire key `Nodes`, Go type `int`.
+    #[serde(rename = "Nodes")]
+    pub nodes: i64,
+    /// Wire key `ServiceInstances`, Go type `int`.
+    #[serde(rename = "ServiceInstances")]
+    pub service_instances: i64,
+    /// Wire key `Services`, Go type `int`.
+    #[serde(rename = "Services")]
+    pub services: i64,
+}
+
+impl Serialize for ServiceUsage {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("ServiceUsage", 5)?;
+        st.serialize_field("BillableServiceInstances", &self.billable_service_instances)?;
+        st.serialize_field("ConnectServiceInstances", &self.connect_service_instances)?;
+        st.serialize_field("Nodes", &self.nodes)?;
+        st.serialize_field("ServiceInstances", &self.service_instances)?;
+        st.serialize_field("Services", &self.services)?;
+        st.end()
+    }
+}
+
+impl GoZero for ServiceUsage {
+    fn is_go_zero(&self) -> bool {
+        self.billable_service_instances.is_go_zero()
+            && self.connect_service_instances.is_go_zero()
+            && self.nodes.is_go_zero()
+            && self.service_instances.is_go_zero()
+            && self.services.is_go_zero()
+    }
+}
+
 /// Go `Services` (`structs.go`): `map[string][]string`.
 pub type Services = Option<IndexMap<String, Vec<String>>>;
 
@@ -7722,6 +8019,170 @@ impl GoZero for Upstream {
 /// Go `Upstreams` (`connect_proxy_config.go`): `[]Upstream`.
 pub type Upstreams = Option<Vec<Upstream>>;
 
+/// Go `UsageRequest`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct UsageRequest {
+    /// Wire key `AllowNotModifiedResponse`, Go type `bool`.
+    #[serde(rename = "AllowNotModifiedResponse")]
+    pub allow_not_modified_response: bool,
+    /// Wire key `AllowStale`, Go type `bool`.
+    #[serde(rename = "AllowStale")]
+    pub allow_stale: bool,
+    /// Wire key `Datacenter`, Go type `string`.
+    #[serde(rename = "Datacenter")]
+    pub datacenter: String,
+    /// Wire key `Filter`, Go type `string`.
+    #[serde(rename = "Filter")]
+    pub filter: String,
+    /// Wire key `Global`, Go type `bool`.
+    #[serde(rename = "Global")]
+    pub global: bool,
+    /// Wire key `MaxAge`, Go type `time.Duration`.
+    #[serde(rename = "MaxAge")]
+    pub max_age: i64,
+    /// Wire key `MaxQueryTime`, Go type `time.Duration`.
+    #[serde(rename = "MaxQueryTime")]
+    pub max_query_time: i64,
+    /// Wire key `MaxStaleDuration`, Go type `time.Duration`.
+    #[serde(rename = "MaxStaleDuration")]
+    pub max_stale_duration: i64,
+    /// Wire key `MinQueryIndex`, Go type `uint64`.
+    #[serde(rename = "MinQueryIndex")]
+    pub min_query_index: u64,
+    /// Wire key `MustRevalidate`, Go type `bool`.
+    #[serde(rename = "MustRevalidate")]
+    pub must_revalidate: bool,
+    /// Wire key `NodeMetaFilters`, Go type `map[string]string`.
+    #[serde(rename = "NodeMetaFilters")]
+    pub node_meta_filters: Option<IndexMap<String, String>>,
+    /// Wire key `PeerName`, Go type `string`.
+    #[serde(rename = "PeerName")]
+    pub peer_name: String,
+    /// Wire key `RequireConsistent`, Go type `bool`.
+    #[serde(rename = "RequireConsistent")]
+    pub require_consistent: bool,
+    /// Wire key `Source`, Go type `QuerySource`.
+    #[serde(rename = "Source")]
+    pub source: QuerySource,
+    /// Wire key `StaleIfError`, Go type `time.Duration`.
+    #[serde(rename = "StaleIfError")]
+    pub stale_if_error: i64,
+    /// Wire key `Token`, Go type `string`.
+    #[serde(rename = "Token")]
+    pub token: String,
+    /// Wire key `UseCache`, Go type `bool`.
+    #[serde(rename = "UseCache")]
+    pub use_cache: bool,
+}
+
+impl Serialize for UsageRequest {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("UsageRequest", 17)?;
+        st.serialize_field(
+            "AllowNotModifiedResponse",
+            &self.allow_not_modified_response,
+        )?;
+        st.serialize_field("AllowStale", &self.allow_stale)?;
+        st.serialize_field("Datacenter", &self.datacenter)?;
+        st.serialize_field("Filter", &self.filter)?;
+        st.serialize_field("Global", &self.global)?;
+        st.serialize_field("MaxAge", &self.max_age)?;
+        st.serialize_field("MaxQueryTime", &self.max_query_time)?;
+        st.serialize_field("MaxStaleDuration", &self.max_stale_duration)?;
+        st.serialize_field("MinQueryIndex", &self.min_query_index)?;
+        st.serialize_field("MustRevalidate", &self.must_revalidate)?;
+        st.serialize_field("NodeMetaFilters", &self.node_meta_filters)?;
+        st.serialize_field("PeerName", &self.peer_name)?;
+        st.serialize_field("RequireConsistent", &self.require_consistent)?;
+        st.serialize_field("Source", &self.source)?;
+        st.serialize_field("StaleIfError", &self.stale_if_error)?;
+        st.serialize_field("Token", &self.token)?;
+        st.serialize_field("UseCache", &self.use_cache)?;
+        st.end()
+    }
+}
+
+impl GoZero for UsageRequest {
+    fn is_go_zero(&self) -> bool {
+        self.allow_not_modified_response.is_go_zero()
+            && self.allow_stale.is_go_zero()
+            && self.datacenter.is_go_zero()
+            && self.filter.is_go_zero()
+            && self.global.is_go_zero()
+            && self.max_age.is_go_zero()
+            && self.max_query_time.is_go_zero()
+            && self.max_stale_duration.is_go_zero()
+            && self.min_query_index.is_go_zero()
+            && self.must_revalidate.is_go_zero()
+            && self.node_meta_filters.is_go_zero()
+            && self.peer_name.is_go_zero()
+            && self.require_consistent.is_go_zero()
+            && self.source.is_go_zero()
+            && self.stale_if_error.is_go_zero()
+            && self.token.is_go_zero()
+            && self.use_cache.is_go_zero()
+    }
+}
+
+/// Go `UsageResponse`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct UsageResponse {
+    /// Wire key `Backend`, Go type `QueryBackend`.
+    #[serde(rename = "Backend")]
+    pub backend: QueryBackend,
+    /// Wire key `ConsistencyLevel`, Go type `string`.
+    #[serde(rename = "ConsistencyLevel")]
+    pub consistency_level: String,
+    /// Wire key `Index`, Go type `uint64`.
+    #[serde(rename = "Index")]
+    pub index: u64,
+    /// Wire key `KnownLeader`, Go type `bool`.
+    #[serde(rename = "KnownLeader")]
+    pub known_leader: bool,
+    /// Wire key `LastContact`, Go type `time.Duration`.
+    #[serde(rename = "LastContact")]
+    pub last_contact: i64,
+    /// Wire key `NotModified`, Go type `bool`.
+    #[serde(rename = "NotModified")]
+    pub not_modified: bool,
+    /// Wire key `ResultsFilteredByACLs`, Go type `bool`.
+    #[serde(rename = "ResultsFilteredByACLs")]
+    pub results_filtered_by_ac_ls: bool,
+    /// Wire key `Usage`, Go type `map[string]ServiceUsage`.
+    #[serde(rename = "Usage")]
+    pub usage: Option<IndexMap<String, ServiceUsage>>,
+}
+
+impl Serialize for UsageResponse {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("UsageResponse", 8)?;
+        st.serialize_field("Backend", &self.backend)?;
+        st.serialize_field("ConsistencyLevel", &self.consistency_level)?;
+        st.serialize_field("Index", &self.index)?;
+        st.serialize_field("KnownLeader", &self.known_leader)?;
+        st.serialize_field("LastContact", &self.last_contact)?;
+        st.serialize_field("NotModified", &self.not_modified)?;
+        st.serialize_field("ResultsFilteredByACLs", &self.results_filtered_by_ac_ls)?;
+        st.serialize_field("Usage", &self.usage)?;
+        st.end()
+    }
+}
+
+impl GoZero for UsageResponse {
+    fn is_go_zero(&self) -> bool {
+        self.backend.is_go_zero()
+            && self.consistency_level.is_go_zero()
+            && self.index.is_go_zero()
+            && self.known_leader.is_go_zero()
+            && self.last_contact.is_go_zero()
+            && self.not_modified.is_go_zero()
+            && self.results_filtered_by_ac_ls.is_go_zero()
+            && self.usage.is_go_zero()
+    }
+}
+
 /// Go `Weights` (`structs.go`).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -8110,6 +8571,13 @@ pub fn reencode_msgpack(
         "FeatureGate" => go::<FeatureGate>(bytes),
         "FeatureGateGetRequest" => go::<FeatureGateGetRequest>(bytes),
         "FeatureGateGetResponse" => go::<FeatureGateGetResponse>(bytes),
+        "FeatureGatePolicy" => go::<FeatureGatePolicy>(bytes),
+        "FeatureGateResult" => go::<FeatureGateResult>(bytes),
+        "FeatureGateSetRequest" => go::<FeatureGateSetRequest>(bytes),
+        "FeatureGateSetResponse" => go::<FeatureGateSetResponse>(bytes),
+        "FeatureGateSetting" => go::<FeatureGateSetting>(bytes),
+        "FeatureGateStateRequest" => go::<FeatureGateStateRequest>(bytes),
+        "FeatureGateStatus" => go::<FeatureGateStatus>(bytes),
         "FederationState" => go::<FederationState>(bytes),
         "FederationStateRequest" => go::<FederationStateRequest>(bytes),
         "HealthCheck" => go::<HealthCheck>(bytes),
@@ -8175,6 +8643,7 @@ pub fn reencode_msgpack(
         "ServicePort" => go::<ServicePort>(bytes),
         "ServiceQuery" => go::<ServiceQuery>(bytes),
         "ServiceSpecificRequest" => go::<ServiceSpecificRequest>(bytes),
+        "ServiceUsage" => go::<ServiceUsage>(bytes),
         "Session" => go::<Session>(bytes),
         "SessionRequest" => go::<SessionRequest>(bytes),
         "SessionSpecificRequest" => go::<SessionSpecificRequest>(bytes),
@@ -8199,6 +8668,8 @@ pub fn reencode_msgpack(
         "TxnServiceOp" => go::<TxnServiceOp>(bytes),
         "TxnSessionOp" => go::<TxnSessionOp>(bytes),
         "Upstream" => go::<Upstream>(bytes),
+        "UsageRequest" => go::<UsageRequest>(bytes),
+        "UsageResponse" => go::<UsageResponse>(bytes),
         "Weights" => go::<Weights>(bytes),
         "WriteRequest" => go::<WriteRequest>(bytes),
         "api.HealthCheck" => go::<ApiHealthCheck>(bytes),

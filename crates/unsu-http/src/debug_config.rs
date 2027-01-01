@@ -142,6 +142,7 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
             },
         log_level,
         log,
+        telemetry,
         ui,
         acl_enabled,
         acl_default_policy,
@@ -303,6 +304,21 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         ("RetryJoinLAN", json!(retry_join)),
         ("RetryJoinMaxAttemptsLAN", json!(retry_max)),
         (
+            "SerfAdvertiseAddrLAN",
+            json!(url("tcp", advertise, serf_lan_port).unwrap_or_default()),
+        ),
+        (
+            "SerfAdvertiseAddrWAN",
+            json!(
+                url(
+                    "tcp",
+                    advertise_addr_wan.unwrap_or(advertise),
+                    serf_wan_port
+                )
+                .unwrap_or_default()
+            ),
+        ),
+        (
             "SerfBindAddrLAN",
             json!(url("tcp", serf_lan.unwrap_or(*bind_addr), serf_lan_port).unwrap_or_default()),
         ),
@@ -329,6 +345,15 @@ pub(crate) fn debug_config(config: &Config) -> Map<String, Value> {
         (
             "TLS",
             json!({ "InternalRPC": tls(internal_rpc), "HTTPS": tls(https_tls) }),
+        ),
+        (
+            "Telemetry",
+            json!({
+                "DisableHostname": telemetry.disable_hostname,
+                "PrometheusOpts": {
+                    "Expiration": duration(telemetry.prometheus_retention_time),
+                },
+            }),
         ),
         ("TxnMaxReqLen", json!(txn_max_req_len)),
         ("UIConfig", json!({ "Enabled": ui })),
@@ -483,6 +508,7 @@ mod tests {
                 enable_additional_node_meta_txt = false
                 soa { expire = 333 refresh = 111 retry = 222 min_ttl = 30 }
             }
+            telemetry { disable_hostname = true prometheus_retention_time = "60s" }
             tls {
                 internal_rpc { ca_file = "/ca.pem" verify_incoming = true }
                 https { cert_file = "/c.pem" key_file = "/k.pem" }
@@ -490,6 +516,8 @@ mod tests {
         );
         compare(&golden(), &got, "DebugConfig", &mut Vec::new());
         for (pointer, want) in [
+            ("/SerfAdvertiseAddrLAN", json!("tcp://192.0.2.1:9301")),
+            ("/SerfAdvertiseAddrWAN", json!("tcp://192.0.2.9:8302")),
             ("/SerfBindAddrLAN", json!("tcp://192.0.2.1:9301")),
             ("/SerfBindAddrWAN", json!("tcp://[::1]:8302")),
             ("/AdvertiseAddrLAN", json!("192.0.2.1")),
@@ -536,6 +564,8 @@ mod tests {
             ("/HTTPBlockEndpoints", json!(["/v1/txn"])),
             ("/HTTPUseCache", json!(false)),
             ("/HTTPResponseHeaders/X-Own", json!("1")),
+            ("/Telemetry/DisableHostname", json!(true)),
+            ("/Telemetry/PrometheusOpts/Expiration", json!("1m0s")),
             ("/TLS/InternalRPC/CAFile", json!("/ca.pem")),
             ("/TLS/InternalRPC/VerifyIncoming", json!(true)),
             ("/TLS/HTTPS/CAFile", json!("")),
@@ -546,6 +576,30 @@ mod tests {
         assert_eq!(off["HTTPAddrs"], json!([]));
         assert_eq!(off["DNSAddrs"], json!([]));
         assert_eq!(off["SerfBindAddrWAN"], "");
+        assert_eq!(off["SerfAdvertiseAddrWAN"], "");
+    }
+
+    // req: API-007, API-009
+    #[test]
+    fn self_has_the_advertised_gossip_addresses() {
+        // `fixtures/config/golden/addr-flags.cmd`
+        let golden = include_str!("../../../fixtures/config/golden/addr-flags.fields");
+        let got = with(
+            r#"advertise_addr = "10.1.1.1"
+            advertise_addr_wan = "10.2.2.2"
+            serf_lan = "127.0.0.2"
+            serf_wan = "127.0.0.3"
+            ports { server = 9300 serf_lan = 9301 serf_wan = 9302 }"#,
+        );
+        for name in [
+            "SerfBindAddrLAN",
+            "SerfBindAddrWAN",
+            "SerfAdvertiseAddrLAN",
+            "SerfAdvertiseAddrWAN",
+        ] {
+            let line = format!("{name} = {}", got[name]);
+            assert!(golden.lines().any(|l| l == line), "{line}");
+        }
     }
 
     // req: API-009, DNSS-003

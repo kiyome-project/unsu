@@ -1,4 +1,4 @@
-//! `unsu keygen` and `unsu maint` (agent-operations.md §2).
+//! `unsu force-leave`, `join`, `keygen`, `leave` and `maint` (agent-operations.md §2).
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -140,6 +140,126 @@ impl Run for Maint {
             |id| format!("Service maintenance is now {done} for \"{}\"", escape(id)),
         );
         io.written(&line, DONE);
+        Ok(Exit::Ok)
+    }
+}
+
+/// The arguments as texts; an address or a name has no byte that is none.
+fn texts(all: &[OsString]) -> Vec<String> {
+    let texts = all.iter().map(|a| a.to_string_lossy().into_owned());
+    texts.collect()
+}
+
+#[derive(clap::Args)]
+#[command(
+    after_help = "ADDRESS is the host of any agent of the cluster, with its gossip port if that is not the one \
+                  of this agent. Each is tried, and one that answers is enough."
+)]
+pub(crate) struct Join {
+    #[command(flatten)]
+    short: Short,
+    #[arg(long, hide = true)]
+    partition: Option<String>,
+    /// Join the WAN pool, as a server does with those of other datacenters
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
+          default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
+    wan: bool,
+    #[arg(value_name = "ADDRESS")]
+    addresses: Vec<OsString>,
+}
+
+impl Run for Join {
+    async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
+        let addresses = texts(&self.addresses);
+        if addresses.is_empty() {
+            // The second line is unsu text.
+            let why = "At least one address to join must be specified.\n\n\
+                       Usage: unsu join [options] ADDRESS...";
+            return Err(Stop::Failed(why.to_owned()));
+        }
+        let client = self.short.client(env, io)?;
+        let mut joined = 0;
+        for address in &addresses {
+            let of = self.partition.as_deref();
+            match client.agent_join(address, self.wan, of).await {
+                Ok(()) => joined += 1,
+                Err(e) => io.err(&format!("Error joining address '{}': {e}", escape(address))),
+            }
+        }
+        if joined == 0 {
+            return Err(Stop::Failed("Failed to join any nodes.".to_owned()));
+        }
+        let line = format!("Successfully joined cluster by contacting {joined} nodes.");
+        io.written(&line, DONE);
+        Ok(Exit::Ok)
+    }
+}
+
+#[derive(clap::Args)]
+#[command(
+    after_help = "The agent takes its services and itself out of the catalog and ends. If something starts it \
+                  again, it has to join again."
+)]
+pub(crate) struct Leave {
+    #[command(flatten)]
+    short: Short,
+    #[arg(hide = true)]
+    arguments: Vec<OsString>,
+}
+
+impl Run for Leave {
+    async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
+        if !self.arguments.is_empty() {
+            // agent-operations.md §2: on standard output.
+            io.out(b"Usage: unsu leave [options]\n")?;
+            let all = texts(&self.arguments).join(" ");
+            let why = format!("Error found unexpected args: [{}]", escape(&all));
+            return Err(Stop::Failed(why));
+        }
+        let client = self.short.client(env, io)?;
+        let left = client.agent_leave().await;
+        left.map_err(|e| Stop::write("Error leaving", &e))?;
+        io.written("Graceful leave complete", DONE);
+        Ok(Exit::Ok)
+    }
+}
+
+#[derive(clap::Args)]
+#[command(
+    after_help = "For an agent that failed and will not come back: the others stop looking for it, and its \
+                  node and services leave the catalog. One that is alive comes back by itself. NAME is that \
+                  of `members`, with -wan that of `members -wan`: NAME.DATACENTER."
+)]
+pub(crate) struct ForceLeave {
+    #[command(flatten)]
+    short: Short,
+    #[arg(long, hide = true)]
+    partition: Option<String>,
+    /// Take it from the list of the members too
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
+          default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
+    prune: bool,
+    /// From the WAN pool only
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
+          default_value = "false", value_parser = go_bool, action = ArgAction::Set)]
+    wan: bool,
+    #[arg(value_name = "NAME")]
+    nodes: Vec<OsString>,
+}
+
+impl Run for ForceLeave {
+    async fn run(self, env: Env<'_>, io: &mut Io<'_>) -> Result<Exit, Stop> {
+        let [node] = &*texts(&self.nodes) else {
+            // The second line is unsu text.
+            let why = "A single node name must be specified to force leave.\n\n\
+                       Usage: unsu force-leave [options] NAME";
+            return Err(Stop::Failed(why.to_owned()));
+        };
+        let client = self.short.client(env, io)?;
+        let of = self.partition.as_deref();
+        let left = client.agent_force_leave(node, self.wan, self.prune, of);
+        left.await
+            .map_err(|e| Stop::write("Error force leaving", &e))?;
         Ok(Exit::Ok)
     }
 }

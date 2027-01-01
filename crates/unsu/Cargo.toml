@@ -14,6 +14,7 @@ clap.workspace = true
 kiyome-core.workspace = true
 kiyome-gossip.workspace = true
 kiyome-rpc.workspace = true
+nix.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["signal"] }
@@ -28,6 +29,7 @@ unsu-dns.workspace = true
 unsu-http.workspace = true
 unsu-server.workspace = true
 unsu-sys.workspace = true
+unsu-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
@@ -41,7 +43,7 @@ kiyome-codec.workspace = true
 kiyome-snapshot.workspace = true
 kiyome-testkit.workspace = true
 kiyome-xtask.workspace = true
-nix = { workspace = true, features = ["fs", "signal"] }
+nix = { workspace = true, features = ["signal"] }
 predicates.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 rustls.workspace = true

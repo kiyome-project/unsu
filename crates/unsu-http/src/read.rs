@@ -5,13 +5,14 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use serde::de::DeserializeOwned;
 use unsu_agent::{Ask, Hit};
-use unsu_rpc::{FORWARDED, Request};
+use unsu_rpc::{FORWARDED, Request, UNKNOWN_GATE};
 use unsu_server::EVALUATOR;
 use unsu_structs::{
-    IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries, IndexedHealthChecks,
-    IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
+    FeatureGateGetResponse, IndexedCheckServiceNodes, IndexedCoordinates, IndexedDirEntries,
+    IndexedHealthChecks, IndexedKeyList, IndexedNodeServiceList, IndexedNodeServices, IndexedNodes,
     IndexedPreparedQueries, IndexedServiceNodes, IndexedServices, IndexedSessions,
     PreparedQueryExecuteResponse, PreparedQueryExplainResponse, ServiceSpecificRequest,
+    UsageResponse,
 };
 
 use crate::budget::Charge;
@@ -52,6 +53,7 @@ macro_rules! indexed {
 }
 
 indexed!(
+    FeatureGateGetResponse,
     IndexedCheckServiceNodes,
     IndexedCoordinates,
     IndexedDirEntries,
@@ -66,6 +68,7 @@ indexed!(
     IndexedSessions,
     PreparedQueryExecuteResponse,
     PreparedQueryExplainResponse,
+    UsageResponse,
 );
 
 /// The route group, which decides the headers of an answer and whether a bound on the contact
@@ -76,8 +79,10 @@ pub(crate) enum Kind {
     Catalog,
     /// `health/service`.
     Service,
-    /// Prepared queries.
+    /// Prepared queries, and the usage.
     Query,
+    /// The feature gates.
+    Feature,
     Kv,
     /// Session and coordinate.
     Plain,
@@ -252,7 +257,7 @@ pub(crate) fn add_cache_headers(headers: &mut HeaderMap, hit: Option<Hit>) {
 fn bound(kind: Kind, p: &ReadParams) -> Option<i64> {
     let counts = match kind {
         Kind::Catalog | Kind::Service | Kind::Query => !p.cached && !streams(kind, p),
-        Kind::Kv | Kind::Plain => false,
+        Kind::Feature | Kind::Kv | Kind::Plain => false,
     };
     p.max_stale.filter(|_| counts)
 }
@@ -262,14 +267,20 @@ fn streams(kind: Kind, p: &ReadParams) -> bool {
     kind == Kind::Service && (p.cached || p.index > 0)
 }
 
+/// Whether a server's text, without [`FORWARDED`], says that it does not know a feature gate.
+pub(crate) fn is_unknown_gate(problem: &str) -> bool {
+    problem.starts_with(UNKNOWN_GATE)
+}
+
 /// A 500 with the server's text (http-api.md §9.6; rulings M5-Q17, Q30); a 404 for a prepared
-/// query that is not there (§7.2), but not with `?cached` (`m12/logs/d1time-1.txt`, errors).
+/// query that is not there (§7.2), but not with `?cached` (`m12/logs/d1time-1.txt`, errors), and for a
+/// feature gate.
 fn failed(kind: Kind, cached: bool, problem: String) -> Response {
     let bare = problem.trim_start_matches(FORWARDED);
-    let status = if kind == Kind::Query && !cached && bare == "Query not found" {
-        StatusCode::NOT_FOUND
-    } else {
-        StatusCode::INTERNAL_SERVER_ERROR
+    let status = match kind {
+        Kind::Query if !cached && bare == "Query not found" => StatusCode::NOT_FOUND,
+        Kind::Feature if is_unknown_gate(bare) => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let mut res = text(status, problem);
     if matches!(kind, Kind::Catalog | Kind::Query | Kind::Plain) {
@@ -367,22 +378,26 @@ mod tests {
     // req: API-006
     #[test]
     fn the_bound_by_route() {
-        const ALL: [Kind; 5] = [
+        const ALL: [Kind; 6] = [
             Kind::Catalog,
             Kind::Service,
             Kind::Query,
             Kind::Kv,
             Kind::Plain,
+            Kind::Feature,
         ];
         // http-api.md §9.10; ruling: M5-Q9.
         for (query, want) in [
-            ("max_stale=7ns", [Some(7), Some(7), Some(7), None, None]),
+            (
+                "max_stale=7ns",
+                [Some(7), Some(7), Some(7), None, None, None],
+            ),
             (
                 "max_stale=7ns&index=1",
-                [Some(7), None, Some(7), None, None],
+                [Some(7), None, Some(7), None, None, None],
             ),
-            ("max_stale=7ns&cached", [None; 5]),
-            ("stale", [None; 5]),
+            ("max_stale=7ns&cached", [None; 6]),
+            ("stale", [None; 6]),
         ] {
             let query = Query::parse(Some(query)).unwrap();
             let p = ReadParams::parse(&query, &HeaderMap::new(), "node-1").unwrap();

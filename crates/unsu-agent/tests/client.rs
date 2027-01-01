@@ -209,6 +209,8 @@ fn every_method_answers_as_through_a_follower() {
                         Method::StatusRaftStats,
                         Method::OperatorServerHealth,
                         Method::OperatorAutopilotState,
+                        // Each server answers it itself, with its `LastContact` (ruling M13-Q17).
+                        Method::OperatorUsage,
                     ];
                     if !varies.contains(&method) {
                         assert_eq!(ours.bytes(), theirs.bytes(), "{what}");
@@ -613,6 +615,51 @@ fn an_agent_stays_with_its_group() {
         asks_nobody_else(&a, &seen, &own).await
     });
     tracing::subscriber::with_default(logs, || cluster.run(&mut sim));
+}
+
+// req: AGT-001, API-007 (ruling M9-Q3)
+#[test]
+fn force_leave_releases_the_group() {
+    let mut sim = sim(300);
+    // Two clusters of one server; the second meets the first later.
+    let opts = NodeOpts {
+        n: 2,
+        expect: 1,
+        start_after: vec![Duration::ZERO, 20 * S],
+        ..NodeOpts::default()
+    };
+    let c = Cluster::start_nodes(&mut sim, &opts);
+    let cluster = c.clone();
+    sim.client(C1, async move {
+        let dir = tempfile::tempdir()?;
+        wait_until("the first server", || c.server(1).is_some()).await?;
+        c.wait_leader(&[1]).await?;
+        let a = agent(C1, config(dir.path(), C1, &[1], ""), None).await?;
+        let server = |i: usize| Some(format!("{}:{PORT}", ip(&host(i))));
+        let asks = |i| a.client().server() == server(i);
+        wait_until("the agent to know its server", || asks(1)).await?;
+        let alive = || a.gossip().alive() == 3;
+        within(60 * S, "one pool", || {
+            alive() && c.server(2).is_some_and(|s| s.group().is_some())
+        })
+        .await?;
+        let members = a.membership().lan().members();
+        let first = members
+            .iter()
+            .find(|m| m.addr.ip() == turmoil::lookup(host(1)));
+        let first = first.unwrap().name.clone();
+        c.crash(1);
+        let none = || a.client().server().is_none();
+        within(30 * S, "its server to fail", none).await?;
+        for _ in 0..10 {
+            assert!(none());
+            tokio::time::sleep(S).await;
+        }
+        // Who says that it does not come back lets the agent go to the other cluster.
+        a.gossip().force_leave(false, &first, false).await?;
+        within(30 * S, "the other server", || asks(2)).await
+    });
+    cluster.run(&mut sim);
 }
 
 // req: AGT-001 (ruling M9-Q3)

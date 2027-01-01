@@ -114,7 +114,7 @@ The rule of M9-Q18 holds: **stop while building, not after**.
 | 2 | a rotation reads the names of the whole directory | once for each turn, at most once a second |
 | 3 | `snapshot decode`: archive of 1 KiB × what it unpacks to | reads record by record with the limits of `snapshot inspect`; nothing is collected |
 | 5 | monitors × lines at `trace` × 24 h | 16 monitors; the agent goes back to its own level when the last ends |
-| 5 | `join` with a list, or a name with 1000 addresses | the comma list is one wrong name, as recorded; the bound of `Pool::join`; 4 joins at once |
+| 5 | `join` with a list, or a name with 1000 addresses | the comma list is one wrong name, as recorded; `Pool::join` has no bound of its own (each address up to 10 s, one after the other, and no other join of the pool meanwhile), so the route ends after 30 s, which frees the pool; 4 joins at once |
 | 6 | series: method × path × status of any request | the path is the route's template, never what was asked; unknown routes are one series; 2048 series, then one series `overflow` counts |
 | 6 | a stream's object × readers | formatted once for each interval |
 | 7 | requests × 11.2 s of waiting | one keyring operation at a time in an agent, 8 wait, then 429; from 10 nodes on the wait of a pool doubles |

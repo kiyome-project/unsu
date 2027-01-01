@@ -66,6 +66,32 @@ pub fn go_flags(args: Vec<OsString>, value_flags: &[&str]) -> Vec<OsString> {
     out
 }
 
+/// `args` with the flags in front of the other words, for a command that takes them in any order; what
+/// stands behind `--` is no flag.
+pub(crate) fn flags_first(
+    mut args: impl Iterator<Item = OsString>,
+    value_flags: &[String],
+) -> Vec<OsString> {
+    let (mut flags, mut others) = (Vec::new(), vec![OsString::from("--")]);
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            others.extend(args);
+            break;
+        }
+        let text = arg.to_string_lossy().into_owned();
+        let Some(name) = text.strip_prefix('-').filter(|name| !name.is_empty()) else {
+            others.push(arg);
+            continue;
+        };
+        let name = name.strip_prefix('-').unwrap_or(name);
+        let value = value_flags.iter().any(|f| f == name);
+        flags.push(arg);
+        flags.extend(value.then(|| args.next()).flatten());
+    }
+    flags.extend(others);
+    flags
+}
+
 /// The flags of `cmd` that take a value: every named argument that needs
 /// at least one value. Bool flags take zero or one (`=false`).
 #[must_use]

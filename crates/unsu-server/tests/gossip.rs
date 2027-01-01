@@ -23,8 +23,8 @@ use support::{Result, capture, env, host, sim, within};
 use tokio_util::sync::CancellationToken;
 use unsu_config::Config;
 use unsu_server::{
-    GossipEvent, GossipOptions, Membership, UNSU_TAG, gossip_options, lan_timings, server_tags,
-    wan_timings,
+    GossipEvent, GossipOptions, LOG_TAG, Membership, UNSU_TAG, gossip_options, lan_timings,
+    server_tags, wan_timings,
 };
 
 /// `GET /v1/agent/members` of a 2.1.1 server, LAN and WAN pool (`gossip.md` §4).
@@ -83,12 +83,13 @@ fn cut_build(t: &mut BTreeMap<String, String>) {
     t.insert("build".into(), version);
 }
 
-/// `server_tags` as the fixture records them: without `unsu`, the `id` masked, `build` cut.
+/// `server_tags` as the fixture records them: without `unsu` and `unsu_log`, the `id` masked, `build` cut.
 fn as_recorded(mut t: BTreeMap<String, String>) -> BTreeMap<String, String> {
     assert_eq!(
         t.remove(UNSU_TAG).as_deref(),
         Some(env!("CARGO_PKG_VERSION"))
     );
+    t.remove(LOG_TAG);
     t.insert("id".into(), "<node-id>".into());
     cut_build(&mut t);
     t

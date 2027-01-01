@@ -759,6 +759,8 @@ impl Server {
                 &self.autopilot_state(),
             )?),
             Request::OperatorFeatureGateGet(r) => Ok(self.feature_gate_get(r).await?),
+            Request::OperatorFeatureGateSet(r) => self.feature_gate_set(r).await,
+            Request::OperatorUsage(r) => Ok(self.usage(r).await?),
         }
     }
 

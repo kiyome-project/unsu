@@ -1,35 +1,56 @@
 //! `Operator.RaftGetConfiguration`, `RaftRemovePeerByID`, `RaftRemovePeerByAddress`,
-//! `AutopilotGetConfiguration`, `AutopilotSetConfiguration` and `FeatureGateGet` (`rpc.md`
-//! §5.1, §9.13, §9.16 n, §9.17 p, q; `http-api.md` §7.3, §7.4), and the leadership transfer of
+//! `AutopilotGetConfiguration`, `AutopilotSetConfiguration`, `FeatureGateGet`, `FeatureGateSet` and
+//! `Usage` (`rpc.md` §5.1, §9.13, §9.16 n, §9.17 p, q; `agent-operations.md` §11; `http-api.md`
+//! §7.3, §7.4), and the leadership transfer of
 //! gRPC `TransferLeader` (`rpc.md` §5.1, §9.14; ruling M4c-Q139).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use indexmap::IndexMap;
 use kiyome_raft::openraft::{BasicNode, LogId, RaftMetrics, ServerState};
 use kiyome_rpc::{CallError, EMPTY_MAP, ErrorReply, Reply};
 use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
-use unsu_fsm::{Applied, MessageType};
-use unsu_rpc::{Elect, Method, Request, encode_reply};
-use unsu_state::Table;
+use unsu_fsm::{Applied, IGNORE_UNKNOWN_FLAG, MessageType};
+use unsu_rpc::{Elect, GATES_NEED_ALL, Method, Request, UNKNOWN_GATE, encode_reply};
+use unsu_state::{FeatureGates, Snapshot, Table, TableIndexFor as _};
 use unsu_structs::go::duration::format_go;
 use unsu_structs::go::quote;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, FeatureGate, FeatureGateGetRequest,
-    FeatureGateGetResponse, RaftConfigurationResponse, RaftRemovePeerRequest, RaftServer,
+    FeatureGateGetResponse, FeatureGateResult, FeatureGateSetRequest, FeatureGateSetResponse,
+    FeatureGateSetting, FeatureGateStateRequest, RaftConfigurationResponse, RaftRemovePeerRequest,
+    RaftServer, ServiceUsage, UsageRequest, UsageResponse,
 };
 
-use super::{Refusal, Served, WithMeta as _, entry, refused, unexpected};
+use super::{Refusal, Served, WithMeta as _, entry, many, refused, unexpected};
 use crate::forward::Peer;
 use crate::health::SerfState;
 use crate::server::stopped;
 use crate::{MembershipError, ProposeError, Server};
 
-/// The system-metadata key whose `ModifyIndex` the feature gates report (`snapshot.md` §5;
-/// ruling M4c-Q40).
-const GATES_STATE: &str = "feature-gates-state";
+/// What `RegistryDigest` of the gates is; what it is made of is not known (`agent-operations.md`
+/// §11.3).
+const REGISTRY_DIGEST: &str = "cf3cbf1998effcf4db1541ad6881b697cf84f503b46214b41d340389dad68a50";
+
+/// The `Source` of a gate that an operator has set (`agent-operations.md` §11.2).
+const OPERATOR: &str = "operator";
+
+/// The kinds that are always counted (`agent-operations.md` §11.1).
+const KINDS: [&str; 7] = [
+    "api-gateway",
+    NATIVE,
+    "connect-proxy",
+    "inference-gateway",
+    "ingress-gateway",
+    "mesh-gateway",
+    "terminating-gateway",
+];
+
+/// An instance that is its own proxy counts as this kind.
+const NATIVE: &str = "connect-native";
 
 /// The nanoseconds of one second.
 const SECOND: i64 = 1_000_000_000;
@@ -88,24 +109,39 @@ pub fn autopilot_defaults() -> AutopilotConfig {
     }
 }
 
-/// The two gates of `rpc.md` §9.13, all disabled, with `PolicyIndex` and `StatusIndex` `index`.
-// ruling: M4c-Q40
-fn gates(index: u64) -> Vec<FeatureGate> {
-    let gate = |name: &str, description: &str| FeatureGate {
-        before_minimum_version: "disabled".to_owned(),
-        default_enabled: false,
-        description: description.to_owned(),
+/// What a gate is before it is set (`agent-operations.md` §11.2).
+fn unset() -> FeatureGateResult {
+    FeatureGateResult {
         desired_enabled: false,
         effective_enabled: false,
         eligible: true,
-        min_version: "2.1.0".to_owned(),
-        name: name.to_owned(),
-        owner: "proxycfg".to_owned(),
-        policy_index: index,
-        reason: "default-disabled".to_owned(),
         source: "registry-default".to_owned(),
-        stage: "experimental".to_owned(),
-        status_index: index,
+        reason: "default-disabled".to_owned(),
+    }
+}
+
+/// The two gates of `rpc.md` §9.13 as `stored`, with `PolicyIndex` and `StatusIndex` `index`.
+// ruling: M4c-Q40
+fn gates(stored: &FeatureGates, index: u64) -> Vec<FeatureGate> {
+    let gate = |name: &str, description: &str| {
+        let is = stored.status.features.as_ref().and_then(|f| f.get(name));
+        let is = is.cloned().unwrap_or_else(unset);
+        FeatureGate {
+            before_minimum_version: "disabled".to_owned(),
+            default_enabled: false,
+            description: description.to_owned(),
+            desired_enabled: is.desired_enabled,
+            effective_enabled: is.effective_enabled,
+            eligible: is.eligible,
+            min_version: "2.1.0".to_owned(),
+            name: name.to_owned(),
+            owner: "proxycfg".to_owned(),
+            policy_index: index,
+            reason: is.reason,
+            source: is.source,
+            stage: "experimental".to_owned(),
+            status_index: index,
+        }
     };
     vec![
         gate(
@@ -117,6 +153,72 @@ fn gates(index: u64) -> Vec<FeatureGate> {
             "Add inline virtual DNS and egress recursor DNS listeners to connect-proxy sidecars",
         ),
     ]
+}
+
+/// The gate `name` as `stored`.
+fn gate(stored: &FeatureGates, index: u64, name: &str) -> Result<FeatureGate, ErrorReply> {
+    let mut gates = gates(stored, index).into_iter();
+    let gate = gates.find(|g| g.name == name);
+    // agent-operations.md §11.2
+    gate.ok_or_else(|| ErrorReply::from(format!("{UNKNOWN_GATE}{}", quote(name))))
+}
+
+/// `stored` with the gate `name` set, and every other one as it is.
+fn with_gate(mut stored: FeatureGates, name: &str, enabled: bool) -> FeatureGates {
+    let reason = if enabled {
+        "operator-enabled"
+    } else {
+        "operator-disabled"
+    };
+    let setting = FeatureGateSetting {
+        enabled,
+        source: OPERATOR.to_owned(),
+    };
+    let settings = stored.policy.settings.get_or_insert_default();
+    settings.insert(name.to_owned(), setting);
+    let features = stored.status.features.get_or_insert_default();
+    for known in gates(&FeatureGates::default(), 0) {
+        features.entry(known.name).or_insert_with(unset);
+    }
+    let result = FeatureGateResult {
+        desired_enabled: enabled,
+        effective_enabled: enabled,
+        eligible: true,
+        source: OPERATOR.to_owned(),
+        reason: reason.to_owned(),
+    };
+    features.insert(name.to_owned(), result);
+    REGISTRY_DIGEST.clone_into(&mut stored.status.registry_digest);
+    stored
+}
+
+/// What `s` has, counted (`agent-operations.md` §11.1).
+fn usage(s: &Snapshot) -> ServiceUsage {
+    let mut names = HashSet::new();
+    let mut kinds: IndexMap<String, i64> = KINDS.map(|k| (k.to_owned(), 0)).into_iter().collect();
+    let (mut instances, mut billable) = (0, 0);
+    for (_, service) in s.instances() {
+        instances += 1;
+        names.insert(&*service.service);
+        let native = service.connect.native.then_some(NATIVE);
+        for kind in native.into_iter().chain([&*service.kind]) {
+            if let Some(n) = kinds.get_mut(kind) {
+                *n += 1;
+            }
+        }
+        // ruling: M13-Q17: no recording has a proxy or a gateway.
+        if matches!(&*service.kind, "" | "typical") && service.service != "consul" {
+            billable += 1;
+        }
+    }
+    let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    ServiceUsage {
+        services: count(names.len()),
+        service_instances: instances,
+        connect_service_instances: Some(kinds),
+        billable_service_instances: billable,
+        nodes: count(s.nodes().count()),
+    }
 }
 
 /// A server's leadership transfers (ruling M4d-Q87).
@@ -745,24 +847,117 @@ impl Server {
         }
     }
 
-    /// The gates of `rpc.md` §9.13 at the `ModifyIndex` of `feature-gates-state`, else 1;
+    /// The gates of `rpc.md` §9.13, or that of `Name`, at the `ModifyIndex` of their state, else 1;
     /// blocking on table `SystemMetadata` (ruling M4c-Q40).
     pub(super) async fn feature_gate_get(&self, r: &FeatureGateGetRequest) -> Reply {
-        let ((), meta) = self
+        if !r.name.is_empty() {
+            gate(&FeatureGates::default(), 0, &r.name)?;
+        }
+        let (stored, meta) = self
             .read(r.min_query_index, r.max_query_time, false, |s, set| {
                 set.table(Table::SystemMetadata);
-                (
-                    (),
-                    s.system_metadata(GATES_STATE).map_or(1, |e| e.modify_index),
-                )
+                s.feature_gates()
             })
             .await;
+        let features = if r.name.is_empty() {
+            gates(&stored, meta.index)
+        } else {
+            vec![gate(&stored, meta.index, &r.name)?]
+        };
         let reply = FeatureGateGetResponse {
-            features: Some(gates(meta.index)),
+            features: Some(features),
             uninitialized: false,
             ..FeatureGateGetResponse::default()
         };
         encode_reply(Method::OperatorFeatureGateGet, &reply.with_meta(&meta))
+    }
+
+    /// Sets one gate (`agent-operations.md` §11.2), if the index is the one asked for and no older
+    /// server has to apply it (rulings M13-Q16, Q16a).
+    pub(super) async fn feature_gate_set(&self, r: &FeatureGateSetRequest) -> Served {
+        let reply = |applied, stored: &FeatureGates, index| {
+            let feature = gate(stored, index, &r.name)?;
+            let reply = FeatureGateSetResponse { applied, feature };
+            encode_reply(Method::OperatorFeatureGateSet, &reply)
+        };
+        gate(&FeatureGates::default(), 0, &r.name)?;
+        let mut new = FeatureGates::default();
+        // The `Err` is the answer where nothing is written.
+        let build = |s: &Snapshot, _| {
+            let (stored, last) = s.feature_gates();
+            let shown = last.max(1);
+            if ![0, shown].contains(&r.expected_policy_index) {
+                return Err(reply(false, &stored, shown));
+            }
+            let set = stored.policy.settings.as_ref();
+            let set = set.and_then(|s| s.get(&r.name));
+            if set.is_some_and(|s| s.enabled == r.enabled && s.source == OPERATOR) {
+                return Err(reply(true, &stored, shown));
+            }
+            if !self.all_apply(MessageType::FeatureGates) {
+                return Err(Err(ErrorReply::from(GATES_NEED_ALL)));
+            }
+            new = with_gate(stored, &r.name, r.enabled);
+            let request = FeatureGateStateRequest {
+                expected_policy_index: last,
+                expected_status_index: last,
+                policy: new.policy.clone(),
+                status: new.status.clone(),
+            };
+            let mut entry = entry(MessageType::FeatureGates, &request).map_err(Err)?;
+            // agent-operations.md §11.3
+            if let Some(kind) = entry.first_mut() {
+                *kind |= IGNORE_UNKNOWN_FLAG;
+            }
+            Ok(entry)
+        };
+        match self
+            .propose_built(build)
+            .await
+            .map_err(|e| refused("", e))?
+        {
+            Err(answer) => Ok(answer?),
+            Ok(committed) => match committed.applied {
+                Applied::Bool(true) => Ok(reply(true, &new, committed.index)?),
+                other => Err(unexpected(&other).into()),
+            },
+        }
+    }
+
+    /// Whether each server is known to apply entries of `kind`, as of the last tick of the health loop,
+    /// which has seen all nodes of the Raft configuration.
+    fn all_apply(&self, kind: MessageType) -> bool {
+        let health = self.health_state();
+        let m = self.0.raft.metrics();
+        let m = m.borrow();
+        let mut nodes = m.membership_config.membership().nodes();
+        if self.0.joining.is_none() {
+            // Without a pool nobody knows of others.
+            return nodes.all(|(id, _)| *id == m.id);
+        }
+        health.log_version >= kind.since()
+            && nodes.all(|(id, _)| health.servers.iter().any(|s| s.id == *id))
+    }
+
+    /// What this server has of this datacenter, whatever it is asked for (ruling M13-Q17).
+    pub(super) async fn usage(&self, r: &UsageRequest) -> Reply {
+        let long = many(self.reader().snapshot().instances());
+        let (counted, meta) = self
+            .read(r.min_query_index, r.max_query_time, long, |s, set| {
+                set.table(Table::Nodes);
+                set.table(Table::Services);
+                (
+                    usage(s),
+                    s.table_index_for(&[Table::Nodes, Table::Services]),
+                )
+            })
+            .await;
+        let of = IndexMap::from([(self.0.config.datacenter.clone(), counted)]);
+        let reply = UsageResponse {
+            usage: Some(of),
+            ..UsageResponse::default()
+        };
+        encode_reply(Method::OperatorUsage, &reply.with_meta(&meta))
     }
 }
 

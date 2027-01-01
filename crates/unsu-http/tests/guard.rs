@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Request, Version, header};
 use common::{Answer, cut, get, on_host, on_server, put, request, send, send_body};
+use tower::ServiceExt as _;
 use unsu_http::ConnInfo;
 
 const LEADER: &str = "/v1/status/leader";
@@ -337,6 +338,29 @@ fn a_link_of_a_foreign_page_takes_no_backup() {
         // Typed or a bookmark, and a link of the API's own site.
         for site in ["none", "same-origin"] {
             assert_eq!(status(&app, link(site)).await, 200, "{site}");
+        }
+    });
+}
+
+// req: SEC-010
+#[test]
+fn a_link_of_a_foreign_page_opens_no_stream() {
+    on_server("", async |app| {
+        for path in [
+            "/v1/agent/monitor?loglevel=trace",
+            "/v1/agent/metrics/stream",
+        ] {
+            let link = |site| {
+                let mut r = asked("GET", LOOPBACK, &["localhost:8500"], &[]);
+                *r.uri_mut() = path.parse().unwrap();
+                loads(from_site(r, &[site]), "navigate", "document")
+            };
+            for site in ["cross-site", "same-site"] {
+                assert_refused(&send(&app, link(site)).await, site);
+            }
+            // This API has no log to show: past the guard it is a 500. Not `send`: it has no end.
+            let typed = app.clone().oneshot(link("none")).await.unwrap();
+            assert_ne!(typed.status(), 403, "{path}");
         }
     });
 }

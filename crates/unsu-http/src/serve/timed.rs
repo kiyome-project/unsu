@@ -27,6 +27,9 @@ const IDLE: Duration = Duration::from_secs(120);
 const ANSWER: Duration = Duration::from_mins(15);
 /// For what goes out without a request: hyper's own refusals and the end of TLS (unsu value).
 const CLOSE: Duration = Duration::from_secs(10);
+/// For the reader of an answer without an end, from the first byte that waits for him until he takes one
+/// (ruling M13-Q7).
+const STALLED: Duration = Duration::from_secs(60);
 /// The empty lines that may precede a request (unsu value): hyper reads all of them again with
 /// each byte that comes behind them.
 const BLANKS: u8 = 64;
@@ -56,6 +59,16 @@ enum Part {
     Body(u64),
 }
 
+/// What goes without the deadline of an answer, see [`NoDeadline`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Free {
+    Nothing,
+    /// The work on a request.
+    Work,
+    /// An answer without an end.
+    Stream,
+}
+
 struct State {
     phase: Phase,
     /// While it is set, something is to be written, and no deadline for reads counts.
@@ -65,8 +78,7 @@ struct State {
     part: Part,
     /// Whether the last request line has a `#`.
     is_cut: bool,
-    /// Whether the request at work goes without any deadline, see [`NoDeadline`].
-    lifted: bool,
+    free: Free,
 }
 
 impl State {
@@ -145,7 +157,14 @@ impl NoDeadline {
     /// has [`ANSWER`] again.
     pub(crate) fn lift(&self) {
         let mut state = self.0.state();
-        state.lifted = true;
+        state.free = Free::Work;
+        state.write_by = None;
+    }
+
+    /// The answer may go on for ever, as long as its reader takes what there is within [`STALLED`].
+    pub(crate) fn stream(&self) {
+        let mut state = self.0.state();
+        state.free = Free::Stream;
         state.write_by = None;
     }
 }
@@ -165,7 +184,7 @@ impl Exchange {
         let mut state = self.state();
         state.phase = Phase::Busy;
         state.write_by = Some(Instant::now() + ANSWER);
-        state.lifted = false;
+        state.free = Free::Nothing;
         state.early = false;
         // Nothing is read as a request behind a body of unknown length.
         let body = Part::Body(length.unwrap_or(u64::MAX));
@@ -181,7 +200,8 @@ impl Exchange {
     /// The service has made its answer, for which a lifted request has its time from now on.
     pub(super) fn answered(&self) {
         let mut state = self.state();
-        if std::mem::take(&mut state.lifted) {
+        if state.free == Free::Work {
+            state.free = Free::Nothing;
             state.write_by = Some(Instant::now() + ANSWER);
         }
     }
@@ -198,7 +218,12 @@ impl Exchange {
     /// hyper has the last of the answer. The idle time runs from its last write, see
     /// [`State::flushed`].
     pub(super) fn end(&self) {
-        self.state().phase = Phase::Idle(Instant::now() + IDLE);
+        let (mut state, now) = (self.state(), Instant::now());
+        if state.free == Free::Stream {
+            state.free = Free::Nothing;
+            state.write_by = Some(now + ANSWER);
+        }
+        state.phase = Phase::Idle(now + IDLE);
     }
 }
 
@@ -226,7 +251,7 @@ impl<S> Timed<S> {
             early: false,
             part: Part::Blank(0),
             is_cut: false,
-            lifted: false,
+            free: Free::Nothing,
         })));
         let timed = Self {
             io,
@@ -274,11 +299,18 @@ impl<S> Timed<S> {
             let mut state = self.exchange.state();
             // Of a lifted request that is a `100 Continue`: without it no body comes, and the
             // handler ends that.
-            if !state.lifted {
-                state.write_by.get_or_insert(Instant::now() + CLOSE);
+            if state.free != Free::Work {
+                let is_stream = state.free == Free::Stream;
+                let most = if is_stream { STALLED } else { CLOSE };
+                state.write_by.get_or_insert(Instant::now() + most);
             }
             drop(state);
             self.check(cx)?;
+        } else {
+            let mut state = self.exchange.state();
+            if state.free == Free::Stream {
+                state.write_by = None;
+            }
         }
         polled
     }
@@ -755,6 +787,44 @@ mod tests {
         assert_at(start, conn.ended().await, 900);
     }
 
+    // req: API-007, ARC-6 (ruling M13-Q7)
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_monitor_stays() {
+        let (mut client, conn) = connect();
+        client.write_all(&get("/stream?3600")).await.unwrap();
+        let mut sent = Vec::new();
+        let start = Instant::now();
+        for hours in 0..3_u32 {
+            let want = (4 << 10) * (hours as usize + 1);
+            while sent.len() < want {
+                // Slower than an answer that ends may be read.
+                sleep(50 * S).await;
+                assert_ne!(client.read_buf(&mut sent).await.unwrap(), 0);
+            }
+            let took = Instant::now() - start;
+            assert!(took >= 3600 * S * hours, "{took:?}");
+        }
+        drop(client);
+        // Seen at once, not with the next piece.
+        let end = Instant::now();
+        assert_at(end, conn.ended().await, 0);
+    }
+
+    // req: API-007, ARC-6 (ruling M13-Q7)
+    #[tokio::test(start_paused = true)]
+    async fn a_monitor_that_nobody_reads_is_cut_after_60_s() {
+        let start = Instant::now();
+        let (mut client, conn) = connect();
+        client.write_all(&get("/stream?1")).await.unwrap();
+        // He reads for a while, then no more.
+        while Instant::now() < start + 1_000 * S {
+            sleep(S / 10).await;
+            assert_ne!(client.read(&mut [0; 1024]).await.unwrap(), 0);
+        }
+        let end = conn.ended().await - start;
+        assert!((1_059 * S..1_062 * S).contains(&end), "{end:?}");
+    }
+
     // req: API-006
     #[tokio::test(start_paused = true)]
     async fn a_long_wait_outlives_the_idle_timer() {
@@ -847,7 +917,7 @@ mod tests {
         // The next request after one that was never answered.
         NoDeadline(exchange.clone()).lift();
         exchange.begin(Some(0));
-        assert!(!exchange.state().lifted);
+        assert!(exchange.state().free == Free::Nothing);
         // What follows one of unknown length is not kept.
         exchange.state().received(b"GET / HTTP/1.1\r\n\r\n");
         assert!(!exchange.begin(None));

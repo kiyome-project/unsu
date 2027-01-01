@@ -36,7 +36,8 @@ pub use checks::check_acls;
 pub use config::{
     Addresses, Autopilot, Cidr, Config, Dns, HttpConfig, LOG_FILE_MIN, Limits, LogFileKeys,
     Performance, Ports, RECURSION_TIME, RESTORE_DECODED_CEILING, RESTORE_MAX_BYTES_CEILING,
-    RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RecursorStrategy, Soa, Tls, TlsKeys,
+    RESTORE_MAX_ELEMENTS_CEILING, RESTORE_USER_MAX_BYTES, RecursorStrategy, Soa, Telemetry, Tls,
+    TlsKeys,
 };
 pub use error::ConfigError;
 pub use flags::Flags;

@@ -6,10 +6,11 @@ use kiyome_rpc::{ErrorReply, Reply};
 use serde::{Deserialize, Serialize};
 use unsu_structs::{
     AutopilotSetConfigRequest, ChecksInStateRequest, CoordinateUpdateRequest, DCSpecificRequest,
-    DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, KVSRequest, KeyListRequest,
-    KeyRequest, NodeSpecificRequest, PreparedQueryExecuteRequest, PreparedQueryRequest,
-    PreparedQuerySpecificRequest, RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest,
-    SessionRequest, SessionSpecificRequest, TxnReadRequest, TxnRequest,
+    DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, FeatureGateSetRequest,
+    KVSRequest, KeyListRequest, KeyRequest, NodeSpecificRequest, PreparedQueryExecuteRequest,
+    PreparedQueryRequest, PreparedQuerySpecificRequest, RaftRemovePeerRequest, RegisterRequest,
+    ServiceSpecificRequest, SessionRequest, SessionSpecificRequest, TxnReadRequest, TxnRequest,
+    UsageRequest,
 };
 
 use crate::decode::decode_body;
@@ -17,6 +18,13 @@ use crate::router::Method;
 
 /// `rpc.md` §9.2: the endpoint error for an unknown `Datacenter`.
 pub const NO_PATH: &str = "No path to datacenter";
+/// `agent-operations.md` §11.2: the error for a feature gate that nobody knows, before its name in
+/// quotes.
+pub const UNKNOWN_GATE: &str = "unknown feature gate ";
+/// Why a leader sets no feature gate: an older server skips the entry, and then has another state for
+/// good (ruling M13-Q16).
+// unsu text
+pub const GATES_NEED_ALL: &str = "no feature gate can be set now: not every server of this datacenter is known to be able to apply it; update all servers first, and remove those that do not come back with force-leave";
 /// `rpc.md` §9.3: the endpoint error after the hold without a leader.
 pub const NO_LEADER: &str = "No cluster leader";
 /// What a leader answers a write that it gave to Raft and that was not done within the hold.
@@ -171,6 +179,10 @@ pub enum Request {
     OperatorAutopilotState(Box<DCSpecificRequest>),
     /// `Operator.FeatureGateGet`.
     OperatorFeatureGateGet(Box<FeatureGateGetRequest>),
+    /// `Operator.FeatureGateSet`.
+    OperatorFeatureGateSet(Box<FeatureGateSetRequest>),
+    /// `Operator.Usage`.
+    OperatorUsage(Box<UsageRequest>),
 }
 
 /// The query options a read acts on (`rpc.md` §9.4, §9.5).
@@ -246,6 +258,8 @@ impl Request {
             Self::OperatorServerHealth(_) => Method::OperatorServerHealth,
             Self::OperatorAutopilotState(_) => Method::OperatorAutopilotState,
             Self::OperatorFeatureGateGet(_) => Method::OperatorFeatureGateGet,
+            Self::OperatorFeatureGateSet(_) => Method::OperatorFeatureGateSet,
+            Self::OperatorUsage(_) => Method::OperatorUsage,
         }
     }
 
@@ -269,7 +283,9 @@ impl Request {
             Self::CatalogListDatacenters(_)
             | Self::CoordinateListDatacenters(_)
             | Self::StatusRaftStats
-            | Self::UnsuElect(_) => "",
+            | Self::UnsuElect(_)
+            // agent-operations.md §11.1: any is as its own.
+            | Self::OperatorUsage(_) => "",
             Self::CatalogServiceNodes(r)
             | Self::HealthServiceChecks(r)
             | Self::HealthServiceNodes(r) => &r.datacenter,
@@ -292,6 +308,7 @@ impl Request {
             }
             Self::OperatorAutopilotSetConfiguration(r) => &r.datacenter,
             Self::OperatorFeatureGateGet(r) => &r.datacenter,
+            Self::OperatorFeatureGateSet(r) => &r.datacenter,
             Self::PreparedQueryApply(r) => &r.datacenter,
             Self::PreparedQueryGet(r) => &r.datacenter,
             Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => &r.datacenter,
@@ -330,6 +347,12 @@ impl Request {
                 ..read_options!(r)?
             }),
             Self::OperatorFeatureGateGet(r) => read_options!(r),
+            // agent-operations.md §11.1: whoever is asked answers.
+            // ruling: M13-Q17: but a consistent read is the leader's.
+            Self::OperatorUsage(r) => Some(ReadOptions {
+                allow_stale: !r.require_consistent,
+                ..read_options!(r)?
+            }),
             // ruling: M4c-Q99: not index-based, so never blocking (rpc.md §9.17 q); rulings
             // M4c-Q108, Q137: the autopilot replies are computed on each call.
             Self::OperatorRaftGetConfiguration(r)
@@ -357,7 +380,8 @@ impl Request {
             | Self::PreparedQueryApply(_)
             | Self::OperatorRaftRemovePeerById(_)
             | Self::OperatorRaftRemovePeerByAddress(_)
-            | Self::OperatorAutopilotSetConfiguration(_) => None,
+            | Self::OperatorAutopilotSetConfiguration(_)
+            | Self::OperatorFeatureGateSet(_) => None,
         }
     }
 
@@ -400,6 +424,7 @@ impl Request {
             | Self::PreparedQueryList(r) => (&mut r.min_query_index, &mut r.max_query_time),
             Self::PreparedQueryGet(r) => (&mut r.min_query_index, &mut r.max_query_time),
             Self::OperatorFeatureGateGet(r) => (&mut r.min_query_index, &mut r.max_query_time),
+            Self::OperatorUsage(r) => (&mut r.min_query_index, &mut r.max_query_time),
             _ => return None,
         })
     }
@@ -457,6 +482,8 @@ impl Request {
             }
             Self::OperatorAutopilotSetConfiguration(r) => encode_reply(method, r),
             Self::OperatorFeatureGateGet(r) => encode_reply(method, r),
+            Self::OperatorFeatureGateSet(r) => encode_reply(method, r),
+            Self::OperatorUsage(r) => encode_reply(method, r),
         }
     }
 }
@@ -519,6 +546,8 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::OperatorServerHealth => Request::OperatorServerHealth(decode_body(body)?),
         Method::OperatorAutopilotState => Request::OperatorAutopilotState(decode_body(body)?),
         Method::OperatorFeatureGateGet => Request::OperatorFeatureGateGet(decode_body(body)?),
+        Method::OperatorFeatureGateSet => Request::OperatorFeatureGateSet(decode_body(body)?),
+        Method::OperatorUsage => Request::OperatorUsage(decode_body(body)?),
         Method::StatusRaftStats => {
             // rpc.md §9.19: any body is answered; it is still decoded under the body budget.
             decode_body::<serde::de::IgnoredAny>(body)?;

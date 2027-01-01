@@ -10,6 +10,10 @@
 
 #[path = "support/agent.rs"]
 mod agent;
+#[path = "client/metrics.rs"]
+mod metrics;
+#[path = "client/operate.rs"]
+mod operate;
 mod support;
 
 use std::collections::BTreeMap;

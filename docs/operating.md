@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server, or as a client agent of servers: see "A client agent".
 
-The HTTP API does not have all of Consul's routes yet: `/v1/agent/reload`, `/v1/agent/join`, `/v1/agent/leave` and all below `/v1/event`, among others, answer 404. The services and checks of an agent are there, see "The services and checks of an agent".
+The HTTP API does not have all of Consul's routes yet: `/v1/agent/reload`, `/v1/operator/keyring` and all below `/v1/event`, among others, answer 404. The services and checks of an agent are there, see "The services and checks of an agent".
 
 ## A first cluster of three
 
@@ -39,7 +39,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, **with checks let the agent connect to any host and port that it reaches, and read the answers** (see "The services and checks of an agent"), and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, move the leadership and change autopilot's configuration; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, **with checks let the agent connect to any host and port that it reaches, and read the answers** (see "The services and checks of an agent"), and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, **let this agent leave its cluster and end (`/v1/agent/leave`), or join another one**, take failed members for gone, read its log as it is written, move the leadership, change autopilot's configuration and the feature gates of Consul agents; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes; with `recursors`, look up any other name too. On any other address it can also be used against third parties, see "DNS" below |
 | 8300, server RPC, on servers only | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
@@ -290,9 +290,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator raft`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked |
-| all other commands of Consul, such as `acl` or `join` | not there yet: they end with exit code 1 and what they wait for, as in `unsu join is not supported yet: it needs client agents and their routes`. Use the HTTP API |
+| all other commands of Consul, such as `acl` or `reload` | not there yet: they end with exit code 1 and what they wait for, as in `unsu reload is not supported yet: it needs ...`. Use the HTTP API |
 
 ### Address, TLS and token
 
@@ -349,6 +349,25 @@ More is under "Writes that fail" below.
 - **`snapshot decode` prints `hidden` in place of secrets**, and Consul prints them: private keys (also that of the Connect CA), tokens and passwords, the headers and the body of a check, what follows the `?` or `#` of a URL, or the whole of it if it has an `@`, and in a free text, such as the output of a check, all from the first URL on. In free maps, such as the metadata or the config of a proxy or a CA, only what has the name of a secret and any text with a PEM private key is hidden, and the arguments of a script (`ScriptArgs`) are shown as they are. **Read the output before you pass it on**: unsu cannot know a secret in the path of a URL (the address of a webhook, for one), in an address such as `user:password@tcp(host)/db`, or in a free text without a URL, and shows it. Of records of a type that unsu does not know it prints the size only. Nothing is printed of a file that is cut or damaged.
 - `maint -enable -reason=...` while the maintenance is on replaces the reason; the same holds for the HTTP API of an unsu agent. In Consul the first reason stays, though it says `Node maintenance is now enabled`.
 
+### Join, leave and the log
+
+- **`PUT /v1/agent/leave` ends the agent for everybody who may write to the API**, as in Consul, and nothing but a start brings it back. `block_endpoints = ["/v1/agent/leave", "/v1/agent/join", "/v1/agent/force-leave"]` closes the three. The answer comes once the agent is out of its cluster; it then ends with exit code 0, so a service manager that restarts only after a failure does not start it again.
+- `join`, `force-leave` with `?wan`: a bare one means yes, `0` and `false` mean no. In Consul it is the other way round; with `compat_mode = true` unsu does the same.
+- A `join` ends after 30 seconds with a 500, also if the name has more addresses that were not asked yet: join by an address that answers. Members that it found until then stay.
+- `force-leave` of a member that lives has no lasting effect, as the member answers that it is there. If it joined only a moment ago it can stay `leaving` (gossip.md §13.3, in Consul too): wait some seconds after a join, or ask again. After a `force-leave` of the last server that a client agent knows, the agent goes to another cluster in the same gossip pool, if there is one.
+- **`unsu monitor` does not hold up the agent.** Who reads too slowly gets a line that says how many are missing, and who takes nothing for 60 seconds is cut off. 16 can read at once, the next one gets a 429. Any level can be asked for, whatever the agent's own log shows. `?logjson=false` is text; in Consul any value means JSON.
+
+### Debug
+
+`unsu debug` writes the archive that `consul debug` writes, with the same files, but for this:
+
+- **Tokens, keys and passwords are `hidden` where their name says what they are**, by the rules of `snapshot decode`, in the JSON files and in the log, and so are all arguments of scripts. A line of the log, and any other text in the JSON files, ends at the first word that names one, and at the query of a URL; the lines after it are `hidden` up to the next one with a time and a level. unsu agents log none; an agent of Consul logs the tokens that it does not know. **Look into the archive before you pass it on**, all the more one of a Consul agent: what has no such name is kept, and so are names, addresses and the metadata of nodes.
+- There are no profiles: an unsu agent has none, and of a Consul agent `unsu debug` takes none, `enable_debug` or not. The warning about them is that of Consul.
+- It ends early if the agent ends, if the files would have more than 512 MiB, or if fewer than 64 MiB and the room for the archive are left on the disk. What is there is then in the archive, standard error says why, and the exit code is 1. After Ctrl-C, SIGTERM and SIGHUP, as when an SSH session ends, it is 0, as in Consul. With `nohup` it goes on. An answer that is refused, or that has too many values to be read safely (the members of more than some 30 000 nodes), is a warning, and its file is missing.
+- Nothing is overwritten, also if it appears during the run. If the archive cannot be made, as on a file system without hard links, the files stay and the error names their directory: `-archive=false` writes no archive. After a `kill -9` a directory `NAME.tar.gz.PID.part` is left; remove it.
+- `-since` is refused: it starts another program.
+- `ports.json` names the TCP ports of the agent that take a connection at the address that `-http-addr` names, and those that do not.
+
 ### Services and operator
 
 `unsu services` and `unsu operator` do what those of `consul` do, but for this:
@@ -362,6 +381,14 @@ More is under "Writes that fail" below.
 - After a lost answer to `remove-peer` or `transfer-leader` look at `unsu operator raft list-peers` before you try again. `Success` of `transfer-leader -id=ID` means that this server leads.
 - `services register`, `services deregister`, `remove-peer`, `snapshot restore`, `kv put`, `kv delete` and `kv import` fail if the answer is not that of an agent, as that of a gateway or of a wrong address. Consul takes any 200 for a success.
 - `autopilot set-config` and `get-config` fail if the server leaves a field out, and name it. `set-config` writes all fields back, so a missing one would become 0.
+
+**Feature gates.** `unsu operator feature list` shows the two gates of Consul 2.1, `set NAME enabled` changes one. unsu does nothing by them: they are for Consul agents in the cluster. Flags of `set` may stand behind its arguments, as in Consul.
+
+- **First update all servers, then set a gate.** An older unsu server skips that entry of the Raft log without a word, and then it has another state for good. So the leader answers 503 `no feature gate can be set now: ...` unless each server of the datacenter says in its tag `unsu_log` that it can apply the entry, also one that is down or has only just joined. Different builds beside each other are no hindrance as long as all can. A server of Consul in the same gossip pool has no such tag and blocks it too. A server that is gone for good does so until `force-leave`. A change of these counts after about 2 s.
+- **Once a gate is set, no server may run an older version of unsu:** not a new one, and not one that was down and comes back. Nothing keeps it out: it joins, and the leader logs an error that names it. It then has another state if it skipped such an entry, and nobody sees the difference. Take it out with `operator raft remove-peer`, remove its data directory, and start it with the version of the others.
+- A snapshot takes the gates along, to Consul 2.1 and from it.
+
+**Usage.** `unsu operator usage instances` counts nodes, services and their instances. Any server answers from its own state; with `?consistent` the leader does, where a follower of Consul answers 500. `-all-datacenters` shows one datacenter, as unsu has no more yet. `Billable` are all instances but `consul`, proxies and gateways; unsu costs nothing.
 
 ### Locks
 
@@ -732,6 +759,25 @@ unsu does not need the memory for its unpacked snapshot, only the time to read i
 | 90 000 checks on a node with the largest fields allowed | 112 MiB | 8.9 GiB | 14.6 s | 167 MiB |
 
 `zcat raft/snapshots/<number>.snap | wc -c` in the data directory gives the unpacked size; the file with the highest number is the last snapshot. On disk snapshots stay compressed, the last two of them.
+
+## Metrics
+
+`/v1/agent/metrics` has the form of Consul, but four names only for now:
+
+| Name | What it is |
+|---|---|
+| `consul.HOST.runtime.alloc_bytes` (gauge) | **the resident memory of the process**, as `ps` shows it. In Consul it is what Go has allocated, which is less: an alert on that figure needs another threshold |
+| `consul.HOST.memberlist.node.instances` (gauge) | the members of each gossip pool, by `network` and `node_state` |
+| `consul.client.rpc` (counter) | the requests of this agent to a server |
+| `consul.api.http` (sample) | the milliseconds until the HTTP API had an answer, by `method` and `path`. A path ends where a name begins: `v1_kv_` is all keys |
+
+`HOST` is the name of the host, not that of the node; `telemetry { disable_hostname = true }` takes it out. Shown is the last interval of 10 seconds that is over. `/v1/agent/metrics/stream` gives each interval as it ends, to 16 readers at most.
+
+Prometheus can read `/v1/agent/metrics?format=prometheus` once `prometheus_retention_time` is above 0. The value itself has no effect: unsu keeps each figure until it ends. Summaries have `_sum` and `_count`, but no quantiles. All other keys of `telemetry` are accepted without an effect, and the log of the start names them.
+
+## The log file
+
+The directory of `log_file` should belong to the user of the agent alone: who else may write there can take the log away or put another file in its place.
 
 ## Changes to the config need a restart
 

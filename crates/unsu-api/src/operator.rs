@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use unsu_structs::{RaftConfigurationResponse, TransferLeaderResponse};
 
-use crate::client::{ANSWER, Body, dc, or_empty};
+use crate::client::{ANSWER, Body, dc, or_empty, segment};
 use crate::{Client, Error, Query};
 
 /// The configuration of autopilot. The type in `unsu-structs` is that of the RPC, where a duration is
@@ -105,6 +105,58 @@ pub struct AutopilotServer {
     pub node_type: String,
 }
 
+/// A feature gate, its fields in the order of the server's JSON.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, rename_all = "PascalCase")]
+#[expect(
+    missing_docs,
+    clippy::struct_excessive_bools,
+    reason = "the names of the JSON say it all"
+)]
+pub struct FeatureGate {
+    pub name: String,
+    pub stage: String,
+    pub min_version: String,
+    pub default_enabled: bool,
+    pub before_minimum_version: String,
+    pub description: String,
+    pub owner: String,
+    /// What an operator has set.
+    pub desired_enabled: bool,
+    /// What counts.
+    pub effective_enabled: bool,
+    pub eligible: bool,
+    pub source: String,
+    pub reason: String,
+    /// The `cas` of the next write; the same for all gates.
+    pub policy_index: u64,
+    pub status_index: u64,
+}
+
+/// What a write to a feature gate did.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct FeatureGateSet {
+    /// `false`: somebody else wrote since `cas`.
+    pub applied: bool,
+    /// The gate as it stands now.
+    pub feature: FeatureGate,
+}
+
+/// What is registered in one datacenter, counted.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+#[expect(missing_docs, reason = "the names of the JSON say it all")]
+pub struct ServiceUsage {
+    pub services: i64,
+    pub service_instances: i64,
+    /// By kind.
+    #[serde(deserialize_with = "or_empty")]
+    pub connect_service_instances: BTreeMap<String, i64>,
+    pub billable_service_instances: i64,
+    pub nodes: i64,
+}
+
 /// How a server is named that is to leave the Raft configuration.
 #[derive(Clone, Copy, Debug)]
 pub enum RaftPeer<'a> {
@@ -149,6 +201,64 @@ impl Client {
     pub async fn autopilot_state(&self, query: &Query) -> Result<AutopilotState, Error> {
         let answer = self.get("/v1/operator/autopilot/state", Vec::new(), query);
         answer.await?.json().await
+    }
+
+    /// What is registered in the datacenter of the agent, or with `global` in each, by its name.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn operator_usage(
+        &self,
+        global: bool,
+        query: &Query,
+    ) -> Result<BTreeMap<String, ServiceUsage>, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Usage {
+            #[serde(deserialize_with = "or_empty")]
+            usage: BTreeMap<String, ServiceUsage>,
+        }
+        let global = global.then(|| ("global", String::new()));
+        let answer = self.get("/v1/operator/usage", global.into_iter().collect(), query);
+        let usage: Usage = answer.await?.json().await?;
+        Ok(usage.usage)
+    }
+
+    /// The feature gates.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn feature_gates(&self, query: &Query) -> Result<Vec<FeatureGate>, Error> {
+        let answer = self.get("/v1/operator/features", Vec::new(), query);
+        answer.await?.json().await
+    }
+
+    /// The feature gate `name`.
+    ///
+    /// # Errors
+    /// Any of [`Error`].
+    pub async fn feature_gate(&self, name: &str, query: &Query) -> Result<FeatureGate, Error> {
+        let path = format!("/v1/operator/feature/{}", segment(name)?);
+        let answer = self.get(&path, Vec::new(), query);
+        answer.await?.json().await
+    }
+
+    /// Sets the feature gate `name`, if its policy index is still `cas`; 0 is for any.
+    ///
+    /// # Errors
+    /// Any of [`Error`]; look at [`Error::may_have_been_done`].
+    pub async fn feature_gate_set(
+        &self,
+        name: &str,
+        enabled: bool,
+        cas: u64,
+        datacenter: Option<&str>,
+    ) -> Result<FeatureGateSet, Error> {
+        let path = format!("/v1/operator/feature/{}", segment(name)?);
+        let mut query = dc(datacenter);
+        query.extend((cas > 0).then(|| ("cas", cas.to_string())));
+        let body = Body::json(&serde_json::json!({ "Enabled": enabled }))?;
+        self.put(&path, query, body).await?.json().await
     }
 
     /// The servers in the Raft configuration.

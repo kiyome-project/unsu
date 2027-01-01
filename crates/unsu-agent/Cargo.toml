@@ -33,6 +33,7 @@ unsu-rpc.workspace = true
 unsu-server.workspace = true
 unsu-state.workspace = true
 unsu-structs.workspace = true
+unsu-telemetry.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

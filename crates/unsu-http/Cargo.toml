@@ -31,6 +31,7 @@ unsu-rpc.workspace = true
 unsu-server.workspace = true
 unsu-structs.workspace = true
 unsu-sys.workspace = true
+unsu-telemetry.workspace = true
 
 [dev-dependencies]
 kiyome-xtask.workspace = true

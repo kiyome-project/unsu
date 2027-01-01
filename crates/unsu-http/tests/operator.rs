@@ -9,8 +9,8 @@ use std::time::Duration;
 use axum::Router;
 use common::support::{self, Cluster, NodeOpts, addr, node_id, wait_until};
 use common::{
-    Answer, Host, assert_answer, assert_steps, cut, get, on_server, on_three, recorded, request,
-    same, send, send_body,
+    Answer, Host, assert_answer, assert_steps, cut, get, on_server, on_three, recorded, register,
+    request, same, send, send_body,
 };
 use regex::Regex;
 use serde_json::{Value, json};
@@ -644,5 +644,122 @@ fn parameters_as_recorded() {
         assert_eq!(got, refused(500, no_server));
         let got = ask(&app, "POST", &format!("{TRANSFER}?id=%20")).await;
         assert_eq!(got, refused(500, "Could not find address for server id  "));
+    });
+}
+
+/// The requests to `operator/usage`, `features`, `feature` and `utilization` that `who` was sent.
+fn sent(who: &str) -> Vec<Recorded> {
+    const LOG: &str = include_str!("../../../fixtures/server/m13/logs/e2routes-1.txt");
+    let line = Regex::new(
+        r"(?m)^ *[0-9.]+ (s1|c1): (\w+) (/v1/operator/(?:usage|features?|utilization)\S*)(.*?) -> (\d+) (\{.*?\}); [0-9.]+ s; '(.*)'$",
+    );
+    let all = line.unwrap();
+    let all = all.captures_iter(LOG).filter(|c| &c[1] == who);
+    all.map(|c| Recorded {
+        method: c[2].into(),
+        path: c[3].into(),
+        sent: c[4].trim().trim_matches('"').into(),
+        status: c[5].parse().unwrap(),
+        headers: serde_json::from_str(&c[6]).unwrap(),
+        // The recorder cut a long one.
+        body: c[7]
+            .split_once('\u{2026}')
+            .map_or(&c[7], |(start, _)| start)
+            .into(),
+    })
+    .collect()
+}
+
+struct Recorded {
+    method: String,
+    path: String,
+    sent: String,
+    status: u16,
+    headers: Value,
+    body: String,
+}
+
+/// `text` without the numbers that differ from run to run.
+fn without_indexes(text: &str) -> String {
+    let index = Regex::new(r#""(PolicyIndex|StatusIndex|Index|LastContact)":\d*"#).unwrap();
+    index.replace_all(text, "$1").into_owned()
+}
+
+// req: API-001, CLI-001
+#[test]
+fn usage_and_gates_as_recorded() {
+    on_nodes(1, async |c, leader, host| {
+        for node in ["c1", "c2", "c3"] {
+            register(
+                &host.server,
+                json!({ "Node": node, "Address": "192.0.2.9" }),
+            )
+            .await;
+        }
+        let reader = host.server.reader();
+        // With its own, which has the service `consul`.
+        let four = || {
+            let now = reader.snapshot();
+            (now.nodes().count(), now.instances().count()) == (4, 1)
+        };
+        wait_until("four nodes", four).await.unwrap();
+        let client = Host::client(&c, leader, &[leader], "datacenter = \"unsu-ref\"\n");
+        let apps = [("s1", host.app.clone()), ("c1", client.app)];
+        let index = Regex::new("cas=(25|30)$").unwrap();
+        let cut = Regex::new(r#","[^":]*$"#).unwrap();
+        for (who, app) in apps {
+            let all = sent(who);
+            assert_eq!(all.len(), 30, "{who}");
+            for r in all {
+                let what = format!("{who} {} {} {}", r.method, r.path, r.sent);
+                // The index of that run.
+                let now = get(&host.app, "/v1/operator/features").await.index();
+                let path = index.replace(&r.path, format!("cas={now}"));
+                let got = send_body(&app, &r.method, &path, r.sent.clone()).await;
+                assert_eq!(got.status.as_u16(), r.status, "{what}: {}", got.text());
+                for (name, want) in r.headers.as_object().unwrap() {
+                    let got = got.header(name);
+                    match &**name {
+                        // Of the recorder.
+                        "Connection" => {}
+                        "X-Consul-Index" | "X-Consul-Lastcontact" => {
+                            assert!(got.is_some(), "{what}: {name}");
+                        }
+                        _ => assert_eq!(got, want.as_str(), "{what}: {name}"),
+                    }
+                }
+                let has = |name: &str| r.headers.get(name).is_some();
+                for name in ["X-Consul-Index", "X-Consul-Effective-Consistency", "Allow"] {
+                    assert_eq!(got.header(name).is_some(), has(name), "{what}: {name}");
+                }
+                let text = without_indexes(got.text());
+                let text = text.replace("unsu-ref", "dc1");
+                let want = without_indexes(&r.body);
+                // Of a cut body only the last, half key is open.
+                let want = cut.replace(&want, "");
+                assert!(text.starts_with(&*want), "{what}:\n{text}\n{want}");
+                let whole = !r.body.starts_with("{\"Applied");
+                assert!(!whole || text == want, "{what}:\n{text}\n{want}");
+            }
+        }
+    });
+}
+
+// req: API-001
+#[test]
+fn a_gate_beside_an_older_server_is_a_503() {
+    on_three("", async |t| {
+        // Servers without gossip: nobody knows the version of the others.
+        let path = "/v1/operator/feature/localized-dns";
+        for (app, prefix) in [
+            (&t.leader.app, ""),
+            (&t.follower.app, "rpc error making call: "),
+        ] {
+            let got = send_body(app, "PUT", path, "{\"Enabled\":true}").await;
+            assert_eq!(got.status.as_u16(), 503);
+            let want = format!("{prefix}{}", unsu_rpc::GATES_NEED_ALL);
+            assert_eq!(got.text(), want);
+            assert_eq!(got.header("x-consul-index"), None);
+        }
     });
 }

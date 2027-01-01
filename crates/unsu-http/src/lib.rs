@@ -9,6 +9,7 @@ mod conventions;
 mod debug_config;
 mod decode;
 mod guard;
+mod operate;
 mod params;
 mod read;
 mod routes;
@@ -19,6 +20,7 @@ mod support;
 
 #[cfg(fuzzing)]
 pub use decode::fuzzing;
+pub use operate::{Feed, Operate, Refused};
 pub use serve::{HttpServer, Listener};
 
 use std::net::SocketAddr;
@@ -47,6 +49,7 @@ pub struct Api {
     cache: Option<Cache>,
     config: Arc<Config>,
     gossip: Gossip,
+    operate: Option<Arc<dyn Operate>>,
     stopping: CancellationToken,
 }
 
@@ -60,6 +63,7 @@ impl Api {
             cache: None,
             config,
             gossip,
+            operate: None,
             stopping: CancellationToken::new(),
         }
     }
@@ -69,6 +73,15 @@ impl Api {
     pub fn with_own(self, own: unsu_agent::Agent) -> Self {
         Self {
             own: Some(own),
+            ..self
+        }
+    }
+
+    /// With what the process of the agent does; without it the routes for that are a 500.
+    #[must_use]
+    pub fn with_operate(self, operate: Arc<dyn Operate>) -> Self {
+        Self {
+            operate: Some(operate),
             ..self
         }
     }
@@ -597,7 +610,10 @@ mod tests {
                 |s: &&str| s.starts_with('/') && *s != "/" && !s.contains("__private__axum");
             let paths: Vec<_> = routes.split('"').filter(is_route).collect();
             for known in [
+                "/v1/agent/force-leave/{*rest}",
                 "/v1/agent/host",
+                "/v1/agent/join/{*rest}",
+                "/v1/agent/leave",
                 "/v1/agent/members",
                 "/v1/agent/self",
                 "/v1/internal/service-virtual-ip",
@@ -616,7 +632,10 @@ mod tests {
                 let config = config(&c.dir(1), "", &format!("http_config {{ {hcl} }}"));
                 let request = Request::builder().method(method).uri(path).extension(conn);
                 let request = request.header("host", "localhost").body(Body::empty());
-                let app = router(Api::new(c.server(1).unwrap(), config, Gossip::default()));
+                let api = Api::new(c.server(1).unwrap(), config, Gossip::default());
+                // An answer without an end has one then.
+                api.stopping().cancel();
+                let app = router(api);
                 let (parts, body) = app.oneshot(request.unwrap()).await.unwrap().into_parts();
                 let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
                 // An archive is no text.
@@ -633,6 +652,11 @@ mod tests {
             for path in paths {
                 let path = path.replace("{*rest}", "x");
                 assert!(!path.contains('{'), "{path}");
+                // Only the way to a route, which is asked itself.
+                if ["/v1/agent/force-leave", "/v1/agent/join"].contains(&&*path) {
+                    assert_eq!(ask("", "PUT", &path).await.0, 307, "{path}");
+                    continue;
+                }
                 let (status, _, allow) = ask(restrict, "OPTIONS", &path).await;
                 assert_eq!(status, 200, "{path}");
                 let allow = allow.unwrap();

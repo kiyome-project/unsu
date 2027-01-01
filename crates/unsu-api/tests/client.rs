@@ -340,7 +340,7 @@ async fn an_error_body_is_cut_and_escaped() {
         }
     }
     assert_eq!(bodies[0], "x".repeat(4096));
-    assert_eq!(bodies[1], "a\\x1b[2Jb\\nc");
+    assert_eq!(bodies[1], "a\\x1b[2Jb\nc");
     assert_eq!(bodies[2], "ä".repeat(2048));
     assert_eq!(bodies[3], "you sent <redacted>, <redacted>, <redacted>");
 

@@ -154,7 +154,7 @@ fn of<T: DeserializeOwned + Serialize>(record: Record<'_>) -> Result<Value, Faul
 /// What makes a name one of a secret wherever it stands in it, and [`ENDS`] at its end; see
 /// [`is_secret`]. To hide too much does no harm.
 // ruling: M13-Q11, M13-Q11a
-const WORDS: [&str; 20] = [
+const WORDS: [&str; 21] = [
     "token",
     "secret",
     "password",
@@ -168,6 +168,7 @@ const WORDS: [&str; 20] = [
     "accesskey",
     "apikey",
     "clientkey",
+    "encryptkey",
     "encryptionkey",
     "gossipkey",
     "hmackey",
@@ -181,7 +182,7 @@ const ENDS: [&str; 4] = ["pass", "pwd", "pw", "psk"];
 
 /// Whether all below `name` is hidden. The headers and the body of a check can hold a token under any
 /// name; `Data` is a part of a write that was too large for one entry of the log.
-fn is_secret(name: &str) -> bool {
+pub(crate) fn is_secret(name: &str) -> bool {
     let plain = name.chars().filter(|c| c.is_alphanumeric());
     let plain = plain.collect::<String>().to_lowercase();
     matches!(name, "Header" | "Body" | "Data")
@@ -190,14 +191,14 @@ fn is_secret(name: &str) -> bool {
 }
 
 /// Whether `text` holds a private key as PEM, also within another form such as JSON.
-fn has_key(text: &str) -> bool {
+pub(crate) fn has_key(text: &str) -> bool {
     text.contains("PRIVATE KEY")
 }
 
-const HIDDEN: &str = "hidden";
+pub(crate) const HIDDEN: &str = "hidden";
 
 /// Hides the secrets in `value`, and all of it if it is `secret` itself.
-fn hide(value: &mut Value, secret: bool) {
+pub(crate) fn hide(value: &mut Value, secret: bool) {
     match value {
         Value::String(text) if (secret && !text.is_empty()) || has_key(text) => {
             HIDDEN.clone_into(text);

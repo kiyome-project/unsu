@@ -15,9 +15,9 @@ use unsu_state::{Reader, Snapshot, Store, Write, changes, write};
 use crate::size::{SavedSize, saved_size, size_after};
 use crate::snapshot::{DEFAULT_RESTORE_LIMITS, RestoreLimits, STATE_CEILING, relief, write_limit};
 use unsu_structs::{
-    AutopilotSetConfigRequest, Coordinates, DeregisterRequest, HealthCheck, KVSRequest,
-    NodeService, PreparedQueryRequest, RegisterRequest, SessionRequest, SystemMetadataRequest,
-    TombstoneRequest, TxnOp, TxnRequest, TxnResponse,
+    AutopilotSetConfigRequest, Coordinates, DeregisterRequest, FeatureGateStateRequest,
+    HealthCheck, KVSRequest, NodeService, PreparedQueryRequest, RegisterRequest, SessionRequest,
+    SystemMetadataRequest, TombstoneRequest, TxnOp, TxnRequest, TxnResponse,
 };
 
 /// The bit a Raft entry's first byte carries to say "skip me if the type is unknown".
@@ -116,9 +116,12 @@ pub enum MessageType {
     Resource = 42,
     /// Type 43.
     UpdateVirtualIp = 43,
+    /// Type 45, not in v1.16.1 (`agent-operations.md` §11.3): in the log with
+    /// [`IGNORE_UNKNOWN_FLAG`].
+    FeatureGates = 45,
 }
 
-/// Every type, indexed by ID.
+/// Every type of v1.16.1, indexed by ID.
 const ALL: [MessageType; 44] = [
     M::Register,
     M::Deregister,
@@ -166,10 +169,19 @@ const ALL: [MessageType; 44] = [
     M::UpdateVirtualIp,
 ];
 
+/// What of the log a server of this build applies: one more with each type that it did not apply
+/// before, which then gets the new number in [`MessageType::since`]. A server tells it to the others,
+/// and the leader writes no entry of a newer type while one of them has a lower number (ruling
+/// M13-Q16a): with [`IGNORE_UNKNOWN_FLAG`] that one would skip it, and have another state for good.
+pub const LOG_VERSION: u32 = 1;
+
 impl MessageType {
     /// The type with this ID, if the table has it.
     #[must_use]
     pub fn from_id(id: u8) -> Option<Self> {
+        if id == M::FeatureGates.id() {
+            return Some(M::FeatureGates);
+        }
         ALL.get(usize::from(id)).copied()
     }
 
@@ -177,6 +189,16 @@ impl MessageType {
     #[must_use]
     pub fn id(self) -> u8 {
         self as u8
+    }
+
+    /// The [`LOG_VERSION`] from which on a server applies this type; 0 for those that each has applied
+    /// since there is the number, and for those that none applies.
+    #[must_use]
+    pub fn since(self) -> u32 {
+        match self {
+            M::FeatureGates => 1,
+            _ => 0,
+        }
     }
 }
 
@@ -191,7 +213,7 @@ pub enum Applied {
     /// Nothing to answer (registrations, tombstones, coordinates, metadata,
     /// the no-op checkpoint, a skipped unknown type).
     None,
-    /// A KV or autopilot answer.
+    /// The answer to a KV operation or to a change of autopilot or the feature gates.
     Bool(bool),
     /// A created session or prepared query ID (empty for a destroy or delete).
     Id(String),
@@ -405,7 +427,8 @@ impl Fsm {
             | M::PreparedQuery
             | M::Txn
             | M::Autopilot
-            | M::SystemMetadata => {}
+            | M::SystemMetadata
+            | M::FeatureGates => {}
             M::RaftLogVerifierCheckpoint => return Ok(Applied::None),
             _ => return Err(ApplyError::Unsupported(kind)),
         }
@@ -529,6 +552,11 @@ fn run(kind: MessageType, w: &mut Write<'_>, body: &[u8]) -> Result<(Applied, Cl
             let req = decode::<SystemMetadataRequest>(kind, body)?;
             let applied = done(w.system_metadata_apply(&req), |()| Applied::None);
             (applied, Class::Writes)
+        }
+        M::FeatureGates => {
+            let req = decode::<FeatureGateStateRequest>(kind, body)?;
+            // ruling: M13-Q16: as autopilot's configuration, which is of bounded size too.
+            (Applied::Bool(w.feature_gates_apply(&req)), Class::Upkeep)
         }
         _ => return Err(ApplyError::Unsupported(kind)),
     })

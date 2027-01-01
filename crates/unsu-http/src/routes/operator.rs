@@ -1,5 +1,8 @@
-//! `/v1/operator/*` (http-api.md §7.3, §7.4, §9.14, §9.18, §9.26). None of the answers has index
-//! headers.
+//! `/v1/operator/*` (http-api.md §7.3, §7.4, §9.14, §9.18, §9.26). None of the answers here has
+//! index headers.
+
+mod feature;
+mod usage;
 
 use axum::extract::State;
 use axum::http::{Method, StatusCode};
@@ -60,6 +63,8 @@ pub(super) fn router() -> Router<Api> {
         ))
         .merge(route("/v1/operator/autopilot/health", GET, get(health)))
         .merge(route("/v1/operator/autopilot/state", GET, get(state)))
+        .merge(feature::router())
+        .merge(usage::router())
 }
 
 /// The reply to a read, which checks the parameters of every read (http-api.md §9.18).

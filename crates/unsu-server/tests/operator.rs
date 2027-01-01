@@ -1,7 +1,7 @@
 //! `Operator.RaftGetConfiguration`, `RaftRemovePeerByID`, `RaftRemovePeerByAddress`,
-//! `AutopilotGetConfiguration`, `AutopilotSetConfiguration` and `FeatureGateGet` on three
-//! servers (`rpc.md` §5.1, §9.12, §9.13, §9.16 n, §9.17 p, q; `http-api.md` §7.3, §7.4; rulings
-//! M4c-Q27, Q40, Q97 to Q99). `ServerHealth` and `AutopilotState` are in `tests/autopilot.rs`.
+//! `AutopilotGetConfiguration`, `AutopilotSetConfiguration`, `FeatureGateGet`, `FeatureGateSet` and
+//! `Usage` on three servers (`rpc.md` §5.1, §9.12, §9.13, §9.16 n, §9.17 p, q; `http-api.md` §7.3,
+//! §7.4; `agent-operations.md` §11; rulings M4c-Q27, Q40, Q97 to Q99, M13-Q16, Q17). `ServerHealth` and `AutopilotState` are in `tests/autopilot.rs`.
 
 #![allow(
     clippy::unwrap_used,
@@ -17,14 +17,19 @@ use std::time::Duration;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use serde::de::DeserializeOwned;
 use support::{
-    Cluster, Opts, Raw, Result, TICK, addr, enc, heal, host, isolate, node_id, raw, rpc, sim,
-    wait_until,
+    Cluster, NodeOpts, Opts, Raw, Result, TICK, addr, enc, heal, host, isolate, node_id, raw, rpc,
+    sim, wait_until,
 };
 use tokio::time::Instant;
+use unsu_rpc::GATES_NEED_ALL;
+use unsu_server::LOG_TAG;
+use unsu_state::FeatureGates;
 use unsu_structs::{
     AutopilotConfig, AutopilotSetConfigRequest, DCSpecificRequest, DirEntry, FeatureGate,
-    FeatureGateGetRequest, FeatureGateGetResponse, RaftConfigurationResponse,
-    RaftRemovePeerRequest, SystemMetadataEntry, SystemMetadataRequest, TxnKVOp, TxnOp, TxnRequest,
+    FeatureGateGetRequest, FeatureGateGetResponse, FeatureGateSetRequest, FeatureGateSetResponse,
+    NodeService, RaftConfigurationResponse, RaftRemovePeerRequest, RegisterRequest, ServiceConnect,
+    ServiceUsage, SystemMetadataEntry, SystemMetadataRequest, TxnKVOp, TxnOp, TxnRequest,
+    UsageRequest, UsageResponse,
 };
 
 /// rpc.md §9.4: the follower's one prefix.
@@ -856,6 +861,430 @@ fn feature_gate_get_blocks_on_its_index() {
             "{took:?}"
         );
         assert_eq!(reply?, feature_reply(gates_index(&c, leader)));
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+const DNS: &str = "localized-dns";
+
+fn set_gate(name: &str, enabled: bool, cas: u64) -> Vec<u8> {
+    enc(&FeatureGateSetRequest {
+        name: name.into(),
+        enabled,
+        expected_policy_index: cas,
+        ..FeatureGateSetRequest::default()
+    })
+}
+
+/// Sets `localized-dns` through host `i`.
+async fn set(i: usize, enabled: bool, cas: u64) -> FeatureGateSetResponse {
+    let body = set_gate(DNS, enabled, cas);
+    de(&rpc(&addr(i), "Operator.FeatureGateSet", &body)
+        .await
+        .unwrap())
+}
+
+/// The gates of host `i`'s leader, by the order of `rpc.md` §9.13, and the index.
+async fn shown(i: usize) -> (Vec<FeatureGate>, u64) {
+    let reply = rpc(&addr(i), "Operator.FeatureGateGet", &feature_get(0, 0)).await;
+    let reply: FeatureGateGetResponse = de(&reply.unwrap());
+    assert!(!reply.uninitialized);
+    (reply.features.unwrap(), reply.index)
+}
+
+/// Runs `test` on one server, where a set needs no gossip.
+fn alone<T: Future<Output = Result> + 'static>(test: impl FnOnce(Cluster) -> T + 'static) {
+    let mut sim = sim(60);
+    let opts = Opts {
+        // For `purge`.
+        hcl: "raft_snapshot_threshold = 10\nraft_trailing_logs = 0".into(),
+        ..Opts::default()
+    };
+    let c = Cluster::start(&mut sim, 1, &opts);
+    let driver = c.clone();
+    sim.client("test", async move {
+        up(&c).await?;
+        test(c).await
+    });
+    driver.run(&mut sim);
+}
+
+// req: WIRE-001, FSM-1
+#[test]
+fn a_gate_is_set_and_unset() {
+    alone(async |_| {
+        let (before, index) = shown(1).await;
+        let got = set(1, true, 0).await;
+        // agent-operations.md §11.2
+        let now = got.feature.policy_index;
+        assert!(got.applied && now > index);
+        let want = FeatureGate {
+            desired_enabled: true,
+            effective_enabled: true,
+            source: "operator".into(),
+            reason: "operator-enabled".into(),
+            policy_index: now,
+            status_index: now,
+            ..before[1].clone()
+        };
+        assert_eq!(got.feature, want);
+        // One index for all.
+        let other = FeatureGate {
+            policy_index: now,
+            status_index: now,
+            ..before[0].clone()
+        };
+        assert_eq!(shown(1).await, (vec![other.clone(), want], now));
+
+        let got = set(1, false, now).await;
+        assert!(got.applied && got.feature.policy_index > now);
+        assert!(!got.feature.desired_enabled && !got.feature.effective_enabled);
+        assert_eq!(got.feature.reason, "operator-disabled");
+        assert_eq!(got.feature.source, "operator");
+        assert_eq!(shown(1).await.0[0].source, "registry-default");
+        // A gate alone.
+        let body = enc(&FeatureGateGetRequest {
+            name: DNS.into(),
+            ..FeatureGateGetRequest::default()
+        });
+        let one: FeatureGateGetResponse =
+            de(&rpc(&addr(1), "Operator.FeatureGateGet", &body).await?);
+        assert_eq!(one.features, Some(vec![got.feature]));
+        Ok(())
+    });
+}
+
+// req: WIRE-001
+#[test]
+fn cas_0_always_sets() {
+    alone(async |_| {
+        let first = set(1, true, 0).await.feature.policy_index;
+        let second = set(1, false, 0).await;
+        assert!(second.applied && second.feature.policy_index > first);
+        // A stale index is no error: the gate as it stands.
+        for stale in [1, first] {
+            let got = set(1, true, stale).await;
+            assert!(!got.applied);
+            assert_eq!(got.feature, second.feature);
+        }
+        Ok(())
+    });
+}
+
+// req: WIRE-001
+#[test]
+fn the_same_value_writes_nothing() {
+    alone(async |c| {
+        // The default is not yet what an operator has set.
+        let first = set(1, false, 0).await;
+        assert_eq!(first.feature.source, "operator");
+        let last = last_log(&c, 1);
+        for cas in [0, first.feature.policy_index] {
+            assert_eq!(set(1, false, cas).await, first);
+        }
+        // Not with an old index.
+        assert!(!set(1, false, 1).await.applied);
+        assert_eq!(last_log(&c, 1), last);
+        Ok(())
+    });
+}
+
+// req: FSM-1
+#[test]
+fn defaults_write_nothing() {
+    alone(async |c| {
+        shown(1).await;
+        let (gates, index) = c.server(1).unwrap().reader().snapshot().feature_gates();
+        assert_eq!((gates, index), (FeatureGates::default(), 0));
+        // What is shown without one is its index for `cas`.
+        assert!(!set(1, true, 2).await.applied);
+        assert!(set(1, true, 1).await.applied);
+        Ok(())
+    });
+}
+
+// req: WIRE-001
+#[test]
+fn two_sets_with_one_cas() {
+    alone(async |_| {
+        let at = set(1, true, 0).await.feature.policy_index;
+        let (a, b) = tokio::join!(set(1, false, at), set(1, false, at));
+        // Where the second comes late it finds its value set, but another index.
+        assert!(a.applied != b.applied, "{a:?} {b:?}");
+        Ok(())
+    });
+}
+
+// req: WIRE-004, FSM-3
+#[test]
+fn a_blocking_gate_read_wakes() {
+    alone(async |_| {
+        let (_, index) = shown(1).await;
+        let start = Instant::now();
+        let waits = tokio::spawn(async move {
+            let body = feature_get(index, 30 * SECOND);
+            rpc(&addr(1), "Operator.FeatureGateGet", &body).await
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!waits.is_finished());
+        let now = set(1, true, 0).await.feature.policy_index;
+        let reply: FeatureGateGetResponse = de(&waits.await??);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(reply.index, now);
+        assert!(reply.features.unwrap()[1].effective_enabled);
+        Ok(())
+    });
+}
+
+// req: FSM-3
+#[test]
+fn a_gate_survives_snapshot_and_restart() {
+    alone(async |c| {
+        let feature = set(1, true, 0).await.feature;
+        c.purge(&[1]).await?;
+        c.crash(1);
+        wait_until("crash", || c.running().is_empty()).await?;
+        c.restart(1);
+        c.started().await?;
+        c.wait_leader(&[1]).await?;
+        let (gates, index) = shown(1).await;
+        assert_eq!(gates[1], feature);
+        assert_eq!(index, feature.policy_index);
+        Ok(())
+    });
+}
+
+fn nodes() -> NodeOpts {
+    NodeOpts {
+        n: 3,
+        ..NodeOpts::default()
+    }
+}
+
+// req: FSM-1, FSM-2
+#[test]
+fn a_gate_is_not_set_beside_an_older_server() {
+    let logs = support::capture::Logs::default();
+    let guard = tracing::subscriber::set_default(logs.clone());
+    let mut sim = sim(120);
+    let c = Cluster::start_nodes(&mut sim, &nodes());
+    let driver = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        // Until the health loop has seen them all.
+        let body = set_gate(DNS, true, 0);
+        let mut done = Err(CallError::Timeout);
+        for _ in 0..100 {
+            done = rpc(&addr(followers[1]), "Operator.FeatureGateSet", &body).await;
+            if done.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let at = de::<FeatureGateSetResponse>(&done?).feature.policy_index;
+
+        let pool = c.node(followers[0]).unwrap();
+        let mine = pool.membership().lan().local_member().tags;
+        for older in [None, Some("0")] {
+            let mut tags = mine.clone();
+            tags.remove(LOG_TAG);
+            tags.extend(older.map(|v| (LOG_TAG.to_owned(), v.to_owned())));
+            pool.membership().lan().set_tags(tags).await?;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let body = set_gate(DNS, false, 0);
+            for (i, prefix) in [(leader, ""), (followers[1], PREFIX)] {
+                let text = refused(i, "Operator.FeatureGateSet", &body).await;
+                assert_eq!(text, format!("{prefix}{GATES_NEED_ALL}"));
+            }
+            // What writes nothing is answered.
+            assert!(set(leader, true, 0).await.applied);
+            assert!(!set(leader, false, 1).await.applied);
+            assert_eq!(shown(leader).await.1, at);
+        }
+        // Once, by the leader alone: the tags were changed twice without one between that is right.
+        assert_eq!(logs.count(tracing::Level::ERROR, "older unsu"), 1);
+        // Another build that applies the same log is none.
+        let mut tags = mine.clone();
+        tags.insert("build".into(), "2.1.1:12345678".into());
+        tags.insert("unsu".into(), "0.1.1".into());
+        pool.membership().lan().set_tags(tags).await?;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(set(leader, false, at).await.applied);
+        // All have the same, by the same entry.
+        let all = c.converged(&c.all()).await?;
+        assert!(!all.feature_gates().0.policy.settings.unwrap()[DNS].enabled);
+
+        // Its sockets go on its own host.
+        drop(pool);
+        // One that is gone has said nothing since, but its version is known.
+        c.crash(followers[0]);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert!(set(leader, true, 0).await.applied);
+        Ok(())
+    });
+    driver.run(&mut sim);
+    drop(guard);
+}
+
+// req: WIRE-001
+#[test]
+fn an_unknown_gate_is_named() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        for (i, prefix) in [(leader, ""), (followers[0], PREFIX)] {
+            let want = format!("{prefix}unknown feature gate \"nope\"");
+            let body = set_gate("nope", true, 0);
+            assert_eq!(refused(i, "Operator.FeatureGateSet", &body).await, want);
+            let body = enc(&FeatureGateGetRequest {
+                name: "nope".into(),
+                // It does not wait.
+                min_query_index: 1,
+                ..FeatureGateGetRequest::default()
+            });
+            assert_eq!(refused(i, "Operator.FeatureGateGet", &body).await, want);
+        }
+        // Without gossip nobody knows the version of the others.
+        let body = set_gate(DNS, true, 0);
+        let text = refused(leader, "Operator.FeatureGateSet", &body).await;
+        assert_eq!(text, GATES_NEED_ALL);
+        Ok(())
+    });
+    sim.run().unwrap();
+}
+
+/// What host `i` answers, and its count of `dc1`.
+async fn usage(i: usize, request: UsageRequest) -> (UsageResponse, ServiceUsage) {
+    let reply = rpc(&addr(i), "Operator.Usage", &enc(&request)).await;
+    let reply: UsageResponse = de(&reply.unwrap());
+    let all = reply.usage.clone().unwrap();
+    assert_eq!(all.len(), 1);
+    let usage = all.into_values().next().unwrap();
+    (reply, usage)
+}
+
+fn instance(node: &str, service: &str, kind: &str, native: bool) -> Vec<u8> {
+    raw(
+        0,
+        &enc(&RegisterRequest {
+            node: node.into(),
+            address: "192.0.2.9".into(),
+            service: Some(Box::new(NodeService {
+                id: format!("{service}-1"),
+                service: service.into(),
+                kind: kind.into(),
+                connect: ServiceConnect {
+                    native,
+                    ..ServiceConnect::default()
+                },
+                ..NodeService::default()
+            })),
+            ..RegisterRequest::default()
+        }),
+    )
+}
+
+// req: WIRE-001
+#[test]
+fn a_follower_answers_usage_itself() {
+    let mut sim = sim(120);
+    let c = Cluster::start(&mut sim, 3, &named());
+    let driver = c.clone();
+    sim.client("test", async move {
+        let (leader, followers) = up(&c).await?;
+        let all = c.all();
+        // An empty one: index 1, as every read of what was never written.
+        let (reply, counted) = usage(leader, UsageRequest::default()).await;
+        assert_eq!((reply.index, counted.nodes, counted.services), (1, 0, 0));
+        assert_eq!(counted.connect_service_instances.unwrap().len(), 7);
+        // The counts of agent-operations.md §11.1, as of `e4wire-1.txt`.
+        for (node, service, kind, native) in [
+            ("s1", "consul", "", false),
+            ("s2", "consul", "", false),
+            ("s3", "consul", "", false),
+            ("c1", "web", "", false),
+            ("c1", "db", "typical", true),
+            ("c2", "web", "", false),
+        ] {
+            c.propose(&all, instance(node, service, kind, native))
+                .await?;
+        }
+        let last = c.converged(&all).await?.index();
+        let own = |usage: &ServiceUsage, kind: &str| {
+            usage.connect_service_instances.as_ref().unwrap()[kind]
+        };
+        for i in [leader, followers[0]] {
+            let (reply, counted) = usage(i, UsageRequest::default()).await;
+            assert_eq!(reply.index, last);
+            assert!(reply.known_leader);
+            assert_eq!(counted.services, 3);
+            assert_eq!(counted.service_instances, 6);
+            assert_eq!(counted.billable_service_instances, 3);
+            assert_eq!(counted.nodes, 5);
+            assert_eq!(own(&counted, "connect-native"), 1);
+            assert_eq!(own(&counted, "connect-proxy"), 0);
+        }
+        // Another datacenter, and all of them: its own.
+        let other = UsageRequest {
+            datacenter: "nope".into(),
+            global: true,
+            ..UsageRequest::default()
+        };
+        assert_eq!(usage(leader, other).await.1.nodes, 5);
+
+        // A proxy is none that is billed.
+        let other = followers[1];
+        let waits = tokio::spawn(async move {
+            let request = UsageRequest {
+                min_query_index: last,
+                max_query_time: 30 * SECOND,
+                ..UsageRequest::default()
+            };
+            usage(other, request).await
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!waits.is_finished());
+        let entry = instance("c1", "web-proxy", "connect-proxy", false);
+        c.propose(&all, entry).await?;
+        let (reply, counted) = waits.await?;
+        assert!(reply.index > last);
+        assert_eq!(counted.billable_service_instances, 3);
+        assert_eq!(counted.service_instances, 7);
+        assert_eq!(own(&counted, "connect-proxy"), 1);
+
+        // Without a leader, what it has.
+        c.crash(leader);
+        c.crash(followers[1]);
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let (_, counted) = usage(followers[0], UsageRequest::default()).await;
+        assert_eq!(counted.nodes, 5);
+        let consistent = enc(&UsageRequest {
+            require_consistent: true,
+            ..UsageRequest::default()
+        });
+        let text = refused(followers[0], "Operator.Usage", &consistent).await;
+        assert_eq!(text, "No cluster leader");
+        Ok(())
+    });
+    driver.run(&mut sim);
+}
+
+// req: WIRE-001
+#[test]
+fn consistent_usage_at_a_follower() {
+    let mut sim = sim(60);
+    let c = Cluster::start(&mut sim, 3, &named());
+    sim.client("test", async move {
+        let (_, followers) = up(&c).await?;
+        // ruling: M13-Q17: its leader answers, where Consul's follower refuses.
+        let request = UsageRequest {
+            require_consistent: true,
+            ..UsageRequest::default()
+        };
+        let (reply, _) = usage(followers[0], request).await;
+        assert_eq!((reply.last_contact, reply.known_leader), (0, true));
         Ok(())
     });
     sim.run().unwrap();

@@ -2,7 +2,7 @@
 
 mod host;
 
-pub use host::{Cpu, Disk, Host, HostInfo, Memory, host};
+pub use host::{Cpu, Disk, Host, HostInfo, Memory, host, host_name, resident_memory};
 
 use std::collections::BTreeSet;
 use std::io::{self, IoSlice, IoSliceMut};

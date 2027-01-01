@@ -132,6 +132,8 @@ pub struct Config {
     pub log_level: String,
     /// `log_json`, `log_file` and `log_rotate_*` (§5.1).
     pub log: LogFileKeys,
+    /// `telemetry` (§5.6).
+    pub telemetry: Telemetry,
     /// `ui_config.enabled`, or the deprecated `ui` (§5.6).
     pub ui: bool,
     /// `acl.enabled` (§5.3); the server refuses to start with it (ruling M4c-Q75).
@@ -139,6 +141,15 @@ pub struct Config {
     /// `acl.default_policy` (§5.3), `allow`; any other value refuses start (ruling M4c-Q75,
     /// amended).
     pub acl_default_policy: String,
+}
+
+/// What unsu reads of `telemetry` (config.md §5.6; ruling M13-Q14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Telemetry {
+    /// `prometheus_retention_time`, 0. Above 0 the metrics are there in the form of Prometheus too.
+    pub prometheus_retention_time: Duration,
+    /// `disable_hostname`: the names of gauges do without the name of the host.
+    pub disable_hostname: bool,
 }
 
 /// `ports` (config.md §5.2, §9.2). `-1` disables a listener.
@@ -1424,6 +1435,11 @@ pub(crate) fn build(
         },
         log_level: t.str("log_level").unwrap_or("info").to_owned(),
         log: log(&t, warnings)?,
+        telemetry: Telemetry {
+            prometheus_retention_time: t
+                .dur_or("telemetry.prometheus_retention_time", Duration::ZERO)?,
+            disable_hostname: t.bool("telemetry.disable_hostname").unwrap_or(false),
+        },
         ui: t.bool("ui_config.enabled").unwrap_or(false) || ui_old.unwrap_or(false),
     })
 }

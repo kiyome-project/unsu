@@ -24,7 +24,8 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::ser::SerializeStruct as _;
 use serde::{Serialize, Serializer};
 use unsu_state::{
-    Object, Restore, Snapshot, StateError, Store, index_records, register_copy_bytes,
+    FEATURE_GATES_STATE, Object, Restore, Snapshot, StateError, Store, index_records,
+    register_copy_bytes,
 };
 use unsu_structs::{
     Coordinate, Coordinates, DirEntry, HealthCheck, Node, NodeService, PreparedQuery,
@@ -51,9 +52,6 @@ const CHUNKING: u8 = 29;
 /// it: `{ChunkMap: {}}`. Consul always writes one, so a save writes it when
 /// no other was restored, and a restore does not keep it.
 const EMPTY_CHUNKING_STATE: &[u8] = b"\x81\xa8ChunkMap\x80";
-
-/// The system metadata entry 2.1.1 writes ahead of the CA records (§5).
-const FEATURE_GATES_STATE: &str = "feature-gates-state";
 
 /// The limits a restored archive must stay within.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -680,6 +678,7 @@ pub(crate) fn records<'a, S: Sink<'a>>(
     if let Some(a) = state.autopilot_config() {
         put_object(&Object::Autopilot(a), sink)?;
     }
+    // 2.1.1 writes that of the gates ahead of the CA records (§5).
     let (early, metadata): (Vec<_>, Vec<_>) = state
         .system_metadata_entries()
         .partition(|e| e.key == FEATURE_GATES_STATE);

@@ -99,6 +99,10 @@ pub enum Method {
     OperatorAutopilotState,
     /// `Operator.FeatureGateGet` (`rpc.md` §9.13).
     OperatorFeatureGateGet,
+    /// `Operator.FeatureGateSet` (`agent-operations.md` §11.2).
+    OperatorFeatureGateSet,
+    /// `Operator.Usage` (`agent-operations.md` §11.1).
+    OperatorUsage,
     /// `Status.RaftStats` (`rpc.md` §9.19), the servers' health poll.
     StatusRaftStats,
     /// `Unsu.Elect`, unsu's own (ruling M8-Q7): the leader hands over to this server. Not in
@@ -121,7 +125,7 @@ pub enum Class {
 impl Method {
     /// Every method of Consul that unsu serves, in `rpc.md` §5.1 order, then `Status.RaftStats`
     /// (§9.19).
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 45] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -164,6 +168,8 @@ impl Method {
         Self::OperatorServerHealth,
         Self::OperatorAutopilotState,
         Self::OperatorFeatureGateGet,
+        Self::OperatorFeatureGateSet,
+        Self::OperatorUsage,
         Self::StatusRaftStats,
     ];
 
@@ -213,6 +219,8 @@ impl Method {
             Self::OperatorServerHealth => "Operator.ServerHealth",
             Self::OperatorAutopilotState => "Operator.AutopilotState",
             Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
+            Self::OperatorFeatureGateSet => "Operator.FeatureGateSet",
+            Self::OperatorUsage => "Operator.Usage",
             Self::StatusRaftStats => "Status.RaftStats",
             Self::UnsuElect => "Unsu.Elect",
         }
@@ -255,7 +263,8 @@ impl Method {
             | Self::OperatorAutopilotGetConfiguration
             | Self::OperatorServerHealth
             | Self::OperatorAutopilotState
-            | Self::OperatorFeatureGateGet => Class::Read,
+            | Self::OperatorFeatureGateGet
+            | Self::OperatorUsage => Class::Read,
             Self::CatalogRegister
             | Self::CatalogDeregister
             | Self::KvsApply
@@ -266,7 +275,8 @@ impl Method {
             | Self::PreparedQueryApply
             | Self::OperatorRaftRemovePeerById
             | Self::OperatorRaftRemovePeerByAddress
-            | Self::OperatorAutopilotSetConfiguration => Class::Write,
+            | Self::OperatorAutopilotSetConfiguration
+            | Self::OperatorFeatureGateSet => Class::Write,
         }
     }
 }

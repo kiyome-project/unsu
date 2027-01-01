@@ -25,14 +25,15 @@ use kiyome_raft::openraft::ServerState;
 use kiyome_rpc::{CallError, EMPTY_MAP};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
+use unsu_fsm::MessageType;
 use unsu_rpc::Method;
 use unsu_structs::go::GoTime;
 use unsu_structs::go::duration::parse_go_signed;
 use unsu_structs::{AutopilotConfig, RaftStats};
 
 use crate::Server;
-use crate::gossip::MemberView;
+use crate::gossip::{self, MemberView};
 use crate::group::Groups;
 use crate::leader::Members;
 use crate::raft::logged;
@@ -184,6 +185,56 @@ pub(crate) fn serf_state(
     })
 }
 
+/// What of the Raft log each server applies that `nodes` and `members` name: 0 if nobody knows it of one
+/// of the `nodes`. Of `members` those count that are servers of `dc` and have not left, also one of Consul
+/// and one that is no node yet; not those of another group.
+// ruling: M13-Q16a
+fn log_version(members: &[MemberView], dc: &str, groups: &Groups, nodes: &[u128]) -> u32 {
+    let (mut least, mut known) = (u32::MAX, BTreeSet::new());
+    for m in members {
+        let Some(server) = server_member(m, dc) else {
+            continue;
+        };
+        if matches!(m.status, MemberStatus::Left | MemberStatus::None) || groups.stranger(m) {
+            continue;
+        }
+        least = least.min(gossip::log_version(&m.tags));
+        if let ServerMember::Unsu { id, .. } = server {
+            known.insert(id);
+        }
+    }
+    if nodes.iter().all(|id| known.contains(id)) {
+        least
+    } else {
+        0
+    }
+}
+
+/// Logs each server of unsu among `members` once, in `said`, that does not apply an entry of `kind`,
+/// though there are some: it is another one than the leader took them for, or has come since.
+fn log_older(
+    members: &[MemberView],
+    dc: &str,
+    groups: &Groups,
+    kind: MessageType,
+    said: &mut BTreeSet<String>,
+) {
+    let older = |m: &&MemberView| {
+        matches!(m.status, MemberStatus::Alive | MemberStatus::Leaving)
+            && !matches!(server_member(m, dc), None | Some(ServerMember::Go))
+            && !groups.stranger(m)
+            && gossip::log_version(&m.tags) < kind.since()
+    };
+    let older: BTreeSet<_> = members.iter().filter(older).map(|m| &m.name).collect();
+    said.retain(|name| older.contains(name));
+    for name in older {
+        if said.insert(name.clone()) {
+            // unsu text
+            error!(server = ?logged(name), "this server runs an older unsu, which skips the entries of the feature gates in the Raft log: its state can differ from that of the others for good: see \"Feature gates\" in docs/operating.md");
+        }
+    }
+}
+
 /// Whether another server than node `id` of this group answers at `addr`: `members` show a live one
 /// there, with another node ID or of another group, and not node `id` itself (ruling M4d-Q97).
 fn answered_by_another(
@@ -247,6 +298,8 @@ pub(crate) struct HealthState {
     /// The monotonic time at which the tick read who leads, before it asked the servers.
     pub(crate) asked: Duration,
     pub(crate) servers: Vec<ServerHealth>,
+    /// See [`log_version`].
+    pub(crate) log_version: u32,
     pub(crate) healthy: bool,
     pub(crate) failure_tolerance: i64,
 }
@@ -307,6 +360,7 @@ pub(crate) fn assess(
     let healthy_voters = servers.iter().filter(|s| s.voter && s.healthy).count();
     HealthState {
         asked: Duration::ZERO,
+        log_version: 0,
         // server.md §9.2: any unhealthy server, voter or not; none at all is not healthy.
         healthy: !servers.is_empty() && servers.iter().all(|s| s.healthy),
         failure_tolerance: tolerance(voters, healthy_voters),
@@ -563,7 +617,7 @@ pub(crate) async fn health_loop(
     stop: CancellationToken,
 ) {
     let dc = server.0.config.datacenter.clone();
-    let mut failing = BTreeSet::new();
+    let (mut failing, mut older) = (BTreeSet::new(), BTreeSet::new());
     let mut unled = 0;
     loop {
         let asked = clock.monotonic();
@@ -583,6 +637,7 @@ pub(crate) async fn health_loop(
             return;
         };
         log_majority(&server, &servers, &mut unled);
+        let nodes: Vec<_> = servers.iter().map(|s| s.id).collect();
         let config = crate::autopilot::stored_config(&server);
         let (now, mono) = (go_now(&*clock), clock.monotonic());
         {
@@ -593,6 +648,17 @@ pub(crate) async fn health_loop(
                 .unwrap_or_else(PoisonError::into_inner);
             *health = assess(&health, servers, lead, &config, now, mono);
             health.asked = asked;
+            health.log_version = log_version(&members, &dc, &groups, &nodes);
+        }
+        let has_gates = server.reader().snapshot().feature_gates().1 > 0;
+        if has_gates && server.leads(&server.0.raft.metrics().borrow()) {
+            log_older(
+                &members,
+                &dc,
+                &groups,
+                MessageType::FeatureGates,
+                &mut older,
+            );
         }
         if stop
             .run_until_cancelled(clock.sleep(interval))
@@ -1129,6 +1195,90 @@ mod tests {
             own: own.then_some([0x61; 16]),
             strangers: strangers.iter().map(|s| (*s).to_owned()).collect(),
         }
+    }
+
+    /// A server that has `log` for [`gossip::LOG_TAG`].
+    fn applies(name: &str, id: u128, status: MemberStatus, group: &str, log: &str) -> MemberView {
+        let mut m = grouped(name, id, "10.0.0.2", status, group);
+        if !log.is_empty() {
+            m.tags.insert(gossip::LOG_TAG.into(), log.into());
+        }
+        m
+    }
+
+    // req: FSM-1 (ruling M13-Q16a)
+    #[test]
+    fn the_log_version_is_the_least_of_all_servers() {
+        let (ours, theirs) = ("61".repeat(16), "72".repeat(16));
+        let (alive, failed, left) = (
+            MemberStatus::Alive,
+            MemberStatus::Failed,
+            MemberStatus::Left,
+        );
+        let one = applies("s1", 1, alive, &ours, "2");
+        let two = applies("s2", 2, alive, &ours, "1");
+        let mut go = applies("s3", 3, failed, &ours, "");
+        go.tags.remove("unsu");
+        let mut client = applies("c", 4, alive, &ours, "");
+        client.tags.insert("role".into(), "node".into());
+        for (what, more, want) in [
+            ("two", vec![two.clone()], 1),
+            ("failed", vec![applies("s2", 2, failed, &ours, "3")], 2),
+            ("nobody", vec![], 0),
+            ("no tag", vec![applies("s2", 2, alive, &ours, "")], 0),
+            ("no number", vec![applies("s2", 2, alive, &ours, "x")], 0),
+            (
+                "one of two",
+                vec![two.clone(), applies("s2b", 2, failed, &ours, "")],
+                0,
+            ),
+            ("gone", vec![applies("s2", 2, left, &ours, "1")], 0),
+            ("of others", vec![applies("x", 2, alive, &theirs, "1")], 0),
+            (
+                "no node yet",
+                vec![two.clone(), applies("s3", 3, failed, &ours, "")],
+                0,
+            ),
+            ("Consul", vec![two.clone(), go], 0),
+            // What does not count does no harm.
+            (
+                "the rest",
+                vec![
+                    two,
+                    applies("old", 2, left, &ours, ""),
+                    applies("x", 5, alive, &theirs, ""),
+                    client,
+                ],
+                1,
+            ),
+        ] {
+            let members = [vec![one.clone()], more].concat();
+            let got = log_version(&members, DC, &groups(true, &["x"]), &[1, 2]);
+            assert_eq!(got, want, "{what}");
+        }
+    }
+
+    // req: FSM-1 (ruling M13-Q16a)
+    #[test]
+    fn an_older_server_is_named_once() {
+        let ours = "61".repeat(16);
+        let old = applies("old", 2, MemberStatus::Alive, &ours, "");
+        let new = applies("new", 3, MemberStatus::Alive, &ours, "1");
+        let mut said = BTreeSet::new();
+        let mut log = |members: &[MemberView]| {
+            let of = groups(true, &[]);
+            let gates = MessageType::FeatureGates;
+            let logs = capture::Logs::default();
+            tracing::subscriber::with_default(logs.clone(), || {
+                log_older(members, DC, &of, gates, &mut said);
+            });
+            logs.count(tracing::Level::ERROR, "older unsu")
+        };
+        assert_eq!(log(&[old.clone(), new.clone()]), 1);
+        assert_eq!(log(std::slice::from_ref(&old)), 0);
+        // It comes back.
+        assert_eq!(log(&[new]), 0);
+        assert_eq!(log(&[old]), 1);
     }
 
     // req: RFT-005

@@ -33,6 +33,9 @@ pub const UNSU_TAG: &str = "unsu"; // ruling: M4d-Q10
 /// The LAN tag that carries a server's Raft group ID, or zeros for "in a group, ID unknown"
 /// (rulings M4d-Q94, Q97).
 pub const GROUP_TAG: &str = "unsu_group"; // ruling: M4d-Q94
+/// The LAN tag with a server's [`unsu_fsm::LOG_VERSION`]; a server without it has 0, as one of Consul
+/// (ruling M13-Q16a).
+pub const LOG_TAG: &str = "unsu_log";
 /// The capacity of the event fan-out (ruling M4d-Q15).
 pub const EVENT_BUFFER: usize = 256; // ruling: M4d-Q15
 
@@ -56,14 +59,25 @@ const MS: Duration = Duration::from_millis(1);
 /// catalog (unsu name; ruling M8-Q29).
 pub(crate) const WAN_TAG: &str = "unsu_wan";
 
-/// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
-/// that a client agent has.
-fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
-    // ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
-    // unset or empty one is `00000000`.
+/// The value of the `build` tag (§4 build).
+// ruling: M4d-Q11 — the first 8 characters; a shorter revision is used as given, and an
+// unset or empty one is `00000000`.
+fn build_tag() -> String {
     let rev: Option<String> = option_env!("UNSU_REVISION")
         .filter(|r| !r.is_empty())
         .map(|r| r.chars().take(8).collect());
+    format!("{BUILD_VERSION}:{}", rev.as_deref().unwrap_or(NO_REVISION))
+}
+
+/// What of the Raft log the server with these tags applies.
+pub(crate) fn log_version(tags: &BTreeMap<String, String>) -> u32 {
+    let tag = tags.get(LOG_TAG).and_then(|v| v.parse().ok());
+    tag.unwrap_or_default()
+}
+
+/// The tags that every agent has (`gossip.md` §4), with [`UNSU_TAG`] (rulings M4d-Q10, M9-Q2): all
+/// that a client agent has.
+fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, String> {
     let role = if cfg.server { SERVER_ROLE } else { CLIENT_ROLE };
     let mut tags: BTreeMap<_, _> = [
         ("role", role.to_owned()),      // §4 role
@@ -73,11 +87,7 @@ fn agent_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<String, 
         ("vsn", "2".to_owned()),        // §4 vsn
         ("vsn_min", "2".to_owned()),    // §4 vsn_min
         ("vsn_max", "3".to_owned()),    // §4 vsn_max
-        // §4 build; ruling: M4d-Q11
-        (
-            "build",
-            format!("{BUILD_VERSION}:{}", rev.as_deref().unwrap_or(NO_REVISION)),
-        ),
+        ("build", build_tag()),
         (UNSU_TAG, env!("CARGO_PKG_VERSION").to_owned()), // ruling: M4d-Q10
     ]
     .into_iter()
@@ -101,6 +111,9 @@ pub fn server_tags(cfg: &Config, node_id: uuid::Uuid, wan: bool) -> BTreeMap<Str
     set("acls", "0".to_owned()); // §4 acls: ACLs off (M4-Q11)
     set("ft_fs", "1".to_owned()); // §4 ft_fs
     set("ft_si", "1".to_owned()); // §4 ft_si
+    if !wan {
+        set(LOG_TAG, unsu_fsm::LOG_VERSION.to_string());
+    }
     if cfg.ports.grpc_tls > 0 {
         set("grpc_tls_port", cfg.ports.grpc_tls.to_string()); // §4 grpc_tls_port, if port > 0
     }

@@ -11,13 +11,14 @@ use std::path::{Path, PathBuf};
 use kiyome_snapshot::{
     ArchiveError, EndError, Limits, SnapshotMeta, check_archive_end_streamed, read_archive_streamed,
 };
-use tokio::signal::unix::{SignalKind, signal};
+use nix::sys::signal::Signal;
 use tokio::sync::oneshot;
 use unsu_api::{Client, Error, Query, os_text};
 
 use crate::command::Run;
 use crate::global::{Connection, Env};
 use crate::io::{Exit, Io, Stop};
+use crate::lock::Signals;
 
 #[derive(clap::Args)]
 #[command(
@@ -378,15 +379,11 @@ fn renamed(path: &Path, synced: io::Result<()>) -> Result<(), Stop> {
 // unsu text
 const STOPPED: &str = "stopped by a signal";
 
-/// Waits for SIGINT or SIGTERM. From this call on they do not end the process.
-fn signalled() -> io::Result<impl Future<Output = ()>> {
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut terminate = signal(SignalKind::terminate())?;
+/// Waits for SIGINT, SIGTERM or SIGHUP. From this call on they do not end the process.
+pub(crate) fn signalled() -> io::Result<impl Future<Output = ()>> {
+    let mut signals = Signals::of(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP])?;
     Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-        }
+        signals.next().await;
     })
 }
 

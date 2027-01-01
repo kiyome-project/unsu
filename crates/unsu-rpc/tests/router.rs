@@ -394,6 +394,8 @@ fn every_method_name_parses_back() {
             "Operator.ServerHealth",
             "Operator.AutopilotState",
             "Operator.FeatureGateGet",
+            "Operator.FeatureGateSet",
+            "Operator.Usage",
             "Status.RaftStats",
         ]
     );
@@ -452,6 +454,8 @@ fn method_classes_follow_section_9_4() {
         (OperatorServerHealth, Class::Read),
         (OperatorAutopilotState, Class::Read),
         (OperatorFeatureGateGet, Class::Read),
+        (OperatorFeatureGateSet, Class::Write),
+        (OperatorUsage, Class::Read),
         // ruling: M4d-Q52: answered by any server, never forwarded.
         (StatusRaftStats, Class::Status),
     ];
@@ -677,6 +681,8 @@ async fn nil_body_is_the_default_request() {
         Request::OperatorServerHealth(Box::default()),
         Request::OperatorAutopilotState(Box::default()),
         Request::OperatorFeatureGateGet(Box::default()),
+        Request::OperatorFeatureGateSet(Box::default()),
+        Request::OperatorUsage(Box::default()),
         Request::StatusRaftStats,
     ];
     let (_client, mut s, stub) = recorded().await;
