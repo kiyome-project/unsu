@@ -42,6 +42,9 @@ const TOO_OLD: Duration = Duration::from_secs(40);
 /// What the two looks take with which a server is back, on a busy machine: one with the next change, and one
 /// 5 s later. Less than that between two failures does not count (ruling M12-Q25).
 const LOOKS: Duration = Duration::from_secs(15);
+/// How long after a cut a server that was cut off may still count from the start of it: an agent that goes to it has
+/// not looked at it again. Too high an `Age` is the safe side (ruling M12-Q25).
+const DISTRUSTED: Duration = UNAWARE.saturating_add(LOOKS);
 /// How long an agent has an `Age` that draws a server anew and gets one that is silent: 10 s for the look at it,
 /// 5 s until the next one is sure (ruling M12-Q25), and 10 s for a busy machine.
 const DRAWN: Duration = Duration::from_secs(25);
@@ -273,6 +276,8 @@ struct Writes {
     all: Mutex<Vec<(u64, Option<Instant>)>>,
     /// When all last had the state of then.
     well: Mutex<Option<Instant>>,
+    /// When the last cut ended.
+    healed: Mutex<Option<Instant>>,
 }
 
 impl Writes {
@@ -521,7 +526,9 @@ impl Reader {
             let ports = answer.ports();
             let age = Duration::from_secs(answer.header("age").parse().unwrap_or_default());
             let well = lock(&writes.well).unwrap();
-            if age > well.elapsed() + TOO_OLD {
+            let healed = *lock(&writes.healed);
+            let is_distrusted = healed.is_some_and(|at| at.elapsed() < DISTRUSTED);
+            if age > well.elapsed() + TOO_OLD && !is_distrusted {
                 let text = format!("Age {age:?}, {:?} after all was well", well.elapsed());
                 lock(&self.sight).wrong.push(text);
             }
@@ -621,6 +628,7 @@ fn happens(event: Event, all: &mut Cluster<'_>, writes: &Writes, random: &mut Ra
             });
             println!("  c1 has Age 0 after {:?}", start.elapsed());
             lock(&all.ways).apart.clear();
+            *lock(&writes.healed) = Some(Instant::now());
         }
     }
 }

@@ -232,7 +232,10 @@ fn a_server_of_another_datacenter_joins_over_wan() {
         let raft = get(agent, "/v1/operator/raft/configuration");
         assert_eq!(raft["Servers"].as_array().unwrap().len(), 1);
         let node = nodes().unwrap()[0]["Node"].clone();
-        (members(agent), node, raft["Servers"].clone())
+        // `LastIndex` goes on by itself.
+        let server = &raft["Servers"][0];
+        let server = ["ID", "Address", "Leader", "Voter"].map(|of| server[of].clone());
+        (members(agent), node, server)
     };
     let before = [own(&one), own(&two)];
     let join = format!("/v1/agent/join/{}?wan=1", at(&two, WAN));

@@ -34,12 +34,9 @@ pub fn private_ipv4() -> io::Result<Vec<Ipv4Addr>> {
 #[must_use]
 pub fn is_own(ip: IpAddr) -> bool {
     let is_it = |i: InterfaceAddress| {
-        let Some(address) = i.address else {
-            return false;
-        };
-        let v4 = address.as_sockaddr_in().map(|a| a.ip().into());
-        let v6 = || address.as_sockaddr_in6().map(|a| a.ip().into());
-        v4.or_else(v6) == Some(ip)
+        let v4 = i.address.as_ref().and_then(|a| a.as_sockaddr_in());
+        let v6 = i.address.as_ref().and_then(|a| a.as_sockaddr_in6());
+        v4.is_some_and(|a| a.ip() == ip) || v6.is_some_and(|a| a.ip() == ip)
     };
     getifaddrs().is_ok_and(|mut all| all.any(is_it))
 }
