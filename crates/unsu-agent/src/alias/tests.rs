@@ -660,8 +660,17 @@ fn critical_for_too_long() {
         beat(&mut other, "c", Critical, "", 51);
         assert_eq!(reaped(&other, 50 + secs), []);
         assert_eq!(reaped(&other, 51 + secs).len(), 1);
+        let mut moved = l.clone();
         put(&mut l, dropped("c", "web", ttl(), after), 60);
         assert_eq!(reaped(&l, 1_000), []);
+        // Another service has the old status, but not what was found for the old one (ruling M11-Q22).
+        put(&mut moved, service("", "db", &[]), 60);
+        put(&mut moved, dropped("c", "db", ttl(), after), 60);
+        assert_eq!(shows(&moved, "c"), (Critical, "new".to_owned()));
+        assert_eq!(reaped(&moved, 1_000), []);
+        beat(&mut moved, "c", Critical, "", 70);
+        assert_eq!(reaped(&moved, 69 + secs), []);
+        assert_eq!(reaped(&moved, 70 + secs)[0].0, "db");
     }
     for never in ["0s", "-1m"] {
         let mut l = web(never, ttl());
@@ -692,6 +701,10 @@ fn critical_for_too_long() {
         l.apply(vec![ended], at(secs));
     }
     assert_eq!((reaped(&l, 63), reaped(&l, 64)), (vec![], gone(MIN)));
+    put(&mut l, service("", "db", &[]), 50);
+    put(&mut l, dropped("c", "db", run(), "1m"), 50);
+    assert_eq!(shows(&l, "c").0, Critical);
+    assert_eq!(reaped(&l, 1_000), []);
     // An alias; the look at the registration is its first result.
     let mut l = web("1m", json!({"AliasService": "nope"}));
     assert_eq!((reaped(&l, 59), reaped(&l, 60)), (vec![], gone(MIN)));
