@@ -494,12 +494,12 @@ async fn an_unread_catalog_removes_nothing() {
 }
 
 /// The answer to [`NODE_READ`] for a node that is not there.
-fn no_node() -> Reply {
+fn no_node() -> Vec<u8> {
     let list = IndexedNodeServiceList {
         known_leader: true,
         ..IndexedNodeServiceList::default()
     };
-    Ok(kiyome_codec::to_vec(&list).unwrap())
+    kiyome_codec::to_vec(&list).unwrap()
 }
 
 /// The leader registers the node, without its meta, between the answers of the first sync, as it does
@@ -514,7 +514,7 @@ async fn a_node_that_comes_between_two_answers() {
         ..Node::default()
     };
     stub.at(|c| c.node = Some(node));
-    let mut first = Some(no_node());
+    let mut first = Some(Ok(no_node()));
     stub.fails(move |m, _| if m == NODE_READ { first.take() } else { None });
     let set = agent_of(stub, "node_meta { rack = \"r1\" }").await;
     sleep(S).await;
@@ -529,7 +529,7 @@ async fn a_node_that_comes_between_two_answers() {
 async fn answers_that_never_fit_are_asked_for_three_times() {
     let stub = Stub::default();
     stub.foreign("other");
-    stub.fails(only(NODE_READ, no_node()));
+    stub.fails(only(NODE_READ, Ok(no_node())));
     let set = agent_of(stub, "").await;
     let asked = || set.stub.at(|c| c.reads.len());
     // 200 ms apart.
