@@ -2,6 +2,7 @@
 //! index headers.
 
 mod feature;
+mod keyring;
 mod usage;
 
 use axum::extract::State;
@@ -64,6 +65,7 @@ pub(super) fn router() -> Router<Api> {
         .merge(route("/v1/operator/autopilot/health", GET, get(health)))
         .merge(route("/v1/operator/autopilot/state", GET, get(state)))
         .merge(feature::router())
+        .merge(keyring::router())
         .merge(usage::router())
 }
 

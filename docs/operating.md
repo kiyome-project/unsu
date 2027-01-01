@@ -2,7 +2,7 @@
 
 For administrators who know Consul: where an unsu server needs care or differs from Consul 2.1. unsu runs as a server, or as a client agent of servers: see "A client agent".
 
-The HTTP API does not have all of Consul's routes yet: `/v1/operator/keyring` and all below `/v1/event`, among others, answer 404. The services and checks of an agent are there, see "The services and checks of an agent".
+The HTTP API does not have all of Consul's routes yet: all below `/v1/event`, among others, answers 404. The services and checks of an agent are there, see "The services and checks of an agent".
 
 ## A first cluster of three
 
@@ -290,9 +290,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `keyring`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked |
-| all other commands of Consul, such as `acl` or `keyring` | not there yet: they end with exit code 1 and what they wait for, as in `unsu keyring is not supported yet: it needs ...`. Use the HTTP API |
+| all other commands of Consul, such as `acl` or `watch` | not there yet: they end with exit code 1 and what they wait for, as in `unsu acl is not supported yet: it needs ...`. Use the HTTP API |
 
 ### Address, TLS and token
 
@@ -389,6 +389,41 @@ More is under "Writes that fail" below.
 - A snapshot takes the gates along, to Consul 2.1 and from it.
 
 **Usage.** `unsu operator usage instances` counts nodes, services and their instances. Any server answers from its own state; with `?consistent` the leader does, where a follower of Consul answers 500. `-all-datacenters` shows one datacenter, as unsu has no more yet. `Billable` are all instances but `consul`, proxies and gateways; unsu costs nothing.
+
+### The gossip keys
+
+`unsu keyring` and `/v1/operator/keyring` list and change the keys of the gossip, in the WAN pool and in the LAN pool, while all agents run. A change is kept in `serf/local.keyring` and `serf/remote.keyring` below the `data_dir`, and these files count over `encrypt`: a reload or a restart with the old key in the config does not bring it back. With `disable_keyring_file = true` a change lasts only until the restart, so write the new key to the config too.
+
+**To replace a key**, go on only when a step has ended with exit code 0:
+
+1. See that every agent is alive: `unsu members` and `unsu members -wan` show no `failed` one. `unsu keyring -list` then shows the old key at all nodes, as `[5/5]`.
+2. `unsu keygen`, then `unsu keyring -install=<new key>`. `-list` must show it at all nodes.
+3. `unsu keyring -use=<new key>`. `-list-primary` must show it, and only it, at all nodes.
+4. `unsu keyring -remove=<old key>`.
+5. Put the new key into `encrypt` of every config, for the agents that are yet to come.
+
+A key on the command line is seen by every user of the machine and stays in the history of the shell. The HTTP API takes it in the body: `POST` installs, `PUT` uses and `DELETE` removes `{"Key": "..."}`.
+
+- **unsu looks before it changes.** `-use` is refused if a node that answers does not have the key, `-remove` if one still encrypts with it, and then nothing is changed anywhere. Consul carries it out at the other nodes, which can split the cluster.
+- **A node that does not answer is named, and stops nothing.** All others have made the change by then, but the answer is a 500, as in Consul, and the command ends with exit code 1. Bring the node back, or take it out with `force-leave`, and repeat the step before you go on; to repeat one does no harm.
+- **A node that is `failed` is not asked, not counted and not named**, as in Consul: the change succeeds without it. That is why step 1 comes first, and why `[5/5]` must be the number of your agents. If the key was replaced while a node was down, it starts with its old one and stays outside. Stop it, remove both keyring files, set `encrypt` to the new key and start it.
+- `-list` with a node that does not answer prints the keys of the others, names the node on stderr and ends with exit code 1. Consul prints only the error. `GET /v1/operator/keyring?partial` does so over HTTP, with `Errors` and `Silent` in each pool; without `partial` it is a 500 as in Consul.
+- **One operator at a time.** A server carries out one operation after the other, and 8 can wait; the next gets a 429. But two servers do not know of each other, and a check and its change are two steps: if one operator removes the key that another just begins to use, nodes can be left without a common key. Look at `-list` and `-list-primary` before each step.
+- A change that was begun goes to its end, also if who asked goes away. After a lost answer look at `-list`. If the server stops in the middle, a part of the nodes can have the change: repeat it.
+- With another datacenter in the WAN pool unsu changes the keys of the WAN pool and of its own LAN pool. The other LAN pools it does not reach yet: each has a line with an error that says so, so the answer is never a full success. Ask an agent in each datacenter. `-local-only` lists the own LAN pool alone, also with `-list-primary`, which Consul refuses.
+
+**What it needs.** unsu asks for keys, and answers with its own, only with `encrypt_verify_incoming = true` and `encrypt_verify_outgoing = true`, which are the defaults, and with a `data_dir`. Else the error names what is missing. Consul answers without them too, so during a move of a cluster to encryption, with the two off, `unsu keyring` does not work. Turn both on everywhere first.
+
+**A recorded change can be replayed to a new node.** Each node keeps in its snapshot, in the `data_dir`, how far it has seen the queries of the cluster, and does not take an old one again. A node without a snapshot, as a new one or one whose `data_dir` was emptied, does not know that yet: who has recorded the packets of an earlier change can have it made there once more, as long as the node has the key that they are encrypted with. So remove an old key, and do not use it again.
+
+**Who can have the keys.** Whoever has one reads and writes the gossip. So over HTTP the listing counts as a write too:
+
+- Only the machine of the agent is answered. Others need an entry in `http_config.allow_write_http_from`, which then holds for the listing too, or get a 403.
+- On every address the `Host` must be an IP address, `localhost`, a name under `.localhost` or the node name, and no web page of another site gets an answer. Behind a proxy or with a DNS name of the agent this is a 403.
+- `compat_mode = true` turns all of this off.
+- **Port 8300 answers everybody who reaches it**, and a client agent asks its server there. Without TLS the keys cross the network in clear text, and every machine can ask for them. Set `verify_incoming` in `tls.internal_rpc`: then it takes a certificate of your CA, and that of any client agent is enough.
+
+No key is in an error text or in the log.
 
 ### Locks
 

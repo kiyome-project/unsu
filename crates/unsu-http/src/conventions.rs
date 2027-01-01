@@ -442,7 +442,7 @@ fn admit(methods: &[Method], req: &Request) -> Result<Query, Response> {
         return Err(res);
     }
     if method != Method::GET && !may_write(rules, req.extensions().get()) {
-        return Err(text(StatusCode::FORBIDDEN, "Access is restricted"));
+        return Err(text(StatusCode::FORBIDDEN, RESTRICTED));
     }
     refuse_enterprise(method, req.uri().path(), &query)?;
     Ok(query)
@@ -455,9 +455,12 @@ fn is_blocked(rules: &HttpConfig, path: &str) -> bool {
     decode(path).is_none_or(|path| entries.any(|entry| path.starts_with(entry.as_bytes())))
 }
 
+/// http-api.md §9.12
+pub(crate) const RESTRICTED: &str = "Access is restricted";
+
 /// Whether `allow_write_http_from` lets in the other end of the connection; no header counts
 /// (http-api.md §9.12).
-fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
+pub(crate) fn may_write(rules: &HttpConfig, conn: Option<&ConnInfo>) -> bool {
     let allowed = &rules.allow_write_http_from;
     allowed.is_empty()
         || conn.is_some_and(|c| allowed.iter().any(|cidr| cidr.contains(c.client().ip())))

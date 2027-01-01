@@ -22,9 +22,9 @@ pub use decode::{BODY_MAX_DEPTH, BODY_MAX_ELEMENTS, BODY_MAX_STRUCTS, decode_bod
 pub use raft::{GROUP_LEN, Group, RaftConnector, authorize_server_conn, group_hex, group_id};
 pub use request::{
     Elect, EmptyRequest, FORWARDED, FULL, FULL_FOR_ADDRESS, FULL_OF_BYTES, GATES_NEED_ALL,
-    LEADER_LOST, LEAVING, NO_COMMIT, NO_LEADER, NO_PATH, NO_ROOM, NO_SERVERS, ReadOptions, Request,
-    SNAPSHOT_HEADER_MAX, SNAPSHOT_READ_FAILED, STALE_RESTORE, STOPPED, TIMED_OUT, UNKNOWN_GATE,
-    decode_request, encode_reply,
+    KEYRING_BUSY, KEYRING_SILENT, Keyring, LEADER_LOST, LEAVING, NO_COMMIT, NO_LEADER, NO_PATH,
+    NO_ROOM, NO_SERVERS, ReadOptions, Request, SNAPSHOT_HEADER_MAX, SNAPSHOT_READ_FAILED,
+    STALE_RESTORE, STOPPED, TIMED_OUT, UNKNOWN_GATE, decode_request, encode_reply,
 };
 pub use router::{
     Class, Endpoints, LISTENER_BUDGET, Method, RELEASE_BODY_MAX, RpcRouter, parse_method,

@@ -7,7 +7,8 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use kiyome_gossip::{
-    Coordinate, JoinError, MemberStatus, Pool, PoolError, SerfError, SerfMember, Transport, Vsn,
+    Coordinate, JoinError, KeyOp, KeyReport, MemberStatus, Pool, PoolError, SerfError, SerfMember,
+    Transport, Vsn,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -16,16 +17,18 @@ use unsu_structs::AgentMember;
 use crate::endpoints::{compile, evaluation_ends, keep};
 use crate::offload::{Kind, Permit, offload_on};
 
+type Keys<'a> = Pin<Box<dyn Future<Output = Result<KeyReport, PoolError>> + Send + 'a>>;
 type Done<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
 
 /// A pool, whatever its transport.
-trait View: Send + Sync {
+pub(crate) trait View: Send + Sync {
     fn members(&self) -> Vec<SerfMember>;
     fn own(&self) -> AgentMember;
     fn coordinate(&self) -> Coordinate;
     fn is_encrypted(&self) -> bool;
     fn join(&self, address: String) -> Done<'_>;
     fn force_leave<'a>(&'a self, node: &'a str, prune: bool) -> Done<'a>;
+    fn key_op(&self, op: KeyOp, relay: u8) -> Keys<'_>;
 }
 
 impl<T: Transport> View for Pool<T> {
@@ -60,6 +63,10 @@ impl<T: Transport> View for Pool<T> {
                 Err(e) => Err(e.to_string()),
             }
         })
+    }
+
+    fn key_op(&self, op: KeyOp, relay: u8) -> Keys<'_> {
+        Box::pin(Pool::key_op(self, op, relay, None))
     }
 }
 
@@ -104,7 +111,7 @@ type Stats = BTreeMap<&'static str, String>;
 const JOIN: Duration = Duration::from_secs(30);
 
 /// Why nothing can be asked of a pool. unsu text
-const NO_POOL: &str = "unsu: this agent has no such gossip pool";
+pub(crate) const NO_POOL: &str = "unsu: this agent has no such gossip pool";
 
 /// What `/v1/agent/self` shows of the pools; `None` where this server has none, or no longer.
 pub struct Own {
@@ -142,7 +149,7 @@ impl Gossip {
 
     /// To be held over an `await` only by who ends before the pools do, as the requests of the HTTP API: a
     /// pool that is shared at its shutdown is not waited for.
-    fn pool(&self, wan: bool) -> Option<Arc<dyn View>> {
+    pub(crate) fn pool(&self, wan: bool) -> Option<Arc<dyn View>> {
         let pool = if wan { &self.wan } else { &self.lan };
         pool.as_ref()?.upgrade()
     }
@@ -386,6 +393,10 @@ mod tests {
 
         fn force_leave<'a>(&'a self, _: &'a str, _: bool) -> Done<'a> {
             Box::pin(std::future::ready(Ok(())))
+        }
+
+        fn key_op(&self, _: KeyOp, _: u8) -> Keys<'_> {
+            Box::pin(std::future::ready(Ok(KeyReport::default())))
         }
     }
 

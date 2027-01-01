@@ -818,6 +818,7 @@ mod group;
 mod grpc_conn;
 mod health;
 mod join;
+mod keyring;
 mod leader;
 mod listen;
 mod node;

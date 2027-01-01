@@ -194,6 +194,42 @@ fields = [
   { name = "Nodes", wire = "Nodes", type = "int" },
 ]
 
+# Internal.KeyringOperation (M13 task 7; ../agent-operations.md 8.2; fixtures/server/m13/logs/e3-1.txt, e3-2.txt).
+# None of the three names is wire-visible; they are chosen here.
+
+[types.KeyringRequest]
+evidence = "Internal.KeyringOperation request: 6 keys plus the flattened query options"
+fields = [
+  { name = "Operation", wire = "Operation", type = "string", evidence = "list, install, use or remove" },
+  { name = "Key", wire = "Key", type = "string", evidence = "base64, empty for list" },
+  { name = "Datacenter", wire = "Datacenter", type = "string", evidence = "always empty" },
+  { name = "Forwarded", wire = "Forwarded", type = "bool", evidence = "true from a server to another datacenter" },
+  { name = "LocalOnly", wire = "LocalOnly", type = "bool" },
+  { name = "RelayFactor", wire = "RelayFactor", type = "uint8", evidence = "0 to 5" },
+  { embedded = true, type = "QueryOptions" },
+]
+
+[types.KeyringResponses]
+evidence = "Internal.KeyringOperation response: Responses plus the flattened query meta"
+fields = [
+  { name = "Responses", wire = "Responses", type = "[]KeyringResponse" },
+  { embedded = true, type = "QueryMeta" },
+]
+
+[types.KeyringResponse]
+evidence = "Internal.KeyringOperation response.Responses[]: 9 keys"
+fields = [
+  { name = "WAN", wire = "WAN", type = "bool" },
+  { name = "Datacenter", wire = "Datacenter", type = "string" },
+  { name = "Partition", wire = "Partition", type = "string" },
+  { name = "Segment", wire = "Segment", type = "string" },
+  { name = "Keys", wire = "Keys", type = "map[string]int", evidence = "base64 to the number of nodes, empty after a change" },
+  { name = "PrimaryKeys", wire = "PrimaryKeys", type = "map[string]int", evidence = "after a change the empty key with all nodes" },
+  { name = "Messages", wire = "Messages", type = "map[string]string", evidence = "by node" },
+  { name = "Error", wire = "Error", type = "string" },
+  { name = "NumNodes", wire = "NumNodes", type = "int" },
+]
+
 # Operator.AutopilotState reply (M4c-2 task 14, item m). No type of the v1.16.1 base matches it;
 # the five names below are chosen here (the base already has AutopilotServerHealth, the
 # Operator.ServerHealth entry, so that name is not reused). Every key and msgpack format is from

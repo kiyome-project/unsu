@@ -379,9 +379,31 @@ fn pool_config(
     let dir = cfg.data_dir.as_ref().map(|d| d.join("serf"));
     p.snapshot_path = dir.map(|d| d.join(format!("{stem}.snapshot")));
     p.keyring_path = keyring_file(cfg, stem);
+    p.key_queries = key_queries_need(cfg).is_empty();
     p.merge_check = Some(check);
     p.rejoin_after_leave = cfg.rejoin_after_leave; // agent.md §9.1
     Ok(p)
+}
+
+/// What an agent with `cfg` lacks to ask for the keys of others and to answer with its own: both checks, as else
+/// whoever reaches the port reads and changes them, and the snapshot, as else whoever recorded a change can have
+/// it made once more after a restart.
+// rulings: M13-Q19a, Q19c
+pub(crate) fn key_queries_need(cfg: &Config) -> Vec<&'static str> {
+    [
+        (
+            "encrypt_verify_incoming = true",
+            cfg.encrypt_verify_incoming,
+        ),
+        (
+            "encrypt_verify_outgoing = true",
+            cfg.encrypt_verify_outgoing,
+        ),
+        ("a data_dir", cfg.data_dir.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(need, is_there)| (!is_there).then_some(need))
+    .collect()
 }
 
 /// The keyring file of the pool `stem` (gossip.md §5), unless `cfg` keeps the keys in memory only.

@@ -257,6 +257,7 @@ impl<T: Transport> ServerNode<T> {
         let state = Arc::new(LeaderState::default());
         let lan: Arc<dyn Members> = Arc::clone(membership.lan()) as _;
         server.look_at(&lan);
+        server.keyrings_from(Gossip::new(membership.lan(), membership.wan()));
         if let Some(wan) = membership.wan() {
             // Weak: the pools must be the last to stop (ruling M4d-Q31).
             let (wan, dc) = (Arc::downgrade(wan), server.0.config.datacenter.clone());

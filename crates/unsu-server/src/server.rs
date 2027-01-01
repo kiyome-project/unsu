@@ -47,8 +47,10 @@ use crate::coordinates::Pending;
 use crate::endpoints::Transfers;
 use crate::forward::{BLOCKING_REPLY_BUDGET, Forward, Peer, QuorumAck, forwarder};
 use crate::gossip::keyring_file;
+use crate::gossip_view::Gossip;
 use crate::group::{GroupFile, Joining, UNSET, is_voter};
 use crate::health::HealthState;
+use crate::keyring::Turns;
 use crate::listen::{IpSlots, Serving, WriteSlots, listener_config, log_reports};
 use crate::propose::ProposeError;
 use crate::raft::{
@@ -852,6 +854,9 @@ pub(crate) struct Inner {
     pub(crate) stop: CancellationToken,
     /// The Raft requests of peers that run, also past the deadline of their connection.
     pub(crate) raft_requests: TaskTracker,
+    /// The pools for keyring operations; unset until they run.
+    pub(crate) gossip: OnceLock<Gossip>,
+    pub(crate) keyrings: Arc<Turns>,
     listener: Mutex<Option<JoinHandle<()>>>,
     /// The runtime `start` ran on; `Drop` stops Raft on it.
     runtime: tokio::runtime::Handle,
@@ -992,6 +997,8 @@ impl Server {
             lost: watch::Sender::new(None),
             stop: CancellationToken::new(),
             raft_requests: TaskTracker::new(),
+            gossip: OnceLock::new(),
+            keyrings: Arc::default(),
             listener: Mutex::new(None),
             runtime: tokio::runtime::Handle::current(),
             raft_budget: Arc::new(Semaphore::new(RAFT_BUDGET)),

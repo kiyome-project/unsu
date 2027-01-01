@@ -103,6 +103,8 @@ pub enum Method {
     OperatorFeatureGateSet,
     /// `Operator.Usage` (`agent-operations.md` §11.1).
     OperatorUsage,
+    /// `Internal.KeyringOperation` (`agent-operations.md` §8.2).
+    InternalKeyringOperation,
     /// `Status.RaftStats` (`rpc.md` §9.19), the servers' health poll.
     StatusRaftStats,
     /// `Unsu.Elect`, unsu's own (ruling M8-Q7): the leader hands over to this server. Not in
@@ -125,7 +127,7 @@ pub enum Class {
 impl Method {
     /// Every method of Consul that unsu serves, in `rpc.md` §5.1 order, then `Status.RaftStats`
     /// (§9.19).
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -170,6 +172,7 @@ impl Method {
         Self::OperatorFeatureGateGet,
         Self::OperatorFeatureGateSet,
         Self::OperatorUsage,
+        Self::InternalKeyringOperation,
         Self::StatusRaftStats,
     ];
 
@@ -221,6 +224,7 @@ impl Method {
             Self::OperatorFeatureGateGet => "Operator.FeatureGateGet",
             Self::OperatorFeatureGateSet => "Operator.FeatureGateSet",
             Self::OperatorUsage => "Operator.Usage",
+            Self::InternalKeyringOperation => "Internal.KeyringOperation",
             Self::StatusRaftStats => "Status.RaftStats",
             Self::UnsuElect => "Unsu.Elect",
         }
@@ -235,6 +239,8 @@ impl Method {
             | Self::StatusPeers
             | Self::StatusRaftStats
             | Self::UnsuElect
+            // agent-operations.md §8.2: whoever is asked asks the pools.
+            | Self::InternalKeyringOperation
             | Self::CatalogListDatacenters
             | Self::CoordinateListDatacenters => Class::Status,
             Self::CatalogListNodes
