@@ -541,21 +541,28 @@ async fn the_agent_stops_and_takes_it_along() {
 async fn a_session_runs_once() {
     let mut rig = Rig::new();
     rig.sh(S, "echo x >>@/a", LONG).await;
-    rig.fire(S).await;
     rig.exit(S).await;
+    let reads = || {
+        let job = format!("get _rexec/{S}/job");
+        let asked = rig.fake.state().asked.clone();
+        asked.iter().filter(|a| a.starts_with(&job)).count()
+    };
+    assert_eq!(reads(), 1);
     rig.fire(S).await;
-    // Its `ack` is gone, but the agent has not forgotten.
+    // Its `ack` is gone, but the agent has not forgotten, and reads nothing.
     rig.fake.state().keys.remove(&format!("_rexec/{S}/c2/ack"));
     rig.fire(S).await;
-    let aborted = || rig.log().matches("its session had its command").count();
-    rig.wait("three", || aborted() == 3).await;
-    // And after a restart the key says it.
+    // One after the other: the two before have been looked at.
     rig.sh("2", "echo x >>@/a", LONG).await;
     rig.exit("2").await;
+    assert_eq!(reads(), 1);
+    // Everybody in the pool can send them again: one line a minute.
+    let aborted = |rig: &Rig| rig.log().matches("its session had its command").count();
+    assert_eq!(aborted(&rig), 1);
+    // And after a restart the key says it.
     rig.restart();
     rig.fire("2").await;
-    let aborted = || rig.log().matches("its session had its command").count();
-    rig.wait("four", || aborted() == 4).await;
+    rig.wait("two lines", || aborted(&rig) == 2).await;
     assert_eq!(rig.lines("a"), ["x", "x"]);
     // Not only the last one is remembered.
     for session in ["3", "4"] {
@@ -564,8 +571,8 @@ async fn a_session_runs_once() {
     }
     rig.fake.state().keys.remove("_rexec/3/c2/ack");
     rig.fire("3").await;
-    let aborted = || rig.log().matches("its session had its command").count();
-    rig.wait("five", || aborted() == 5).await;
+    rig.sh("5", "echo x >>@/c", LONG).await;
+    rig.exit("5").await;
     assert_eq!(rig.lines("b"), ["x", "x"]);
 }
 
@@ -630,19 +637,31 @@ async fn a_job_by_hand() {
     ];
     for (i, (job, want)) in rows.iter().enumerate() {
         let session = format!("s{i}");
-        rig.put(&session, job);
-        rig.fire(&session).await;
         match want {
             Ok(want) => {
+                rig.put(&session, job);
+                rig.fire(&session).await;
                 assert_eq!(rig.exit(&session).await, "0", "{job}");
                 assert_eq!(rig.output(&session), *want, "{job}");
             }
             Err(why) => {
+                // Its own agent: one such line a minute.
+                let rig = Rig::new();
+                rig.put(&session, job);
+                rig.fire(&session).await;
                 let text = format!(
                     "failed to decode remote exec spec session=\"{session}\" error=\"{why}\""
                 );
                 rig.said(&text).await;
                 assert_eq!(rig.keys(&session).len(), 0, "{job}");
+                rig.fire(&session).await;
+                rig.sh("after", "", LONG).await;
+                rig.exit("after").await;
+                let lines = rig
+                    .log()
+                    .matches("failed to decode remote exec spec")
+                    .count();
+                assert_eq!(lines, 1, "{job}");
             }
         }
     }
@@ -856,8 +875,8 @@ async fn what_the_servers_are_asked() {
 // req: EXEC-001 (`events.md` §4.5)
 #[tokio::test]
 async fn a_session_that_is_gone_runs_nothing() {
-    let rig = Rig::new();
     for session in [S, "a/b"] {
+        let rig = Rig::new();
         rig.put(session, r#"{"Command":"echo x >>@/a"}"#);
         rig.fake.state().sessions.clear();
         rig.fire(session).await;
@@ -865,9 +884,19 @@ async fn a_session_that_is_gone_runs_nothing() {
             "failed to ack remote exec job session=\"{session}\" error=\"invalid session \\\"{session}\\\"\""
         );
         rig.said(&want).await;
+        sleep(Duration::from_millis(200)).await;
+        assert!(!rig.file("a").exists());
     }
-    sleep(Duration::from_millis(200)).await;
-    assert!(!rig.file("a").exists());
+    // One such line a minute.
+    let rig = Rig::new();
+    for session in ["1", "2"] {
+        rig.put(session, "{}");
+        rig.fake.state().sessions.remove(session);
+        rig.fire(session).await;
+    }
+    rig.sh("3", "", LONG).await;
+    rig.exit("3").await;
+    assert_eq!(rig.log().matches("failed to ack").count(), 1);
 }
 
 // req: EXEC-001, ARC-6 (ruling M14-Q12)

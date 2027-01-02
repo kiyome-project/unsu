@@ -345,7 +345,10 @@ impl Exec {
             // A server without a leader holds a request for some seconds: then the nodes could not write either.
             let is_late = begun.elapsed() > hold + hold / 16 + STALL;
             let Some((now, mut keys)) = keys else {
-                // The job was there: the keys are gone, and the renewal says why.
+                // The job was there: the keys are gone. That is silence too, as the session can live on.
+                // unsu text
+                let why = "the keys of this command are gone".to_owned();
+                silent.get_or_insert((begun, why));
                 index = 0;
                 sleep(AGAIN).await;
                 continue;
