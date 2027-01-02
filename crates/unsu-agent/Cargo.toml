@@ -28,6 +28,7 @@ tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+unsu-api.workspace = true
 unsu-checks.workspace = true
 unsu-config.workspace = true
 unsu-rpc.workspace = true
@@ -40,9 +41,7 @@ uuid.workspace = true
 [dev-dependencies]
 kiyome-testkit.workspace = true
 
-# whose `Error::may_have_been_done` knows the texts of this one
-unsu-api.workspace = true
-# What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).
+# whose `Error::may_have_been_done` knows the texts of this one# What `unsu-server/tests/support` needs, which the tests include (ruling M5-Q21).
 flate2.workspace = true
 jiff.workspace = true
 kiyome-gossip = { workspace = true, features = ["turmoil"] }

@@ -4,8 +4,6 @@
 # Not built yet
 e2routes @ events, asked of @ .* @ .* @ 404|none|Invalid URL path.*|text/plain.* @ user events are M14
 e2slow @ consul exec @ code|stdout|stderr @ .* @ 1|none|unsu exec is not supported yet.* @ exec is M14
-e2keys @ watches @ what @ .* @ the handler has 'cat: /tmp/watch: No such file.* @ watches are M14
-e2broken|e2order @ watch @ .* @ .* @ .* @ watches are M14, their definitions are read over until then
 e2keys @ acl.tokens.default @ what @ tokens on the wire \{'"unsu-test-key-(old|new)"'\} @ tokens on the wire \{'""'\} @ ACL is phase 3
 e2keys @ config_entries.bootstrap @ what @ 200 .* @ 404 Invalid URL path.* @ config entries are phase 4
 
@@ -38,7 +36,7 @@ e2keys @ after a new start @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DN
 e2keys @ limits .rpc_rate @ what @ .*429.* @ \{200: \d+, (429|0): \d+.* @ Q13: of the limits only http_max_conns_per_client is there, which closes the connection
 
 # Files that are refused: nothing is changed (Q1), and the error names the file
-e2broken @ . @ services @ \['mark-1[135]'\]|\[\] @ \['keep'\] @ Q1: nothing is changed
+e2broken @ . @ services @ \['mark-1[13567]'\]|\[\] @ \['keep'\] @ Q1: nothing is changed
 e2broken @ . @ body|stderr @ .*(failed|Failed|check "": TTL|errors occurred: . check_update_interval).* @ .*/consul/config/own.json.*|tls.internal_rpc: ca_file.* @ Q1: refused as at a start, with its text
 e2broken @ cannot be read @ code|Content-Type|body @ 500|text/plain.*|config: failed to read.* @ 200|application/json.*| @ in the lab unsu runs as root, who reads every file
 
@@ -66,8 +64,8 @@ e2order @ . the state$ @ token @ .* @ \{''\} @ ACL is phase 3
 e2order @ . the state$ @ catalog's @ node_meta 0 @ node_meta [2468] @ Q13: the new metadata are in the catalog at once
 e2order @ 1: .* the state$ @ catalog's @ node_meta 0 @ node_meta 1 @ Q13: the new metadata are in the catalog at once
 e2order @ . the state$ @ debug lines @ True @ False @ after a fault Q1: nothing is changed; else unsu has nothing to say at debug here
-e2order @ [357]: a .* PUT @ body @ Failed .* @ Error reading /nofile.*|/consul/config/own.json: .* @ Q1: refused as at a start, with its text
-e2order @ [357]: a .*(the state|the catalog)$ @ services|checks|what @ .* @ .*(file|check)-[246].* @ Q1: nothing is changed
+e2order @ [3579]: a .* PUT @ body @ Failed .* @ Error reading /nofile.*|(Failed reloading watches: .*)?/consul/config/own.json: .* @ Q1: refused as at a start, with its text
+e2order @ [3579]: a .*(the state|the catalog)$ @ services|checks|what @ .* @ .*(file|check)-[2468].* @ Q1: nothing is changed
 
 # Keys
 e3 @ wire: WAN|t1|RPC of s1|dc2 is away @ line @ there @ none @ no datacenter dc2 in the lab of unsu, as its servers are alone in their WAN pool until federation

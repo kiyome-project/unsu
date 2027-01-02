@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::config::parse_duration;
 use crate::error::ConfigError;
-use crate::services::InFile;
+use crate::services::{InFile, WatchInFile};
 use crate::tree::{Map, Node};
 
 /// The value a key takes. `Any` is a key with no stated type. The type names
@@ -262,7 +262,7 @@ pub(crate) const KEYS: &[Key] = &[
     Key("services", Ty::Objs, U),
     Key("check", Ty::Obj, U),
     Key("checks", Ty::Objs, U),
-    Key("watches", Ty::Objs, I),
+    Key("watches", Ty::Objs, U),
     // §5.8: http_config
     Key("http_config.allow_write_http_from", Ty::List, U),
     Key("http_config.block_endpoints", Ty::List, U),
@@ -329,6 +329,8 @@ pub(crate) struct Report {
     pub(crate) exposed: Vec<String>,
     /// The services and checks, which are in no tree.
     pub(crate) definitions: Vec<InFile>,
+    /// The watches, which are in no tree either.
+    pub(crate) watches: Vec<WatchInFile>,
 }
 
 /// Checks every key of `map` (below `prefix`) against the table and gives it the form that

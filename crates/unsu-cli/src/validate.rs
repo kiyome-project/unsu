@@ -65,11 +65,14 @@ impl Run for Validate {
             loaded.map_err(|e| Stop::Failed(format!("Config validation failed: {}", why(&e))))?;
         let warnings = unsu_agent::check_files(loaded.definitions, (&loaded.config).into())
             .map_err(|e| Stop::Failed(format!("Config validation failed: {e}")))?;
+        // ruling: M14-Q6: those that Consul finds only in a reload too.
+        let (_, of_watches) = unsu_agent::check_watches(loaded.watches)
+            .map_err(|e| Stop::Failed(format!("Config validation failed: {e}")))?;
         if self.quiet {
             return Ok(Exit::Ok);
         }
         io.out(b"Configuration is valid!\n")?;
-        for warning in loaded.warnings.iter().chain(&warnings) {
+        for warning in loaded.warnings.iter().chain(&warnings).chain(&of_watches) {
             io.err(warning);
         }
         if !loaded.ignored.is_empty() {
@@ -407,5 +410,31 @@ mod tests {
             let why = format!("a.hcl: service \"a\": {why}");
             assert!(err.contains(&why), "{err}");
         }
+    }
+
+    // req: CLI-001, WCH-001 (ruling M14-Q6)
+    #[test]
+    fn watches_are_checked_as_the_agent_does() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let validate = |watch: &str| {
+            let text = format!("data_dir = \"/d\"\nwatches {{ {watch} }}");
+            unsu(&["validate", &write(dir.path(), "a.hcl", &text)])
+        };
+        let (exit, out, err) = validate("type = \"nodes\", args = []");
+        assert_eq!((exit, &*out), (Exit::Ok, "Configuration is valid!\n"));
+        assert!(
+            err.ends_with("a.hcl: watches[0]: its args are empty, so nothing runs\n"),
+            "{err}"
+        );
+        let (exit, out, err) = validate("type = \"nodes\"");
+        assert_eq!((exit, &*out), (Exit::Error, ""));
+        assert!(
+            err.starts_with("Config validation failed: Failed to parse watch ("),
+            "{err}"
+        );
+        assert!(
+            err.ends_with("a.hcl: watches[0]): Must define a watch handler\n"),
+            "{err}"
+        );
     }
 }

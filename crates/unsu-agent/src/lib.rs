@@ -21,6 +21,7 @@ mod stream;
 mod support;
 mod sync;
 mod upstream;
+mod watch;
 
 pub use cache::{Ask, Cache, Control, Figures, Health, Hit, Seen};
 pub use client::{Client, Failed, NO_ADDRESSES};
@@ -39,3 +40,4 @@ pub use store::{ChangeError, RedbStore, StopsAt, Store, StoreError, Unstored, ch
 pub use sync::Agent;
 pub use unsu_config::{CheckDefinition, Definition, InFile};
 pub use upstream::Upstream;
+pub use watch::{Handler, Watched, Watches, check_watches};

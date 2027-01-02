@@ -3485,6 +3485,7 @@ dependencies = [
  "tracing-subscriber",
  "turmoil",
  "unsu-agent",
+ "unsu-api",
  "unsu-checks",
  "unsu-config",
  "unsu-fsm",

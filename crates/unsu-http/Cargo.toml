@@ -25,6 +25,7 @@ tokio-util = { workspace = true, features = ["io"] }
 tower.workspace = true
 tracing.workspace = true
 unsu-agent.workspace = true
+unsu-api.workspace = true
 unsu-checks.workspace = true
 unsu-config.workspace = true
 unsu-rpc.workspace = true
