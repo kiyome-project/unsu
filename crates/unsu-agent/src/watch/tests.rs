@@ -665,3 +665,39 @@ async fn a_watch_that_waits_for_a_place_says_so() {
     rig.until("in", PLACES + 1).await;
     rig.watches.stop().await;
 }
+
+// req: WCH-001
+#[tokio::test(start_paused = true)]
+async fn the_log_says_what_did_not_start_and_how_much_was_said() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    // As in `plan::tests`: else another thread can say that nobody wants the lines.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let log = tracing_subscriber::fmt().with_ansi(false);
+    let log = log.with_max_level(tracing::Level::DEBUG);
+    let log = log.with_writer(Mutex::new(file.reopen().unwrap())).finish();
+    let _log = tracing::subscriber::set_default(log);
+    let said = || fs::read_to_string(file.path()).unwrap();
+    let failed = "Failed to run watch handler";
+    let text = "args is one text and not a list";
+    for (args, fails, is_text) in [
+        (json!([]), false, false),
+        (json!(["@/none"]), true, false),
+        (json!("@/none -x"), true, true),
+    ] {
+        let first = json!({ "type": "event", "name": "a", "args": args });
+        let mut rig = Rig::new(&[first, event("b", "sleep 0.2; printf 12345")]);
+        rig.step = Duration::from_millis(50);
+        let before = said().len();
+        rig.asks.say("a", 1);
+        rig.asks.say("b", 1);
+        let now = || said().split_off(before);
+        // The line of `b`, and that of `a` if it has one.
+        rig.wait("the lines", || {
+            now().contains("bytes=5") && (!fails || now().contains(failed))
+        })
+        .await;
+        rig.watches.stop().await;
+        assert_eq!(now().contains(failed), fails, "{args}: {}", now());
+        assert_eq!(now().contains(text), is_text, "{args}: {}", now());
+    }
+}

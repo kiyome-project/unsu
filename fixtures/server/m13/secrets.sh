@@ -38,13 +38,19 @@ for node in $NODES; do
     # It ends with an INT, as Ctrl-C does it, and then writes the archive.
     podman exec -w /tmp "$node" /opt/unsu/marked debug -duration=2h -output=marked >"$OUT/secrets/$node.debug" 2>&1 &
 done
+record() {
+    marks scenario "fixtures/api/scenarios/$1.toml" >"$OUT/scenarios/$1.toml"
+    NETWORK=${PROJECT}_ref ./dev cargo xtask fixtures record --target "$AGENT" --out "$OUT/secrets/api" "$OUT/scenarios/$1.toml"
+}
+# operator-raft takes server-3 out of Raft. That goes on to answer stale reads, with what it had: so it is the last of all.
+last=
 for name; do
-    marks scenario "fixtures/api/scenarios/$name.toml" >"$OUT/scenarios/$name.toml"
-    NETWORK=${PROJECT}_ref ./dev cargo xtask fixtures record --target "$AGENT" --out "$OUT/secrets/api" "$OUT/scenarios/$name.toml"
+    if [ "$name" = operator-raft ]; then last=$name; else record "$name"; fi
 done
 CLUSTER=running CONTAINER=$CLIENT_1 PROGRAM=/opt/unsu/marked ADDR=$AGENT \
     VALIDATE="-v $PWD/$OUT/bin:/opt/unsu:ro,z $IMAGE /opt/unsu/unsu" \
     timeout --foreground -k 10 900 fixtures/cli/record.sh "$PWD/$OUT/secrets/cli"
+[ -z "$last" ] || record "$last"
 for node in $NODES; do
     podman exec "$node" pkill -INT -f 'unsu debug' || { echo "secrets.sh: no debug runs at $node any more" >&2; exit 1; }
 done
