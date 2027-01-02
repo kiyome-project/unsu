@@ -2,7 +2,7 @@
 //! (rulings M11-Q11, M14-Q4, Q8 and Q11).
 
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,10 +15,10 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
 use tokio::runtime::Handle;
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::out::{short, system};
 
@@ -30,6 +30,9 @@ const BUSY: Duration = Duration::from_secs(1);
 
 /// From one such start to the next, and from one look at a program that is to end to the next.
 const LOOK: Duration = Duration::from_millis(20);
+
+/// How many programs in the background can have their output read: each costs a file descriptor (unsu value).
+const LEFT: usize = 64;
 
 /// The place of a program, free once its start has failed or it is reaped.
 pub(crate) type Place = Arc<OwnedSemaphorePermit>;
@@ -173,11 +176,14 @@ impl Program {
                 let input = child.stdin.take();
                 let group = Group::new(child, None);
                 let output = Receiver::from_owned_fd(OwnedFd::from(reader))?;
-                Ok((group, input, output))
+                Ok::<_, io::Error>((group, input, output))
             });
             let (group, input, output) = match started.await {
                 Ok(Ok(started)) => started,
-                Ok(Err(e)) if is_busy(&e) && begun.elapsed() < BUSY => {
+                Ok(Err(e))
+                    if e.kind() == io::ErrorKind::ExecutableFileBusy
+                        && BUSY.checked_sub(begun.elapsed()).is_some() =>
+                {
                     sleep(LOOK).await;
                     continue;
                 }
@@ -203,8 +209,52 @@ impl Program {
     /// nobody holds the output any more. Nothing is lost if this is not waited for.
     pub async fn read(&mut self, part: &mut Vec<u8>) -> bool {
         part.clear();
-        part.reserve(8 << 10);
+        part.reserve(8192);
         matches!(self.output.read_buf(part).await, Ok(1..))
+    }
+
+    /// [`read`](Self::read) until nobody holds the output, but for `after` at most once the program itself has
+    /// ended, then its [`code`](Self::code). What it has left in the background gets no signal then. Puts the
+    /// bytes that were read and thrown away on `bytes`.
+    pub async fn run_out(&mut self, after: Duration, bytes: &mut usize) -> Option<i32> {
+        let Self { group, output, .. } = self;
+        let left = async {
+            group.end().await;
+            sleep(after).await;
+        };
+        let drain = drain(output, |read| *bytes += read);
+        // The timer first: output that never pauses uses up what tokio lets a task do in one go.
+        tokio::select! {
+            biased;
+            () = left => {}
+            () = drain => {}
+        }
+        self.code().await
+    }
+
+    /// Goes on to read and throw away what those in the background write, as long as this process lives: else
+    /// their next write would fail, which ends most programs. For [`LEFT`] at once.
+    pub fn leave(&self) {
+        static PLACES: Semaphore = Semaphore::const_new(LEFT);
+        let Ok(place) = PLACES.try_acquire() else {
+            // unsu text
+            warn!(
+                "too many programs in the background hold their output; that of one more is closed"
+            );
+            return;
+        };
+        let output = self.output.as_fd().try_clone_to_owned();
+        if let Ok(mut output) = output.and_then(Receiver::from_owned_fd) {
+            tokio::spawn(async move {
+                drain(&mut output, |_| ()).await;
+                drop(place);
+            });
+        }
+    }
+
+    /// Whether the program itself has ended; its children can still hold the output.
+    pub fn has_ended(&self) -> bool {
+        self.group.id().is_none_or(has_ended)
     }
 
     /// Waits for the end of the program; its exit code, `None` after a signal. Children are not waited for,
@@ -234,13 +284,19 @@ impl Program {
     }
 }
 
-/// Whether the file of a program is open for writing. std has the same as a kind of its own.
-fn is_busy(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::ExecutableFileBusy
+/// Reads `output` until nobody holds it, and tells `count` how much each time.
+async fn drain(output: &mut Receiver, mut count: impl FnMut(usize)) {
+    let mut part = Vec::with_capacity(8192);
+    while let Ok(read @ 1..) = output.read_buf(&mut part).await {
+        count(read);
+        part.clear();
+    }
 }
 
 /// Whether the child `id`, which is not reaped, has ended.
 fn has_ended(id: Pid) -> bool {
-    let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+    let flags = WaitPidFlag::WEXITED
+        .union(WaitPidFlag::WNOHANG)
+        .union(WaitPidFlag::WNOWAIT);
     !matches!(waitid(Id::Pid(id), flags), Ok(WaitStatus::StillAlive))
 }

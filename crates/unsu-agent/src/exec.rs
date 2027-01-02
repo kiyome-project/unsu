@@ -160,6 +160,11 @@ struct Inner {
     /// Events that are ignored, and those that cannot be read: everybody in the pool can send them.
     ignored: Rare,
     unread: Rare,
+    /// And one event can be sent again and again: jobs that cannot be read, sessions that had their command,
+    /// `ack`s that failed.
+    broken: Rare,
+    old: Rare,
+    unacked: Rare,
     node: String,
     keys: Box<dyn Keys>,
     places: Arc<Semaphore>,
@@ -198,6 +203,9 @@ impl Exec {
             off,
             ignored: Rare::default(),
             unread: Rare::default(),
+            broken: Rare::default(),
+            old: Rare::default(),
+            unacked: Rare::default(),
             node,
             keys,
             places: Arc::new(Semaphore::new(PLACES)),
@@ -431,6 +439,11 @@ impl Inner {
                 }
             })
             .ok()?;
+        // ruling: M14-Q9: at most once. Looked at before anything is read.
+        if had.contains(&session) {
+            self.had_it(&session);
+            return None;
+        }
         // Nothing is put in the place of one that is missing (`events.md` §4.5).
         let mut found = None;
         if !prefix.is_empty() && !session.is_empty() {
@@ -459,7 +472,11 @@ impl Inner {
             return None;
         };
         let (what, wait) = job(&value)
-            .map_err(|why| error!(session, error = ?why, "failed to decode remote exec spec"))
+            .map_err(|why| {
+                if let Some(left_out) = self.broken.due() {
+                    error!(session, error = ?why, left_out, "failed to decode remote exec spec");
+                }
+            })
             .ok()?;
         let job = Job {
             keys: format!("{prefix}/{session}/{}", self.node),
@@ -468,25 +485,40 @@ impl Inner {
             wait,
         };
         let session = &*job.session;
-        // ruling: M14-Q9: at most once, and the key says it after a restart.
+        // ruling: M14-Q9: after a restart the key says it.
         let ack = format!("{}/ack", job.keys);
-        let is_old = had.contains(&job.session)
-            || match self.keys.get(&ack, false).await {
-                Ok(ack) => ack.is_some(),
-                Err(why) => {
-                    error!(session, error = ?why, "failed to ack remote exec job");
-                    return None;
-                }
-            };
-        if is_old {
-            info!(session, "remote exec aborted, its session had its command"); // unsu text
-            return None;
+        match self.keys.get(&ack, false).await {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                self.had_it(session);
+                return None;
+            }
+            Err(why) => {
+                self.unacked(session, &why);
+                return None;
+            }
         }
         if had.len() == SESSIONS {
             had.pop_front();
         }
         had.push_back(job.session.clone());
         Some((job, value.len()))
+    }
+
+    fn had_it(&self, session: &str) {
+        if let Some(left_out) = self.old.due() {
+            // unsu text
+            info!(
+                session,
+                left_out, "remote exec aborted, its session had its command"
+            );
+        }
+    }
+
+    fn unacked(&self, session: &str, why: &str) {
+        if let Some(left_out) = self.unacked.due() {
+            error!(session, error = ?why, left_out, "failed to ack remote exec job");
+        }
     }
 
     /// Writes the `ack` of `job`. Whether it is there: a session that there is not gets none.
@@ -499,7 +531,7 @@ impl Inner {
             Err(Gone) => Some(format!("invalid session {session:?}")),
         };
         if let Some(why) = why {
-            error!(session, error = ?why, "failed to ack remote exec job");
+            self.unacked(session, &why);
             return false;
         }
         true
@@ -691,8 +723,10 @@ impl<'a> Out<'a> {
         let (mut quiet, mut full) = (Instant::now() + wait, None);
         let mut goes_on = true;
         while goes_on {
-            tokio::select! {
+            // The timer first: output that is dropped must not hold it up, as the other side waits.
+            let is_due = tokio::select! {
                 biased;
+                () = sleep_until(full.unwrap_or(quiet)) => true,
                 more = program.read(&mut part) => {
                     goes_on = more;
                     let kept = part.get(..room.min(part.len())).unwrap_or_default();
@@ -703,9 +737,9 @@ impl<'a> Out<'a> {
                         held.extend_from_slice(b"\nunsu: no more than 1 MiB of output is kept\n");
                     }
                     room -= kept.len();
+                    false
                 }
-                () = sleep_until(full.unwrap_or(quiet)) => {}
-            }
+            };
             let mut rest = &*held;
             while let Some((first, _)) = rest.split_at_checked(PIECE)
                 && let Some((piece, more)) = rest.split_at_checked(whole(first))
@@ -713,17 +747,17 @@ impl<'a> Out<'a> {
                 self.piece(piece).await?;
                 (rest, full, quiet) = (more, None, Instant::now() + wait);
             }
-            let now = Instant::now();
-            let is_due = full.is_some_and(|at| at <= now) || !goes_on;
-            // An empty one keeps the other side waiting.
-            let is_quiet = rest.is_empty() && quiet <= now && goes_on;
-            if (is_due && !rest.is_empty()) || is_quiet {
+            // After `MORE` what there is, and after silence an empty one, which keeps the other side waiting.
+            if is_due {
                 self.piece(rest).await?;
                 (rest, full, quiet) = (&[], None, Instant::now() + wait);
             } else if !rest.is_empty() && full.is_none() {
-                full = Some(now + MORE);
+                full = Some(Instant::now() + MORE);
             }
             held = rest.to_vec();
+        }
+        if !held.is_empty() {
+            self.piece(&held).await?;
         }
         // It can run on after it closed its output, and silence would end it.
         let code = loop {

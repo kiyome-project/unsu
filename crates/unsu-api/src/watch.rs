@@ -472,7 +472,7 @@ pub async fn follow(
     let hashes = RandomState::new();
     let (mut after, mut last, mut failures) = (String::new(), None, 0);
     // The last event of the state that was taken last, and of the one that is there.
-    let (mut taken, mut newest) = (String::new(), String::new());
+    let (mut taken, mut newest) = (Last::default(), Last::default());
     loop {
         let begun = Instant::now();
         // The server adds up to a sixteenth of the wait (`http-api.md` §3.4.1).
@@ -526,14 +526,19 @@ pub async fn follow(
     }
 }
 
-/// The events in `body` after the one with the ID `taken`, all if it is not there, and the ID of the last one
-/// (`events.md` §3.2).
-fn since(taken: &str, body: &[u8]) -> (Vec<u8>, String) {
+/// The ID and the `LTime` of an event: the sender of one may choose an ID that was used before.
+type Last = (String, u64);
+
+/// The events in `body` after `taken`, all if it is not there, and the last one (`events.md` §3.2).
+fn since(taken: &Last, body: &[u8]) -> (Vec<u8>, Last) {
     let mut events: Vec<Event> = read(body).unwrap_or_default();
-    let newest = events.last().map(|e| e.id.clone()).unwrap_or_default();
+    let last = |e: &Event| (e.id.clone(), e.l_time);
+    let newest = events.last().map(last).unwrap_or_default();
+    let (id, l_time) = taken;
+    // The first: a copy that somebody sends later makes events come again, and hides none.
     let old = events
         .iter()
-        .rposition(|e| !taken.is_empty() && e.id == taken);
+        .position(|e| !id.is_empty() && e.id == *id && e.l_time == *l_time);
     events.drain(..old.map_or(0, |at| at + 1));
     (line(&events).unwrap_or_default(), newest)
 }

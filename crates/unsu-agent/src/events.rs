@@ -196,7 +196,7 @@ fn write(out: &mut Vec<u8>, binary: bool, value: &[u8]) {
         (0xd9, 0xda, 0xdb)
     };
     match (u8::try_from(value.len()), u16::try_from(value.len())) {
-        (Ok(n @ 0..32), _) if !binary => out.push(0xa0 | n),
+        (Ok(n @ 0..32), _) if !binary => out.push(0xa0 + n),
         (Ok(n), _) => out.extend([short, n]),
         (_, Ok(n)) => {
             out.push(medium);
@@ -279,7 +279,7 @@ impl Patterns {
         };
         let begun = Instant::now();
         let matches = |re: &Regex, text: &str| {
-            if text.len() > TEXT_MAX || begun.elapsed() > LOOKS {
+            if text.len() > TEXT_MAX || LOOKS.checked_sub(begun.elapsed()).is_none() {
                 return Err(Unclear::TooLong);
             }
             Ok(re.is_match(text.as_bytes()))
@@ -397,7 +397,10 @@ impl Events {
         let other = async {
             loop {
                 let list = self.list(name);
-                if list.index != index || grown.changed().await.is_err() {
+                if list.index != index {
+                    return list;
+                }
+                if grown.changed().await.is_err() {
                     return list;
                 }
             }
@@ -459,11 +462,11 @@ impl Events {
         let node: Arc<str> = node.into();
         let [unread, unclear, long, version, lost] = [(); 5].map(|()| Rare::default());
         let missed = |n: u64| {
-            let all = self.0.lost.fetch_add(n, Ordering::Relaxed) + n;
+            self.0.lost.fetch_add(n, Ordering::Relaxed);
             if lost.due().is_some() {
                 // unsu text
                 warn!(
-                    all,
+                    all = self.lost(),
                     "events of users were lost: more came than this agent could take"
                 );
             }

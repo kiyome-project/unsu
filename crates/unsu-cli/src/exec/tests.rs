@@ -206,6 +206,8 @@ struct Played {
     held: Range<u64>,
     /// The value of a key with this in its name cannot be read.
     unread: &'static str,
+    /// While no key is there.
+    removed: Range<u64>,
 }
 
 impl Played {
@@ -216,6 +218,17 @@ impl Played {
         held: Range<u64>,
         unread: &'static str,
     ) -> (Exit, String, String, f64) {
+        Self::without(args, keys, held, unread, 0..0)
+    }
+
+    /// [`run`](Self::run), and the keys are removed for a while.
+    fn without(
+        args: &[&str],
+        keys: &[(u64, &'static str)],
+        held: Range<u64>,
+        unread: &'static str,
+        removed: Range<u64>,
+    ) -> (Exit, String, String, f64) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let to = format!("-http-addr={}", listener.local_addr().expect("its address"));
         let (begun, keys) = (Instant::now(), keys.to_vec());
@@ -224,6 +237,7 @@ impl Played {
             keys,
             held,
             unread,
+            removed,
         });
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -259,6 +273,10 @@ impl Played {
                 if self.held.contains(&now) {
                     thread::sleep(Duration::from_millis(self.held.end - now));
                     continue;
+                }
+                if self.removed.contains(&now) {
+                    status = 404;
+                    break String::new();
                 }
                 let there = self.keys.iter().filter(|(from, _)| *from <= now);
                 let all: Vec<_> = there.map(|(_, k)| format!("\"_rexec/{ID}/{k}\"")).collect();
@@ -329,6 +347,30 @@ fn an_election_is_no_silence() {
                 (Exit::Ok, "0 / 0 node(s) completed / acknowledged\n")
             );
             assert!(took >= 2.0, "{took}");
+        });
+    });
+}
+
+// req: EXEC-001
+#[test]
+fn keys_that_are_removed_are_silence() {
+    let keys = [(0, "job"), (0, "f/ack"), (3000, "f/exit")];
+    thread::scope(|scope| {
+        // Not for ever, though the session lives.
+        scope.spawn(|| {
+            let (exit, _, err, took) = Played::without(&[], &keys, 0..0, "", 500..40_000);
+            assert_eq!(exit, Exit::Error);
+            assert_eq!(
+                err,
+                "Error reading the answers of the nodes: the keys of this command are gone\n"
+            );
+            assert!((15.0..39.0).contains(&took), "{took}");
+        });
+        // One answer without them ends nothing.
+        scope.spawn(|| {
+            let (exit, out, err, _) = Played::without(&[], &keys, 0..0, "", 500..1500);
+            assert!(out.ends_with(ENDED), "{out}{err}");
+            assert_eq!((exit, &*err), (Exit::Ok, ""));
         });
     });
 }

@@ -552,6 +552,41 @@ async fn a_handler_gets_the_events_since_its_last_run() {
     assert_eq!(all, want.map(|(i, ids)| (i, ids.to_owned())));
 }
 
+// req: WCH-001, EVT-001 (`events.md` §3.2): a sender may choose an ID that was used before.
+#[tokio::test(start_paused = true)]
+async fn an_id_that_was_used_before_hides_no_event() {
+    let list = |all: &[(&str, u32)]| {
+        let all = all
+            .iter()
+            .map(|(id, time)| json!({"ID": id, "LTime": time}));
+        Value::from_iter(all).to_string()
+    };
+    let answers = vec![
+        (0, say(1, &list(&[("a", 1)]))),
+        (9, say(2, &list(&[("a", 1), ("b", 1), ("a", 2)]))),
+        (
+            9,
+            say(
+                3,
+                &list(&[("a", 1), ("b", 1), ("a", 2), ("c", 1), ("a", 2), ("d", 1)]),
+            ),
+        ),
+    ];
+    let mut f = Followed::new(event(), answers);
+    let mut all = Vec::new();
+    while let Ok(Ok(())) = timeout(Duration::from_secs(3600), f.states.changed()).await {
+        let Some(seen) = take_state(&f.sender) else {
+            continue;
+        };
+        let events: Vec<Value> = serde_json::from_slice(&seen.body).expect("JSON");
+        let ids = events
+            .iter()
+            .map(|e| format!("{}{}", e["ID"].as_str().unwrap_or_default(), e["LTime"]));
+        all.push(ids.collect::<String>());
+    }
+    assert_eq!(all, ["a1", "b1a2", "c1a2d1"]);
+}
+
 // req: WCH-001: a restore (`http-api.md` §3.4)
 #[tokio::test(start_paused = true)]
 async fn a_lower_index_begins_anew() {
