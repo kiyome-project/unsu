@@ -57,8 +57,7 @@ jobs:
           # A failed job that is run again.
           overwrite: true
 
-  # COV-8: no mutant survives in what M13 (operations) names, which is outside of the critical crates.
-  # shortcut: not yet `events` (M14, mutants-events.sh), where some do and which takes 17 h: once its tests are there, in shards.
+  # COV-8: no mutant survives in what M13 (operations) and M14 (events) name, which is outside of the critical crates.
   mutants-named:
     needs: image
     runs-on: ubuntu-24.04
@@ -66,7 +65,12 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        what: [operations]
+        include:
+          - { what: operations }
+          # All of events takes about 5 h: in three shards.
+          - { what: events, args: --shard 0/3, part: -0 }
+          - { what: events, args: --shard 1/3, part: -1 }
+          - { what: events, args: --shard 2/3, part: -2 }
     timeout-minutes: 330
     container:
       image: ${{ needs.image.outputs.ref }}
@@ -76,12 +80,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: devenv/scripts/mutants-${{ matrix.what }}.sh
+      - run: devenv/scripts/mutants-${{ matrix.what }}.sh ${{ matrix.args }}
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           # Not mutants-*, which are the shards that mutation-score counts.
-          name: named-mutants-${{ matrix.what }}
+          name: named-mutants-${{ matrix.what }}${{ matrix.part }}
           path: mutants.out/
 
   # COV-8: the score over all shards. Over three of them it would look like one.
