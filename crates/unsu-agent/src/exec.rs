@@ -691,8 +691,10 @@ impl<'a> Out<'a> {
         let (mut quiet, mut full) = (Instant::now() + wait, None);
         let mut goes_on = true;
         while goes_on {
-            tokio::select! {
+            // The timer first: output that is dropped must not hold it up, as the other side waits.
+            let is_due = tokio::select! {
                 biased;
+                () = sleep_until(full.unwrap_or(quiet)) => true,
                 more = program.read(&mut part) => {
                     goes_on = more;
                     let kept = part.get(..room.min(part.len())).unwrap_or_default();
@@ -703,9 +705,9 @@ impl<'a> Out<'a> {
                         held.extend_from_slice(b"\nunsu: no more than 1 MiB of output is kept\n");
                     }
                     room -= kept.len();
+                    false
                 }
-                () = sleep_until(full.unwrap_or(quiet)) => {}
-            }
+            };
             let mut rest = &*held;
             while let Some((first, _)) = rest.split_at_checked(PIECE)
                 && let Some((piece, more)) = rest.split_at_checked(whole(first))
@@ -713,17 +715,17 @@ impl<'a> Out<'a> {
                 self.piece(piece).await?;
                 (rest, full, quiet) = (more, None, Instant::now() + wait);
             }
-            let now = Instant::now();
-            let is_due = full.is_some_and(|at| at <= now) || !goes_on;
-            // An empty one keeps the other side waiting.
-            let is_quiet = rest.is_empty() && quiet <= now && goes_on;
-            if (is_due && !rest.is_empty()) || is_quiet {
+            // After `MORE` what there is, and after silence an empty one, which keeps the other side waiting.
+            if is_due {
                 self.piece(rest).await?;
                 (rest, full, quiet) = (&[], None, Instant::now() + wait);
             } else if !rest.is_empty() && full.is_none() {
-                full = Some(now + MORE);
+                full = Some(Instant::now() + MORE);
             }
             held = rest.to_vec();
+        }
+        if !held.is_empty() {
+            self.piece(&held).await?;
         }
         // It can run on after it closed its output, and silence would end it.
         let code = loop {

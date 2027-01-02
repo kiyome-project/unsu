@@ -9,9 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use kiyome_core::SystemClock;
+use kiyome_rpc::{Net, Router, SessionConfig, serve_session};
 use serde_json::json;
+use tokio::io::{AsyncReadExt as _, DuplexStream};
+use unsu_config::{Source, Sources, load};
 
 use super::*;
+use crate::Client;
 
 /// The most that anything here is waited for.
 const BOUND: Duration = Duration::from_secs(30);
@@ -53,6 +57,8 @@ impl Fake {
         let (is_down, is_mute) = {
             let mut state = self.state();
             let is_mute = state.mute.is_some_and(|begin| what.starts_with(begin));
+            // A command that writes for ever ends here, before it has all the memory.
+            assert!(state.asked.len() < 100_000, "asked for ever: {what}");
             state.asked.push(what);
             (state.is_down, is_mute)
         };
@@ -420,7 +426,12 @@ async fn a_job_that_is_late_is_asked_again() {
     let asked = rig.fake.state().asked[..2].to_vec();
     let job = |stale| format!("get _rexec/{S}/job {stale}");
     assert_eq!(asked, [job(true), job(false)]);
-    assert!((rig.log()).contains("trying consistent fetch of remote exec job spec"));
+    let trying = "trying consistent fetch of remote exec job spec";
+    assert!(rig.log().contains(trying));
+    let rig = Rig::new();
+    rig.sh(S, "echo x", LONG).await;
+    assert_eq!(rig.exit(S).await, "0");
+    assert!(!rig.log().contains(trying));
 }
 
 // req: EXEC-001 (ruling M14-Q8)
@@ -546,6 +557,16 @@ async fn a_session_runs_once() {
     let aborted = || rig.log().matches("its session had its command").count();
     rig.wait("four", || aborted() == 4).await;
     assert_eq!(rig.lines("a"), ["x", "x"]);
+    // Not only the last one is remembered.
+    for session in ["3", "4"] {
+        rig.sh(session, "echo x >>@/b", LONG).await;
+        rig.exit(session).await;
+    }
+    rig.fake.state().keys.remove("_rexec/3/c2/ack");
+    rig.fire("3").await;
+    let aborted = || rig.log().matches("its session had its command").count();
+    rig.wait("five", || aborted() == 5).await;
+    assert_eq!(rig.lines("b"), ["x", "x"]);
 }
 
 // req: EXEC-001 (`events.md` §4.5)
@@ -681,6 +702,155 @@ async fn a_prefix_is_a_place_of_keys_and_nothing_else() {
         rig.wait(prefix, is).await;
         assert_eq!(rig.fake.state().keys[&exit].0, b"0");
     }
+}
+
+// req: EXEC-001 (`events.md` §4.5)
+#[tokio::test(start_paused = true)]
+async fn a_job_that_cannot_be_read() {
+    let rig = Rig::new();
+    // Nothing is asked for with a part of the name missing.
+    for (prefix, session) in [("", S), ("_rexec", "")] {
+        let payload = json!({ "Prefix": prefix, "Session": session });
+        rig.event(&payload.to_string()).await;
+    }
+    rig.fake.state().is_down = true;
+    rig.fire(S).await;
+    rig.said("failed to get remote exec job").await;
+    sleep(BEFORE).await;
+    let job = |stale| format!("get _rexec/{S}/job {stale}");
+    assert_eq!(rig.fake.state().asked, [job(true), job(false)]);
+    let log = rig.log();
+    assert!(!log.contains("job spec missing error") && !log.contains("do not answer"));
+    assert_eq!(log.matches("job spec missing").count(), 2, "{log}");
+    // The servers have 30 s.
+    rig.fake.state().mute = Some("get");
+    rig.fire("2").await;
+    sleep(BEFORE / 2).await;
+    assert!(!rig.log().contains("do not answer"));
+    rig.said("remote exec aborted, the servers do not answer")
+        .await;
+}
+
+// req: EXEC-001 (`events.md` §4.2)
+#[tokio::test(start_paused = true)]
+async fn output_is_kept_together_for_a_moment() {
+    let rig = Rig::new();
+    // While a thread blocks, the paused clock does not go on by itself: so `MORE` never passes.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let frozen = tokio::task::spawn_blocking(move || held.recv());
+    rig.sh(S, "echo a; sleep 0.2; echo b", LONG).await;
+    let begun = std::time::Instant::now();
+    while !rig.keys(S).contains_key("exit") {
+        assert!(begun.elapsed() < BOUND, "{}", rig.log());
+        let real = || std::thread::sleep(Duration::from_millis(2));
+        tokio::task::spawn_blocking(real).await.unwrap();
+    }
+    drop(release);
+    let _ = frozen.await;
+    let keys = rig.keys(S);
+    assert_eq!(keys["out/00000"], b"a\nb\n");
+    assert_eq!(keys.len(), 3, "{keys:?}");
+}
+
+// req: EXEC-001 (`events.md` §4.2)
+#[tokio::test]
+async fn no_piece_is_empty_while_there_is_no_silence() {
+    for (line, pieces) in [
+        ("sleep 0.3", 0),
+        ("sleep 0.3; echo x", 1),
+        ("head -c 4096 /dev/zero | tr '\\0' x; sleep 0.8", 1),
+    ] {
+        let rig = Rig::new();
+        rig.sh(S, line, LONG).await;
+        assert_eq!(rig.exit(S).await, "0");
+        let keys = rig.keys(S);
+        let out = keys.keys().filter(|k| k.starts_with("out/"));
+        assert_eq!(out.count(), pieces, "{line}");
+    }
+    // A part of a piece does not wait for the end.
+    let rig = Rig::new();
+    let line = "echo a; while [ ! -e @/go ]; do sleep 0.02; done";
+    rig.sh(S, line, LONG).await;
+    rig.wait("a piece", || rig.output(S) == "a\n").await;
+    fs::write(rig.file("go"), "").unwrap();
+    assert_eq!(rig.exit(S).await, "0");
+}
+
+/// The method and body of each request.
+type Asked = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// A server that only says what it was asked.
+#[derive(Clone, Default)]
+struct Wire(Asked);
+
+impl Router for Wire {
+    #[expect(clippy::unused_async_trait_impl, reason = "the trait")]
+    async fn call(&self, method: String, body: Vec<u8>, _: SocketAddr) -> kiyome_rpc::Reply {
+        self.0.lock().unwrap().push((method, body));
+        Err("enough".to_owned().into())
+    }
+}
+
+impl Net for Wire {
+    type Stream = DuplexStream;
+    type Listener = ();
+
+    async fn accept(&self, (): &()) -> io::Result<(DuplexStream, SocketAddr)> {
+        std::future::pending().await
+    }
+
+    async fn connect(&self, _: &str) -> io::Result<DuplexStream> {
+        tokio::task::yield_now().await;
+        let (near, mut far) = tokio::io::duplex(4096);
+        let wire = self.clone();
+        tokio::spawn(async move {
+            let peer = SocketAddr::from(([10, 0, 0, 1], 1));
+            // rpc.md §1
+            assert_eq!(far.read_u8().await.unwrap(), 0x04);
+            let _ = serve_session(Box::new(far), peer, wire, SessionConfig::default()).await;
+        });
+        Ok(near)
+    }
+}
+
+// req: EXEC-001 (`events.md` §4.5)
+#[tokio::test]
+async fn what_the_servers_are_asked() {
+    let wire = Wire::default();
+    let mut sources = Sources::default();
+    let hcl = "data_dir = \"/unused\"\nbind_addr = \"10.0.0.1\"";
+    sources.sources.push(Source::Hcl(hcl.into()));
+    let cfg = Arc::new(load(&sources).unwrap().config);
+    let at = Arc::new(crate::servers::Servers::fixed(vec!["a".to_owned()]));
+    let servers = Servers {
+        upstream: Client::new(wire.clone(), cfg, None, at).into(),
+        datacenter: "dc1".to_owned(),
+    };
+    for stale in [true, false] {
+        assert!(servers.get("k", stale).await.is_err());
+    }
+    assert!(servers.lock("k", b"v", S).await.is_err());
+    assert!(servers.asker(S).await.is_err());
+    let asked = wire.0.lock().unwrap().clone();
+    let methods: Vec<_> = asked.iter().map(|(method, _)| method.as_str()).collect();
+    assert_eq!(methods, ["KVS.Get", "KVS.Get", "KVS.Apply", "Session.Get"]);
+    for (i, stale) in [true, false].into_iter().enumerate() {
+        let get: KeyRequest = kiyome_codec::from_slice(&asked[i].1).unwrap();
+        assert_eq!((get.datacenter.as_str(), get.key.as_str()), ("dc1", "k"));
+        assert_eq!((get.allow_stale, get.require_consistent), (stale, !stale));
+    }
+    let lock: KVSRequest = kiyome_codec::from_slice(&asked[2].1).unwrap();
+    assert_eq!(
+        (lock.datacenter.as_str(), lock.op.as_str()),
+        ("dc1", "lock")
+    );
+    let entry = lock.dir_ent;
+    assert_eq!((entry.key.as_str(), entry.session.as_str()), ("k", S));
+    assert_eq!(entry.value.unwrap().0, b"v");
+    let session: SessionSpecificRequest = kiyome_codec::from_slice(&asked[3].1).unwrap();
+    assert_eq!(session.datacenter, "dc1");
+    assert_eq!(session.session_id, S);
+    assert!(session.allow_stale);
 }
 
 // req: EXEC-001 (`events.md` §4.5)
