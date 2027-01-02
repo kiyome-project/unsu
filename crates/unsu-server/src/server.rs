@@ -447,6 +447,7 @@ pub fn start_warnings(cfg: &Config) -> Vec<String> {
         ));
     }
     all.extend(script_warning(cfg));
+    all.extend(exec_warning(cfg));
     all.extend(dns_warning(cfg));
     let odd = |e: &&String| !e.is_empty() && (!e.starts_with('/') || e.contains('%'));
     for entry in cfg.http_config.block_endpoints.iter().filter(odd) {
@@ -485,6 +486,18 @@ fn script_warning(cfg: &Config) -> Option<String> {
         "enable_script_checks is on, http_config.allow_write_http_from is empty, and unsu has no ACLs \
          yet: whoever reaches the HTTP API can run any program as the user of this agent. \
          enable_local_script_checks runs only those in the config files"
+            .to_owned()
+    })
+}
+
+/// The same by `consul exec`, which an agent hears of by gossip: its own API can be closed (ruling M14-Q7).
+fn exec_warning(cfg: &Config) -> Option<String> {
+    let all = cfg.http_config.allow_write_http_from.is_empty();
+    // unsu text
+    (all && !cfg.disable_remote_exec).then(|| {
+        "disable_remote_exec is false, http_config.allow_write_http_from is empty, and unsu has no ACLs \
+         yet: whoever may write to the HTTP API of any agent of the cluster can run any program here as \
+         the user of this agent"
             .to_owned()
     })
 }

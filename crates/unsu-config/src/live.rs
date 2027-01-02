@@ -160,6 +160,7 @@ impl Config {
             check_update_interval: keep!(check_update_interval),
             check_output_max_size: keep!(check_output_max_size),
             discard_check_output: new.discard_check_output,
+            disable_remote_exec: keep!(disable_remote_exec),
             session_ttl_min: keep!(session_ttl_min),
             reconnect_timeout: keep!(reconnect_timeout),
             reconnect_timeout_wan: keep!(reconnect_timeout_wan),

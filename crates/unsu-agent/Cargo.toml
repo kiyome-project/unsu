@@ -23,6 +23,7 @@ regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -50,7 +51,6 @@ kiyome-rpc = { workspace = true, features = ["turmoil"] }
 kiyome-snapshot.workspace = true
 proptest.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
-tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "test-util"] }
 tracing-subscriber.workspace = true
 turmoil.workspace = true

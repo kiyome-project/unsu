@@ -6,6 +6,7 @@ mod cache;
 mod client;
 mod dial;
 mod events;
+mod exec;
 mod files;
 mod local;
 mod look;
@@ -28,6 +29,7 @@ pub use client::{Client, Failed, NO_ADDRESSES};
 pub use events::{
     Event, Events, List, PAYLOAD_MAX, TooLong, Unclear, check_filters, decode, encode,
 };
+pub use exec::Exec;
 pub use files::check_files;
 pub use local::{
     Change, Check, Local, Now, Refusal, SIZE_MAX, Saved, Scripts, Service, Source, Target,

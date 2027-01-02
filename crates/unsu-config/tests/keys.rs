@@ -134,7 +134,6 @@ fn recorded_keys_of_a_server_are_no_error() {
         "cache.entry_fetch_rate",
         "config_entries.bootstrap",
         "default_query_time",
-        "disable_remote_exec",
         "max_query_time",
         "translate_wan_addrs",
     ];
@@ -353,6 +352,19 @@ fn a_config_of_the_suite() {
         err(&hcl(r#"{"ports": {"https": 1}}"#)),
         "tls.https: cert_file and key_file must be set when ports.https is above 0, or ports.https to -1"
     );
+}
+
+// req: EXEC-001 (`events.md` §4.2, ruling M14-Q7)
+#[test]
+fn remote_exec_is_off_without_its_key() {
+    let of = |text: &str| {
+        let loaded = load(&hcl(text)).unwrap();
+        assert_eq!(loaded.ignored, [""; 0]);
+        loaded.config.disable_remote_exec
+    };
+    assert!(of("") && of("disable_remote_exec = true"));
+    assert!(!of("disable_remote_exec = false"));
+    err(&hcl("disable_remote_exec = \"x\""));
 }
 
 // req: CHK-001 (agent-operations.md §14, ruling M13-Q18)
