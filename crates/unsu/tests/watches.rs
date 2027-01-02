@@ -284,3 +284,33 @@ fn a_faulty_watch_ends_the_start() {
     let want = "w.json: watches[0]): Unsupported watch type: bogus";
     assert!(log.contains(want), "{log}");
 }
+
+// req: WCH-001, ARC-6 (rulings M14-Q4 and Q6)
+#[test]
+fn a_reload_changes_watches() {
+    let key = |line: &str| sh(json!({ "type": "key", "key": "k" }), line);
+    let (stays, hangs) = (
+        key("cat >>@/stays"),
+        key("echo $$ >>@/pid; trap '' TERM; while :; do sleep 0.1; done"),
+    );
+    let rig = Rig::start(&json!({ "watches": [stays, hangs] }), &[]);
+    rig.until("stays", 1);
+    rig.until("pid", 1);
+    write(
+        rig.dir.path(),
+        &json!({ "watches": [stays, key("cat >>@/new"), { "type": "key", "key": "k", "args": [] }] }),
+    );
+    let begun = Instant::now();
+    assert_eq!(rig.send("PUT", "/v1/agent/reload", "").0, 200);
+    // The end of the program takes 10 s.
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    let pid = rig.lines("pid").remove(0);
+    let is_there = || fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| !c.is_empty());
+    assert!(is_there() && rig.lines("new").is_empty());
+    wait_until("the warning", BOUND, || {
+        rig.agent.has("watches[2]: its args are empty")
+    });
+    rig.until("new", 1);
+    assert!(!is_there() && begun.elapsed() >= Duration::from_secs(10));
+    assert_eq!((rig.lines("stays").len(), rig.lines("pid").len()), (1, 1));
+}

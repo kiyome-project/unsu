@@ -350,6 +350,12 @@ async fn an_outage_starts_nothing() {
 // req: WCH-001 (ruling M14-Q4)
 #[tokio::test(start_paused = true)]
 async fn the_limit_ends_the_group() {
+    // As in `plan::tests`: else another thread can say that nobody wants the lines.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let log = tracing_subscriber::fmt().with_ansi(false);
+    let log = log.with_writer(Mutex::new(file.reopen().unwrap())).finish();
+    let _log = tracing::subscriber::set_default(log);
     // Time goes on as soon as nobody has anything to do.
     let line = "trap '' TERM; sleep 1000 & echo $! >>@/a; echo $$ >>@/a; wait; sleep 1000";
     let mut rig = Rig::new(&[event("a", line)]);
@@ -360,6 +366,17 @@ async fn the_limit_ends_the_group() {
     let pids = rig.lines("a");
     rig.ended(&pids).await;
     assert!(begun.elapsed() >= LIMIT, "{:?}", begun.elapsed());
+    // After 1 min, and then every 10.
+    let log = fs::read_to_string(file.path()).unwrap();
+    let warned: Vec<_> = log.lines().filter(|l| l.contains("still runs")).collect();
+    assert_eq!(warned.len(), 6, "{log}");
+    for (line, after) in warned.iter().zip([60, 660]) {
+        assert!(
+            line.ends_with(&format!("type=\"event\" program=\"/bin/sh\" after={after}")),
+            "{line}"
+        );
+    }
+    assert!(log.contains("it ran for an hour, and is ended"), "{log}");
     // And the next state has its run.
     rig.asks.say("a", 2);
     rig.until("a", 4).await;
@@ -468,5 +485,78 @@ async fn a_request_is_what_consul_sends() {
     assert!(head[0].starts_with("post /e302 "), "{head:?}");
     let (head, body) = serve(&listener, ok).await;
     assert_eq!((plain(head), &*body), (sent("GET /e302b"), ""));
+    rig.watches.stop().await;
+}
+
+/// A program that writes its number and the index, and hears no SIGTERM.
+const HANGS: &str =
+    "trap '' TERM; echo $$ >>@/pids; echo $CONSUL_INDEX >>@/a; while :; do sleep 0.02; done";
+
+// req: WCH-001 (ruling M14-Q6)
+#[tokio::test(flavor = "multi_thread")]
+async fn an_equal_watch_goes_on() {
+    let all = [event("a", HANGS), event("b", "echo $CONSUL_INDEX >>@/b")];
+    let rig = Rig::new(&all);
+    rig.asks.say("a", 1);
+    rig.asks.say("b", 1);
+    rig.until("a", 1).await;
+    rig.until("b", 1).await;
+    // In another order, and one is new.
+    let new = [all[1].clone(), event("c", "echo x >>@/c"), all[0].clone()];
+    rig.watches.replace(defs_of(&new, rig.dir.path()));
+    rig.asks.say("c", 1);
+    rig.asks.say("b", 2);
+    rig.until("c", 1).await;
+    rig.until("b", 2).await;
+    assert_eq!(
+        (rig.lines("a"), rig.lines("b")),
+        (vec!["1".to_owned()], vec!["1".to_owned(), "2".to_owned()])
+    );
+    assert!(is_alive(&rig.lines("pids")[0]));
+    rig.watches.stop().await;
+}
+
+// req: WCH-001 (ruling M14-Q4)
+#[tokio::test(start_paused = true)]
+async fn who_goes_takes_its_program_and_a_changed_one_waits_for_it() {
+    let mut rig = Rig::new(&[event("a", HANGS)]);
+    rig.step = Duration::from_millis(500);
+    rig.asks.say("a", 1);
+    rig.until("a", 1).await;
+    let (begun, pid) = (Instant::now(), rig.lines("pids").remove(0));
+    // It writes whether the old one is still there.
+    let line = format!("kill -0 {pid} 2>/dev/null && echo old >>@/new || echo gone >>@/new");
+    let new = defs_of(&[event("a", &line)], rig.dir.path());
+    rig.watches.replace(new.clone());
+    // A reload does not wait, nor does a second one lose the first wait.
+    rig.watches.replace(Vec::new());
+    rig.watches.replace(new);
+    assert_eq!(begun.elapsed(), Duration::ZERO);
+    sleep(GRACE / 2).await;
+    rig.asks.say("a", 2);
+    assert!(is_alive(&pid));
+    rig.until("new", 1).await;
+    assert!(begun.elapsed() >= GRACE);
+    assert_eq!(rig.lines("new"), ["gone"]);
+    rig.watches.stop().await;
+}
+
+// req: WCH-001
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_watch_twice_runs_twice() {
+    let one = event("a", "echo $CONSUL_INDEX >>@/a");
+    let rig = Rig::new(std::slice::from_ref(&one));
+    rig.asks.say("a", 1);
+    rig.until("a", 1).await;
+    rig.watches
+        .replace(defs_of(&[one.clone(), one.clone()], rig.dir.path()));
+    rig.asks.say("a", 2);
+    rig.asks.say("a", 2);
+    rig.until("a", 3).await;
+    rig.watches.replace(defs_of(&[one], rig.dir.path()));
+    sleep(Duration::from_secs(1)).await;
+    rig.asks.say("a", 3);
+    rig.until("a", 4).await;
+    assert_eq!(rig.lines("a"), ["1", "2", "2", "3"]);
     rig.watches.stop().await;
 }

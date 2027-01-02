@@ -172,6 +172,18 @@ fn a_faulty_reload_changes_nothing() {
             "tls { defaults { ca_file = \"/none/of-these\"\n cert_file = \"/c\"\n key_file = \"/k\" } }",
             "/none/of-these",
         ),
+        (
+            "watches { type = \"bogus\", args = [\"true\"] }",
+            "Failed reloading watches: ",
+        ),
+        (
+            "watches { type = \"nodes\" }",
+            "b.hcl: watches[0]): Must define a watch handler",
+        ),
+        (
+            &format!("watches {{ type = \"key\", args = [\"{MARK}\"], token = \"{MARK}\" }}"),
+            "Must specify a single key to watch",
+        ),
     ] {
         rig.write("b.hcl", faulty);
         let (status, why) = rig.reload();
@@ -181,6 +193,9 @@ fn a_faulty_reload_changes_nothing() {
         assert_eq!(rig.state(), before, "{faulty}");
     }
     wait_until("the last line", BOUND, || rig.agent.has("/none/of-these"));
+    wait_until("the last line", BOUND, || {
+        rig.agent.has("a single key to watch")
+    });
     assert_eq!(secrets::leak(&rig.agent.log(), &[MARK]), None);
 
     // ruling: M13-Q1a: as at a start the last one counts.

@@ -11,7 +11,7 @@ use tokio::sync::{Mutex, Semaphore, watch};
 use tokio::time::timeout;
 use tracing::level_filters::LevelFilter;
 use tracing::warn;
-use unsu_agent::Own;
+use unsu_agent::{Own, Watched, Watches, check_watches};
 use unsu_checks::{Connector, Runner};
 use unsu_config::{Config, Live, Loaded, RpcTls, Sources, https_tls, rpc_tls};
 use unsu_dns::Dns;
@@ -32,6 +32,7 @@ pub(crate) struct Reload {
     /// What is in effect.
     pub(crate) config: Live<Config>,
     pub(crate) own: unsu_agent::Agent,
+    pub(crate) watches: Watches,
     pub(crate) rpc: Option<RpcTls>,
     pub(crate) https: Option<Live<ServerConfig>>,
     pub(crate) dns: Dns,
@@ -50,6 +51,9 @@ struct Built {
     rpc: Option<RpcTls>,
     https: Option<Arc<ServerConfig>>,
     checks: Connector,
+    watches: Vec<Watched>,
+    /// Those of the watches.
+    warnings: Vec<String>,
     level: LevelFilter,
 }
 
@@ -97,8 +101,12 @@ impl Reload {
         self.checks.discard(new.config.discard_check_output);
         self.dns.replace(Arc::clone(&new.config));
         self.config.set(new.config);
+        self.watches.replace(new.watches);
         self.log.set_level(new.level);
         report(&new.loaded);
+        for warning in new.warnings {
+            warn!("{warning}");
+        }
         if !new.restart.is_empty() {
             // ruling: M13-Q4
             warn!("these settings need a restart: {}", new.restart.join(", "));
@@ -109,8 +117,12 @@ impl Reload {
     /// Reads the files and looks at all that a start looks at, but for the definitions. It blocks.
     fn build(&self) -> Result<Built, String> {
         let text = |e: &dyn std::fmt::Display| e.to_string();
-        let loaded = configure(&self.sources, self.dev.clone())?;
+        let mut loaded = configure(&self.sources, self.dev.clone())?;
         let level = logging::level(&loaded.config.log_level)?;
+        let watches = check_watches(std::mem::take(&mut loaded.watches));
+        // `events.md` §3.5
+        let (watches, warnings) =
+            watches.map_err(|why| format!("Failed reloading watches: {why}"))?;
         let new = Arc::new(loaded.config.clone());
         let opts = Options::from_config(&new, &self.env).map_err(|e| format!("{e:#}"))?;
         let has_https = https_tls(&new).map_err(|e| text(&e))?.is_some();
@@ -137,6 +149,8 @@ impl Reload {
             rpc,
             https,
             checks,
+            watches,
+            warnings,
             level,
         })
     }

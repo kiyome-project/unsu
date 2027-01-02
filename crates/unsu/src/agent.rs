@@ -1011,6 +1011,7 @@ impl Agent {
             env,
             config: live,
             own: own.clone(),
+            watches: watches.clone(),
             rpc: rpc_tls,
             https: tls,
             dns: dns.clone(),
