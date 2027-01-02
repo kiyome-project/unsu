@@ -13,7 +13,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::watch::channel;
 use tokio::time::sleep;
-use unsu_api::watch::{Seen, What, follow};
+use unsu_api::watch::{Seen, What, follow, take_state};
 use unsu_api::{check_key, os_text};
 
 use crate::child::{GRACE, Watched, argv, shell};
@@ -99,7 +99,7 @@ impl Run for Watch {
             watch,
             Arc::new(client),
             chance,
-            states,
+            states.clone(),
             move |why, again| {
                 let line = format!("{:.3} {}", clock.now(), errored(kind, why, again));
                 // Nobody reads it only at the end.
@@ -114,7 +114,7 @@ impl Run for Watch {
                 changed = seen.changed() => {
                     // unsu text
                     changed.map_err(|_| failed("the watch has ended".to_owned()))?;
-                    let Some(now) = seen.borrow_and_update().clone() else {
+                    let Some(now) = take_state(&states) else {
                         continue;
                     };
                     if self.arguments.is_empty() {

@@ -377,7 +377,11 @@ impl Watch {
             What::Nodes { .. } => line(&read::<Vec<Node>>(answer)?)?,
             What::Service { .. } => line(&read::<Vec<Instance>>(answer)?)?,
             What::Checks { .. } => line(&read::<Vec<Check>>(answer)?)?,
-            What::Event(_) => line(&read::<Vec<Event>>(answer)?)?,
+            What::Event(_) => {
+                let events: Vec<Event> = read(answer)?;
+                // Without the ones that the agent has dropped since.
+                return Ok((line(&events)?, Some(line(&events.last())?)));
+            }
             // What a handler of Consul gets is not recorded: so the answer as it is.
             What::AgentService(_) => [answer.trim_ascii_end(), b"\n"].concat(),
         };
@@ -445,6 +449,17 @@ impl Seen {
     }
 }
 
+/// Takes the state out of `states`, for its handler. So the next one of events begins after it.
+#[must_use]
+pub fn take_state(states: &Sender<Option<Seen>>) -> Option<Seen> {
+    let mut seen = None;
+    states.send_if_modified(|state| {
+        seen = state.take();
+        false
+    });
+    seen
+}
+
 /// Follows `w` for ever: puts each new state into `states`, the first one always, and tells `failed` why a
 /// question failed and after how long, or a little more, it asks again.
 pub async fn follow(
@@ -456,6 +471,8 @@ pub async fn follow(
 ) {
     let hashes = RandomState::new();
     let (mut after, mut last, mut failures) = (String::new(), None, 0);
+    // The last event of the state that was taken last, and of the one that is there.
+    let (mut taken, mut newest) = (String::new(), String::new());
     loop {
         let begun = Instant::now();
         // The server adds up to a sixteenth of the wait (`http-api.md` §3.4.1).
@@ -469,7 +486,7 @@ pub async fn follow(
         let asked = asked.unwrap_or_else(|_| Err("no answer in time".to_owned()));
         let read = asked.and_then(|answer| Ok((w.body(answer.body.as_deref())?, answer)));
         match read {
-            Ok(((body, compared), answer)) => {
+            Ok(((mut body, compared), answer)) => {
                 failures = 0;
                 // A lower one than before is right too: it is that of this answer. With 0 nobody would wait.
                 after = match answer.hash {
@@ -479,10 +496,18 @@ pub async fn follow(
                 let now = Some(hashes.hash_one(compared.as_ref().unwrap_or(&body)));
                 if last != now {
                     last = now;
-                    states.send_replace(Some(Seen {
-                        index: answer.index,
-                        body: body.into(),
-                    }));
+                    states.send_modify(|state| {
+                        if matches!(w.what, What::Event(_)) {
+                            if state.is_none() {
+                                taken.clone_from(&newest);
+                            }
+                            (body, newest) = since(&taken, &body);
+                        }
+                        *state = Some(Seen {
+                            index: answer.index,
+                            body: body.into(),
+                        });
+                    });
                 }
                 sleep_until(begun + APART).await;
             }
@@ -499,6 +524,18 @@ pub async fn follow(
             }
         }
     }
+}
+
+/// The events in `body` after the one with the ID `taken`, all if it is not there, and the ID of the last one
+/// (`events.md` §3.2).
+fn since(taken: &str, body: &[u8]) -> (Vec<u8>, String) {
+    let mut events: Vec<Event> = read(body).unwrap_or_default();
+    let newest = events.last().map(|e| e.id.clone()).unwrap_or_default();
+    let old = events
+        .iter()
+        .rposition(|e| !taken.is_empty() && e.id == taken);
+    events.drain(..old.map_or(0, |at| at + 1));
+    (line(&events).unwrap_or_default(), newest)
 }
 
 fn read<T: DeserializeOwned>(answer: &[u8]) -> Result<T, String> {

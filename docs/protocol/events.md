@@ -163,7 +163,7 @@ A watch asks the agent's own HTTP API with `?index=`, from 127.0.0.1 or from the
 | `nodes` | `filter` | as `/v1/catalog/nodes` | |
 | `service` | `service`, `tag` (text or list), `passingonly` | as `/v1/health/service/:s` | `[]` |
 | `checks` | `service` or `state`, else all | as `/v1/health/state/any` | `[]` |
-| `event` | `name`, else all | the list, with the old events too | `[]` |
+| `event` | `name`, else all | at the first run the list, with the old events too; then only the events since the last run (`event other` and `three at once` in `f1watch-*.txt`) | `[]` |
 
 JSON on one line with a line feed at its end. Keys of KV entries in the order `Key`, `CreateIndex`, `ModifyIndex`, `LockIndex`, `Flags`, `Value`, `Session`; the last is `""` when there is none.
 
@@ -178,7 +178,7 @@ JSON on one line with a line feed at its end. Keys of KV entries in the order `K
 - Another `Output` of a passing check gave no run, as the agent sends it later (`agent.md` 2).
 - **One run at a time for each watch.** What changes meanwhile is dropped but for the last state: a handler of 4 s with a change each second saw 1st, 3rd and last. Each watch has its own turn.
 - Whether the handler succeeds does not matter: it is not run again.
-- Events sent together come as one run with the whole list. The handler has to find out which are new.
+- Events sent together come as one run with all of them, in order. At the start of the watch, so after a reload too, the whole list comes again. Whether an event is lost that comes while a handler runs is not recorded; unsu keeps it for the next run.
 
 ### 3.3 Handlers that fail
 
@@ -248,7 +248,7 @@ All keys are written with `acquire` of that session, so they go with it. The CLI
 ### 4.2 The agent
 
 - **Only with `disable_remote_exec = false`.** Else it logs `[INFO] agent: ignoring remote exec event, disabled.` and writes nothing, so the CLI does not know of it.
-- `Command` runs with `/bin/sh -c`, `Script` as a file `/tmp/rexec<number>`, `Args` as they are. User, directory and environment are those of the agent. Stdout and stderr come mixed.
+- `Command` runs with `/bin/sh -c`, `Script` as a file `/tmp/rexec<number>`, also without `#!` (then a shell runs it), `Args` as they are. User, directory and environment are those of the agent. Stdout and stderr come mixed.
 - **Output**: a piece when there is something new, some 0.5 s later at most, or when 4096 bytes are full. The number is hexadecimal with 5 digits (`0000a`).
 - **Silence**: an empty piece each `Wait`, so the CLI goes on waiting.
 - A program that is not there: exit code 255, the reason only in the log of the agent.
