@@ -2,7 +2,7 @@
 # CASE @ KEY @ FIELD @ CONSUL @ UNSU @ WHY. All but the last are regular expressions; the key is searched, the others match whole.
 
 # Not built yet
-e2routes @ events, asked of @ .* @ .* @ 404|none|Invalid URL path.*|text/plain.* @ user events are M14
+e2routes @ events, asked of c1 . c1: GET /v1/event/list @ body @ .* @ .*"(Name": ?"one|a/b)".* @ which of the events that were fired 16 to 30 ms before are there already, and in which order, is timing (not in each run)
 e2keys @ acl.tokens.default @ what @ tokens on the wire \{'"unsu-test-key-(old|new)"'\} @ tokens on the wire \{'""'\} @ ACL is phase 3
 e2keys @ config_entries.bootstrap @ what @ 200 .* @ 404 Invalid URL path.* @ config entries are phase 4
 
@@ -32,7 +32,7 @@ e2debug @ -capture=pprof.*files$ @ what @ .*profile.prof.* @ [^p]*index.json[^p]
 e2keys @ after the reload$ @ (Cache|EnableDebug|DisableHostNodeID|EnableLocalScriptChecks|RPCMaxBurst|RPCRateLimit|RequestLimits|TranslateWANAddrs|Watches|ConfigEntryBootstrap|DefaultQueryTime|MaxQueryTime).* @ .* -> .* @ none @ Q13: a key without an effect at unsu, or one that agent/self does not show
 e2keys @ after the reload$ @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DisableRemoteExec|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ .* -> .* @ none @ Q4, Q13: this needs a start, and agent/self shows what is in effect
 e2keys @ after a new start @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DisableRemoteExec|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ none @ .* -> .* @ Q4: the start has changed what the reload did not
-e2keys @ limits .rpc_rate @ what @ .*429.* @ \{200: \d+, (429|0): \d+.* @ Q13: of the limits only http_max_conns_per_client is there, which closes the connection
+e2keys @ limits .rpc_rate @ what @ .*429.* @ \{200: \d+(, (429|0): \d+)?\}.* @ Q13: of the limits only http_max_conns_per_client is there, which closes the connection; how many of the 20 connections are closed (0) is timing: none and 3 in the two runs of Consul, 2 to 6 in four of unsu, none in one
 
 # Files that are refused: nothing is changed (Q1), and the error names the file
 e2broken @ . @ services @ \['mark-1[13567]'\]|\[\] @ \['keep'\] @ Q1: nothing is changed

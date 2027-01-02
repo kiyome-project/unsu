@@ -4,7 +4,7 @@ import json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/../m13")
-from ops import Lab, ask, cli, load  # noqa: E402
+from ops import DC2, TIMEOUT, Lab, ask, cli, load  # noqa: E402
 from lab import full  # noqa: E402
 from eye import Eye  # noqa: E402
 
@@ -15,11 +15,12 @@ ON = "-hcl=disable_remote_exec = false"
 with Lab("f1exec", 243, RUN) as lab:
     load(lab)
     lab.agent("s1", 11, "-bootstrap-expect=1", ON, server=True)
-    lab.agent("t1", 21, "-bootstrap-expect=1", "-datacenter=dc2", ON, f"-retry-join-wan={lab.p}11", server=True)
+    for n in DC2:
+        lab.agent(n, 21, "-bootstrap-expect=1", "-datacenter=dc2", ON, f"-retry-join-wan={lab.p}11", server=True)
     lab.agent("c1", 31, ON, join=[11], files={"s.json": '{"service": {"name": "web", "tags": ["v1"]}}'})
     lab.agent("c2", 32, ON, join=[11], files={"s.json": '{"service": {"name": "db"}}'})
     lab.agent("c3", 33, join=[11])
-    for n in ("s1", "t1", "c1", "c2", "c3"):
+    for n in ("s1", *DC2, "c1", "c2", "c3"):
         lab.ready(n)
     eye = Eye(lab)
     time.sleep(1)
@@ -33,7 +34,7 @@ with Lab("f1exec", 243, RUN) as lab:
         time.sleep(after)
         eye.events(t)
         if log:
-            for n in ("c1", "c2", "c3", "s1", "t1"):
+            for n in ("c1", "c2", "c3", "s1", *DC2):
                 lab.logs(n, r"(?i)^(?!.*(warning:|messageUser)).*(remote exec|_rexec)", since=t)
         if rpc:
             for m in list(lab.events):
@@ -58,7 +59,7 @@ with Lab("f1exec", 243, RUN) as lab:
     run("silent for 40 s, -wait=2s, the heartbeats", "-node=^c2$", "-wait=2s", "sleep 40; echo done", rpc=("Session",))
     lab.say("=== the CLI gets SIGINT while the command runs")
     t = time.time()
-    p = subprocess.Popen(["podman", "exec", lab.pre + "c1", "timeout", "-s", "INT", "3", "consul", "exec", "-node=^c2$", "sleep 31; touch /tmp/was-not-killed"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(["podman", "exec", lab.pre + "c1", *TIMEOUT.split(), "-s", "INT", "3", "consul", "exec", "-node=^c2$", "sleep 31; touch /tmp/was-not-killed"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     out = p.communicate()[0]
     lab.say(f"   exit code {p.returncode}, {time.time() - t:.1f} s: {out!r}")
     ps = lambda: subprocess.run(["podman", "exec", lab.pre + "c2", "sh", "-c", "ps -o pid,args | grep '[s]leep 31'; ls /tmp/was-not-killed 2>&1"], capture_output=True, text=True).stdout
@@ -87,7 +88,8 @@ with Lab("f1exec", 243, RUN) as lab:
     time.sleep(1)
     run("in the other datacenter", "-datacenter=dc2", "-verbose", "hostname", log=True, rpc=("KVS", "Session"))
     run("in the other datacenter, asked of a server", "-datacenter=dc2", "-verbose", "hostname", log=True, rpc=("KVS", "Session"), at="s1")
-    lab.say(f"   the keys of dc2 now: {lab.get('t1', '/v1/kv/?recurse')}; its sessions {lab.get('t1', '/v1/session/list')}")
+    for n in DC2:
+        lab.say(f"   the keys of dc2 now: {lab.get(n, '/v1/kv/?recurse')}; its sessions {lab.get(n, '/v1/session/list')}")
     run("in one that is not known", "-datacenter=nope", "hostname")
     lab.say("=== the event by hand")
     for name, body in (("_rexec", "x"), ("_rexec", '{"Prefix":"_rexec","Session":"nope"}')):

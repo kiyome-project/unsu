@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Puts what unsu did in the cases of M13 beside what Consul did: compare.py DIR [CASE...], with unsu's logs in DIR as operations.sh leaves them.
-What is right is what Consul did in one of its two runs (logs/), or what unsu-known.txt says; each entry there has to be of use, but for those that say "(not in each run)". A log is cut into facts: what was
+"""Puts what unsu did in the cases of M13 and M14 beside what Consul did: compare.py DIR [CASE...], with unsu's logs in DIR as operations.sh leaves them.
+What is right is what Consul did in one of its two runs (logs/ beside the case), or what unsu-known.txt there says; each entry there has to be of use, but for those that say "(not in each run)". A log is cut into facts: what was
 asked, in which part of the run, and each field of what came. A fact that one side lacks is a difference too. What the agents log is their own affair, but not which levels a monitor gets and in which form.
 compare.py --self-test takes results out of Consul's own logs or changes them, and wants each to be missed."""
 import contextlib, io, json, os, re, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CASES = ["e2broken", "e2debug", "e2keys", "e2metrics", "e2monitor", "e2order", "e2routes", "e2slow", "e3"]
+EVENTS = os.path.dirname(HERE) + "/m14"
+sys.path.append(EVENTS)
+import facts as events  # noqa: E402
+
+WHERE = dict.fromkeys(["e2broken", "e2debug", "e2keys", "e2metrics", "e2monitor", "e2order", "e2routes", "e2slow", "e3"], HERE) | dict.fromkeys(["f1events", "f1exec", "f1watch", "f2job", "f2pattern", "f2rpc"], EVENTS)
 NOISE = re.compile(r"load |   log |   request |   \S+ -> \S+: (LAN|WAN) a relay |   40000 requests took|   \d\d:\d\d:\d\d: |   s1 (Gauges|PrecisionGauges|Points|Counters|Samples) |the leader is|   a summary|   RPC reply |$")
 # A header that says when, or how the answer is cut into pieces; an index is there or not.
 HEADS = {"Date", "Content-Length", "Connection", "Transfer-Encoding", "Vary"}
@@ -63,7 +67,7 @@ def levels(text):
 
 
 def facts(lines, case):
-    out, part, command, seen, asked, certificates = {}, "", None, {}, {}, {}
+    out, part, command, seen, asked, certificates, more = {}, "", None, {}, {}, {}, {}
 
     def add(key, fields):
         key = f"{part} | {key}" if part else key
@@ -83,6 +87,8 @@ def facts(lines, case):
         # Which one it is of those that the run made.
         text = re.sub(r"(?<=certificate )[0-9a-f]{8}\b", lambda m: str(certificates.setdefault(m[0], len(certificates) + 1)), text)
         if NOISE.match(text):
+            continue
+        if WHERE[case] == EVENTS and (text := events.fact(plain(text), part, out, more)) is None:
             continue
         if text.startswith("=== "):
             if not re.match(r"=== (\S+ starts|(KILL|TERM|STOP|CONT|HUP) to )", text):
@@ -145,13 +151,16 @@ def facts(lines, case):
             add(plain(m[1]), {"what": re.sub(r"\b[1-9]\d* lines", "some lines", plain(m[2]))})
         else:
             add(plain(text.strip()), {})
+    for fields in out.values() if case == "f1exec" else ():
+        fields |= {"stdout": events.output(events.plain(fields["stdout"]))} if "stdout" in fields else {}
     return out
 
 
 def known():
-    for n, line in enumerate(open(f"{HERE}/unsu-known.txt", encoding="utf-8"), 1):
-        if line.strip() and line[0] != "#":
-            yield dict(zip(("case", "key", "field", "consul", "unsu", "why"), line.rstrip("\n").split(" @ "), strict=True)) | {"n": n, "used": 0}
+    for where in (HERE, EVENTS):
+        for n, line in enumerate(open(f"{where}/unsu-known.txt", encoding="utf-8"), 1):
+            if line.strip() and line[0] != "#":
+                yield dict(zip(("case", "key", "field", "consul", "unsu", "why"), line.rstrip("\n").split(" @ "), strict=True)) | {"n": f"{os.path.basename(where)}/unsu-known.txt:{n}", "used": 0}
 
 
 def same(field, a, b):
@@ -162,7 +171,7 @@ def compare(case, lines, entries):
     """How many facts there are, and the differences that no entry covers."""
     ours, theirs, bad, total = facts(lines, case), [], [], 0
     for run in (1, 2):
-        with open(f"{HERE}/logs/{case}-{run}.txt", encoding="utf-8") as f:
+        with open(f"{WHERE[case]}/logs/{case}-{run}.txt", encoding="utf-8") as f:
             theirs.append(facts(f, case))
     # What came in only one of Consul's runs is chance.
     for key in dict.fromkeys([*theirs[0], *ours]):
@@ -188,11 +197,11 @@ def compare(case, lines, entries):
 def self_test():
     """Consul's own logs are the same as themselves, and not once results are gone from them or wrong."""
     def found(case, change=lambda line: line):
-        with open(f"{HERE}/logs/{case}-1.txt", encoding="utf-8") as f:
+        with open(f"{WHERE[case]}/logs/{case}-1.txt", encoding="utf-8") as f:
             lines = f.readlines()
         new = [x for line in lines if (x := change(line))]
         return len(compare(case, new, [])[1])
-    for case in CASES:
+    for case in WHERE:
         assert found(case) == 0, case
         assert found(case, lambda l: l if "===" in l else "") > 5, f"{case} without results"
     for case, least in (("e2routes", 150), ("e3", 50), ("e2broken", 20), ("e2order", 8)):
@@ -202,6 +211,13 @@ def self_test():
     assert found("e3", lambda l: re.sub(r"(files of .*)", r"\1 x", l)) >= 8, "a file"
     assert found("e2monitor", lambda l: l.replace("[DEBUG]", "[ERROR]")) >= 2, "a level"
     assert found("e2debug", lambda l: l.replace("=> 0", "=> 1")) >= 5, "an exit code"
+    assert found("f1events", lambda l: re.sub(r"(\S\S \S\S) \S\S   NodeFilter", r"\1 zz   NodeFilter", l)) >= 30, "another node lists an event"
+    assert found("f2pattern", lambda l: l.replace("refused, 500", "refused, 400")) >= 50, "another status for a pattern"
+    assert found("f2pattern", lambda l: re.sub(r"('\^\S+'  +)k ", r"\1", l)) >= 10, "a pattern that does not find k"
+    assert found("f2rpc", lambda l: l.replace("Internal.EventFire", "Internal.Event")) >= 20, "another method"
+    assert found("f1exec", lambda l: l.replace("=> 0", "=> 1")) >= 10, "the exit code of `exec`"
+    assert found("f2job", lambda l: re.sub(r"ran \d+ times", "ran 7 times", l)) >= 20, "how often a command ran"
+    assert found("f1watch", lambda l: re.sub(r"script (key|event) runs", "script other runs", l)) >= 5, "another handler"
     with tempfile.TemporaryDirectory() as none, contextlib.redirect_stdout(io.StringIO()):
         assert main(none) and main(none, "e9"), "no log"
     print("compare.py: the self-test is well")
@@ -209,15 +225,15 @@ def self_test():
 
 def main(where, *cases):
     entries, bad = list(known()), 0
-    for case in cases or CASES:
+    for case in cases or WHERE:
         path = f"{where}/{case}-1.txt"
-        if case not in CASES or not os.path.exists(path):
+        if case not in WHERE or not os.path.exists(path):
             print(f"{case}: no such case, or no log of it in {where}")
             bad += 1
             continue
         with open(path, encoding="utf-8") as f:
             total, wrong = compare(case, f, entries)
-        wrong += [f"unsu-known.txt:{e['n']}: no such difference any more: {e['why']}" for e in entries if e["case"] == case and not e["used"] and "(not in each run)" not in e["why"]]
+        wrong += [f"{e['n']}: no such difference any more: {e['why']}" for e in entries if e["case"] == case and not e["used"] and "(not in each run)" not in e["why"]]
         print("".join(f"UNKNOWN: {x}\n" for x in wrong) + f"{case}: {total} facts compared, {len(wrong)} differences that nobody knows")
         bad += len(wrong)
     for e in entries:

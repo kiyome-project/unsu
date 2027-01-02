@@ -1,0 +1,55 @@
+# Where unsu differs from the recordings of M14 on purpose or for now, as in ../m13/unsu-known.txt: CASE @ KEY @ FIELD @ CONSUL @ UNSU @ WHY. Q... are the rulings M14-Q... of
+# docs/superpowers/plans/2026-12-31-m14-events.md. All but WHY are regular expressions; KEY is searched in the key, the others are the whole text.
+
+# No datacenter dc2: a server of unsu is alone in its WAN pool until federation
+f1events|f2rpc @ dc=dc2 @ code @ 200 @ 500 @ no datacenter dc2 in the lab of unsu, as its servers have no other one until federation
+f1events|f2rpc @ dc=dc2 @ Content-Type @ application/json @ text/plain; charset=utf-8 @ as above
+f1events|f2rpc @ dc=dc2 @ body @ .* @ (rpc error making call: )?No path to datacenter @ as above
+f1events @ another datacenter; an event to it . t1$ @ line @ there @ none @ as above
+f2rpc @ dc of the other|with .dc @ line @ there @ none @ as above
+f2rpc @ with .dc . no RPC @ line @ none @ there @ as above
+f2rpc @ (dc of the other|with .dc) . listed by \[\] @ line @ none @ there @ as above
+f1watch @ script key-dc2 (runs|gets)$ @ line @ there @ none @ as above
+
+# Events
+f1events @ filter=Name=="f0" @ code @ 200 @ 400 @ `"` may not stand in the request line (RFC 9112 §3.2, RFC 3986), and hyper refuses it at every path; clients send %22
+f1events @ filter=Name=="f0" @ index|what @ .* @ None|^$ @ as above
+f1events @ 40 events at once @ .* @ .* @ .* @ an event can be lost (events.md §2.2): in 15 rounds of these 40 events Consul lost some in 4 and unsu in 2 (not in each run)
+
+# Patterns
+f2pattern @ ^.*the texts$ @ what @ .*service IDs: True @ .*service IDs: False @ service IDs that differ only in the case of letters count once in unsu, which warns of them: k and K, σ and Σ and the like
+f2pattern @ the longest pattern, many groups . (\\pL\{1000\}|.*\{500\}) @ what @ 200 .* @ 500 .*compiles to more than 262144 bytes.* @ Q1: what is too large for the limits is refused, never read otherwise
+f2pattern @ names of nodes that hold them . members at s1 @ what @ .* @ .*'n\\\\nk'.* @ a name with a line feed: Consul ends at it with a panic, unsu runs
+f2pattern @ names of nodes that hold them . -node='n\\nk' @ what @ running False @ running True @ as above
+f2pattern @ names of nodes that hold them . '\^n\\nk\$' @ line @ none @ there @ as above
+
+# Exec: the agent
+f2job @ the same event twice . the command ran #2 @ times @ 1 @ 0 @ Q9: a session runs at most once
+f2job @ the job: (null|\{\}) . output @ line @ there @ none @ Q9: without a `Wait` Consul writes empty pieces without a pause, unsu takes 2 s
+f2job @ the job: (null|\{\}) . keys left @ what @ .*/out/.* @ .* @ as above
+f2job @ no job|the event: (no|empty) Prefix|a session that there is not @ line @ .* @ .* @ what the lab itself takes away comes before or after the next title (not in each run)
+
+# Exec: the program
+f1exec @ RPC of c1: (Session|KVS)\. @ what @ \{"Datacenter": "dc1", .* @ \{("DirEnt"|"Op"|"Session").* @ the datacenter is left empty, which a server takes for its own (recorded in f2rpc, "no datacenter")
+f1exec @ where a command runs, and as whom @ what|stdout @ .* @ .*uid=0\(root\).* @ another image, another user and another `ps`; directory, user and environment are those of the agent in both
+f1exec @ gets SIGINT while the command runs . on c2$ @ what @ .*sleep 31.* @ .*sleep 31\nls: cannot access.* @ another `ls`
+f1exec @ gets SIGINT while the command runs . on c2 #[23]$ @ what @ .* @ ls: cannot access '/tmp/was-not-killed'.* @ Q8: a command ends with its session
+f1exec @ a program that is not there, without a shell . c1. @ stdout @ .* @ .*c2: exec: "nosuchprogram": executable file not found in \$PATH.* @ Q11: the reason comes as output
+f1exec @ a program that is not there, without a shell . output @ line @ none @ there @ as above
+f1exec @ the filters: @ stderr @ none|^$ @ no node took part: .* @ Q10: it says why nothing ran
+f1exec @ a script of [46]00000 bytes @ stderr @ Failed to create job file: Unexpected response code: 413 .* @ Failed to create job file: the command is too large: .* @ refused before it is sent, in words of our own
+f1exec @ two at once . key @ value @ .* @ .* @ which of the two is first is chance (not in each run)
+f1exec @ in the other datacenter @ .* @ .* @ none|1|Remote exec in foreign datacenter, using Session TTL|Failed to create session: Failed to find Consul server in remote datacenter: .*No path to datacenter\)? @ no datacenter dc2 in the lab of unsu (above)
+f2job @ an exit of 0 from g without an ack, f acks and never ends . the CLI ends @ code @ 0 @ 2 @ unsu counts by names: f, which began, has not ended, whatever g says; Consul compares two numbers
+
+# Watches
+f1watch @ ^a reload with the same file.* runs$ @ line @ there @ none @ Q6: a watch that is there already goes on as it is; only the changed one runs
+f1watch @ ^a reload with the same file.*no handler runs$ @ line @ none @ there @ as above
+f1watch @ ^what http \S+ gets @ Accept @ none @ .* @ the header of an HTTP check, whose program sends it (a `shortcut:` in unsu-agent/src/watch.rs)
+f1watch @ processes of hanging handlers @ what @ 1 @ 0 @ Q4: a program ends with its watch
+f1watch @ ^no server for 100 s, then again @ line @ there @ none @ Q5: no run without another answer
+f1watch @ ^definitions one by one @ validate @ 0 @ 1 @ Q6: `validate` refuses what a start refuses
+f1watch @ ^definitions one by one @ said @ Configuration is valid! @ Config validation failed: Failed to parse watch .*|/consul/config/w.json: watches\[0\]: .* @ Q6: as above, and it warns of what does not work
+f1watch @ ^definitions one by one @ body @ Failed reloading watches: .* @ Failed reloading watches: Failed to parse watch \(/consul/config/w.json: watches\[0\]\): .* @ Q6: the same reason, with the place in the file and without the values
+f1watch @ c4 with a watch @ handler @ '' @ .* @ Q3: a watch works without a port for HTTP
+f1watch @ ^a tag more . \w+ checks(-service)? runs @ line @ none @ there @ the agent of unsu sends the checks of a service with its new tags at once, so they are right in the catalog

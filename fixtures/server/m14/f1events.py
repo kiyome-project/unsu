@@ -3,7 +3,7 @@ import json, os, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/../m13")
-from ops import Lab, ask, load, podman  # noqa: E402
+from ops import DC2, Lab, ask, load, podman  # noqa: E402
 
 RUN = sys.argv[1]
 FILES = {"c1": {"s.json": json.dumps({"services": [{"name": "web", "tags": ["v1", "blue"]}, {"name": "db", "id": "db-7", "tags": ["master"]}, {"name": "api", "id": "x1"}]})},
@@ -12,10 +12,11 @@ FILES = {"c1": {"s.json": json.dumps({"services": [{"name": "web", "tags": ["v1"
 with Lab("f1events", 241, RUN) as lab:
     load(lab)
     lab.agent("s1", 11, "-bootstrap-expect=1", server=True)
-    lab.agent("t1", 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", server=True)
+    for n in DC2:
+        lab.agent(n, 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", server=True)
     for n in ("c1", "c2"):
         lab.agent(n, 30 + int(n[1]), join=[11], files=FILES[n])
-    for n in ("s1", "t1", "c1", "c2"):
+    for n in ("s1", *DC2, "c1", "c2"):
         lab.ready(n)
     ALL = ("s1", "c1", "c2")
     names = lambda n, q="": [e["Name"] for e in lab.get(n, "/v1/event/list" + q).json()]
@@ -51,7 +52,7 @@ with Lab("f1events", 241, RUN) as lab:
     lab.say("=== the list of another datacenter; an event to it")
     a = ask(lab, "s1", "PUT", "/v1/event/fire/other?dc=dc2", "x")
     time.sleep(2)
-    for n in ("s1", "t1"):
+    for n in ("s1", *DC2):
         lab.say(f"   {n}: {names(n)[-3:]}")
 
     lab.say("=== the index and the ID of the last event")
