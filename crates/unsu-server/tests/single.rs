@@ -1552,6 +1552,25 @@ fn scripts_of_everybody_warn() {
     }
 }
 
+// req: SEC-005, EXEC-001 (ruling M14-Q7)
+#[test]
+fn remote_exec_for_everybody_warns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let writers = "http_config { allow_write_http_from = [\"127.0.0.0/8\"] }";
+    let on = "disable_remote_exec = false";
+    let both = format!("{on}\n{writers}");
+    for (hcl, warns) in [
+        ("", false),
+        ("disable_remote_exec = true", false),
+        (on, true),
+        (&both, false),
+    ] {
+        let mut got = start_warnings(&config(tmp.path(), "", hcl));
+        got.retain(|w| w.contains("disable_remote_exec"));
+        assert_eq!(got.len(), usize::from(warns), "{hcl}: {got:?}");
+    }
+}
+
 // req: AGT-001, SEC-010
 #[test]
 fn public_client_addr_warns() {

@@ -314,7 +314,7 @@ pub(crate) const KEYS: &[Key] = &[
     Key("config_entries.bootstrap", Ty::Objs, I),
     Key("default_query_time", Ty::Dur, I),
     Key("max_query_time", Ty::Dur, I),
-    Key("disable_remote_exec", Ty::Bool, I),
+    Key("disable_remote_exec", Ty::Bool, U),
     Key("translate_wan_addrs", Ty::Bool, I),
 ];
 

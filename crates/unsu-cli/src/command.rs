@@ -13,6 +13,7 @@ use crate::child::Guard;
 use crate::debug::Debug;
 use crate::decode::Decode;
 use crate::event::Event;
+use crate::exec::Exec;
 use crate::feature;
 use crate::flags::{flag_error_text, flags_first, go_flags, value_flags};
 use crate::global::Env;
@@ -73,7 +74,6 @@ const fn waits(name: &'static str, needs: &'static str) -> Entry {
 }
 
 const ACLS: &str = "ACLs";
-const CLIENTS: &str = "client agents and their routes";
 const CONNECT: &str = "Connect";
 const ENTRIES: &str = "config entries";
 const PEERING: &str = "cluster peering";
@@ -109,7 +109,11 @@ const TREE: &[Entry] = &[
         "Send an event to the agents of a datacenter",
         leaf::<Event>(),
     ),
-    waits("exec", CLIENTS),
+    (
+        "exec",
+        "Run a command on the nodes that allow it",
+        leaf::<Exec>(),
+    ),
     (
         "force-leave",
         "Take a failed agent out of the cluster",

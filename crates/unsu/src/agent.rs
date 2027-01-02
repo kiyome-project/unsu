@@ -26,7 +26,7 @@ use tokio::sync::{Notify, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 use unsu_agent::{
-    Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream, Watches, check_watches,
+    Cache, ClientNode, ClientOptions, Exec, Own, RedbStore, Upstream, Watches, check_watches,
 };
 use unsu_checks::{Places, Runner, Runs, SOCKETS, System, TlsFiles};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
@@ -381,6 +381,7 @@ pub(crate) fn run(sources: Sources) -> ExitCode {
 pub(crate) struct Started {
     checks: OnceLock<Arc<Runner>>,
     watches: OnceLock<Watches>,
+    exec: OnceLock<Exec>,
 }
 type Slot = Arc<Started>;
 
@@ -404,7 +405,7 @@ fn run_dev_or_server(sources: Sources, log: &Log) -> anyhow::Result<ExitCode> {
     let runner = Slot::default();
     let code = until_end(&rt, serve(sources, path, signals, log.clone(), &runner));
     // Here, as this is on every way out: the runtime is forgotten below, and nobody else would end the programs of
-    // checks and watches (ruling M11-Q11).
+    // checks, watches and `consul exec` (ruling M11-Q11).
     rt.block_on(async {
         let checks = async {
             if let Some(runner) = runner.checks.get() {
@@ -416,7 +417,12 @@ fn run_dev_or_server(sources: Sources, log: &Log) -> anyhow::Result<ExitCode> {
                 watches.stop().await;
             }
         };
-        tokio::join!(checks, watches)
+        let exec = async {
+            if let Some(exec) = runner.exec.get() {
+                exec.stop().await;
+            }
+        };
+        tokio::join!(checks, watches, exec)
     });
     if let Some(dir) = dev {
         remove(rt, dir).context("cannot remove the temporary directory of -dev")?;
@@ -883,6 +889,7 @@ pub(crate) struct Agent {
     /// Its services and checks.
     own: unsu_agent::Agent,
     watches: Watches,
+    exec: Exec,
     cache: Cache,
     http: HttpServer,
     dns: DnsServer,
@@ -1004,6 +1011,15 @@ impl Agent {
             env.clone(),
         );
         let watches = runner.watches.get_or_init(|| watches).clone();
+        let events = own.events().remote_exec();
+        let exec = Exec::start(
+            events,
+            node.upstream(),
+            &config,
+            id,
+            Arc::clone(env.clock()),
+        );
+        let exec = runner.exec.get_or_init(|| exec).clone();
         let process = Process::new(Reload {
             sources,
             dev,
@@ -1028,6 +1044,7 @@ impl Agent {
             node,
             own,
             watches,
+            exec,
             cache,
             http,
             dns,
@@ -1074,7 +1091,7 @@ impl Agent {
         // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
         // The node ends no blocked read. The services before the node, which removes them if it leaves.
         let stop = async {
-            self.watches.stop().await;
+            tokio::join!(self.watches.stop(), self.exec.stop());
             if asked {
                 // ruling: M13-Q9: the answer says that the pools are left.
                 self.own.shutdown().await;

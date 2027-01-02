@@ -109,6 +109,8 @@ pub struct Config {
     pub check_output_max_size: usize,
     /// `discard_check_output`: every output is empty, but for those of TTL checks.
     pub discard_check_output: bool,
+    /// `disable_remote_exec`, `true`: without it `consul exec` runs programs here (ruling M14-Q7).
+    pub disable_remote_exec: bool,
     /// `session_ttl_min` (§9.2); unset, 0 and below mean 10 s (server.md §6.1; ruling M4d-Q102).
     /// Above 24 h, the largest TTL, it leaves no TTL that a session can have.
     pub session_ttl_min: Option<Duration>,
@@ -1438,6 +1440,7 @@ pub(crate) fn build(
         },
         check_output_max_size: check_output_max_size(&t, warnings)?,
         discard_check_output: t.bool("discard_check_output").unwrap_or(false),
+        disable_remote_exec: t.bool("disable_remote_exec").unwrap_or(true),
         check_update_interval: t
             .dur("check_update_interval")?
             .unwrap_or(Duration::from_secs(300)),

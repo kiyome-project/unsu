@@ -47,20 +47,7 @@ impl Run for Event {
         if arguments.next().is_some() {
             return failed("Too many command line arguments.");
         }
-        let filters = [
-            ("node", &self.node),
-            ("service", &self.service),
-            ("tag", &self.tag),
-        ];
-        for (kind, text) in filters.into_iter().filter(|(_, text)| !text.is_empty()) {
-            go_regex(text).map_err(|why| {
-                let why = escape(&why);
-                Stop::Failed(format!("Failed to compile {kind} filter regexp: {why}"))
-            })?;
-        }
-        if self.service.is_empty() && !self.tag.is_empty() {
-            return failed("Cannot provide tag filter without service filter.");
-        }
+        check_patterns(&self.node, &self.service, &self.tag)?;
         let client = self.short.client(env, io)?;
         // First, as Consul does it: without an agent nothing was sent, and the text says so.
         let agent = client.agent_self().await;
@@ -69,12 +56,32 @@ impl Run for Event {
             node: self.node,
             service: self.service,
             tag: self.tag,
+            dc: None,
         };
         let id = client.event_fire(&self.name, payload, to).await;
         let id = id.map_err(|e| Stop::write("Error firing event", &e))?;
         io.out(format!("Event ID: {}\n", escape(&id)).as_bytes())?;
         Ok(Exit::Ok)
     }
+}
+
+/// Refuses the patterns of an event that the agents could not use.
+///
+/// # Errors
+/// As recorded.
+pub(crate) fn check_patterns(node: &str, service: &str, tag: &str) -> Result<(), Stop> {
+    let filters = [("node", node), ("service", service), ("tag", tag)];
+    for (kind, text) in filters.into_iter().filter(|(_, text)| !text.is_empty()) {
+        go_regex(text).map_err(|why| {
+            let why = escape(&why);
+            Stop::Failed(format!("Failed to compile {kind} filter regexp: {why}"))
+        })?;
+    }
+    if service.is_empty() && !tag.is_empty() {
+        let why = "Cannot provide tag filter without service filter.";
+        return Err(Stop::Failed(why.to_owned()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

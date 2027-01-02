@@ -718,6 +718,7 @@ impl<A: Agent> Hold<A> {
             // unsu text (ruling M7-Q34)
             name: named.unwrap_or_else(|| format!("unsu lock at '{}'", o.prefix)),
             ttl: "15s".to_owned(),
+            ..NewSession::default()
         };
         let sent = agent.now();
         let created = within(STEP, agent.create(&session)).await;
