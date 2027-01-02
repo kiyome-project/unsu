@@ -83,6 +83,14 @@ pub fn collect(mut from: impl std::io::Read + Send + 'static) -> Arc<Mutex<Vec<u
     all
 }
 
+/// Whether the process `pid` runs. One that has ended and that nobody has asked for yet does not.
+pub fn runs(pid: &str) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    // proc(5): the state comes after the name in brackets.
+    stat.rsplit_once(") ")
+        .is_some_and(|(_, s)| !s.starts_with('Z'))
+}
+
 pub fn wait_until(what: &str, bound: Duration, mut cond: impl FnMut() -> bool) {
     let end = Instant::now() + bound;
     while !cond() {

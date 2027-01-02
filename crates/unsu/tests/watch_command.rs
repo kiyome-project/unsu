@@ -18,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use agent::{Agent, BOUND, wait_until};
+use agent::{Agent, BOUND, runs, wait_until};
 use kiyome_xtask::fixtures::{HttpTransport, Transport as _};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -205,8 +205,7 @@ fn sigint_ends_with_0() {
         kill(pid(&child), signal).unwrap();
         assert_eq!(ended(child).0, code);
         for id in place.read("pids").split_whitespace() {
-            let id = Pid::from_raw(id.parse().unwrap());
-            wait_until("its end", BOUND, || kill(id, None).is_err());
+            wait_until("its end", BOUND, || !runs(id));
         }
         // Not only after the time of grace.
         assert!(begun.elapsed() < Duration::from_secs(5), "{signal}");
