@@ -10,6 +10,7 @@ pub mod command;
 mod debug;
 mod decode;
 mod event;
+mod exec;
 mod feature;
 pub mod flags;
 pub mod global;

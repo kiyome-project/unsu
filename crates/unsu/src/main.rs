@@ -11,7 +11,7 @@ mod reload;
 mod support;
 
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, IsTerminal as _};
 use std::process::ExitCode;
 
 use clap::{ArgMatches, Args as _, FromArgMatches as _};
@@ -40,7 +40,9 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let (mut stdin, mut stdout, mut stderr) = (io::stdin(), io::stdout(), io::stderr());
     let env = |name: &str| std::env::var_os(name);
-    let io = Io::new(&mut stdin, &mut stdout, &mut stderr);
+    let is_terminal = stdout.is_terminal();
+    let mut io = Io::new(&mut stdin, &mut stdout, &mut stderr);
+    io.is_terminal = is_terminal;
     if let Some(exit) = unsu_cli::run(args.clone(), &env, io) {
         return exit.into();
     }

@@ -31,11 +31,10 @@ struct Args {
 }
 
 /// `unsu WORD -h` for the commands of later phases (rulings M7-Q6 and Q36). Whoever builds one takes it out.
-const WAITING: [&str; 11] = [
+const WAITING: [&str; 10] = [
     "acl",
     "config",
     "connect",
-    "exec",
     "intention",
     "login",
     "logout",
@@ -664,22 +663,22 @@ mod tests {
     // req: CLI-001 (ruling M7-Q6)
     #[test]
     fn a_command_that_waits_says_so() {
-        let recorded = [KV, ("help-exec", "0", "Usage: consul exec\n", "")];
-        let text = "unsu exec is not supported yet: it needs client agents\n";
-        let (code, out) = compare(&recorded, &[KV, ("help-exec", "1", "", text)], "", "100");
+        let recorded = [KV, ("help-acl", "0", "Usage: consul acl\n", "")];
+        let text = "unsu acl is not supported yet: it needs ACLs\n";
+        let (code, out) = compare(&recorded, &[KV, ("help-acl", "1", "", text)], "", "100");
         assert_eq!(
             (code, &*out),
             (0, "1 of 1 cases agree, 1 wait for later phases\n")
         );
         for got in [
-            ("help-exec", "0", "", text),
-            ("help-exec", "1", "x", text),
-            ("help-exec", "1", "", "unknown command: exec\n"),
-            ("help-exec", "0", "Usage: unsu exec\n", ""),
+            ("help-acl", "0", "", text),
+            ("help-acl", "1", "x", text),
+            ("help-acl", "1", "", "unknown command: acl\n"),
+            ("help-acl", "0", "Usage: unsu acl\n", ""),
         ] {
             let (code, out) = compare(&recorded, &[KV, got], "", "0");
             assert_eq!(code, 1);
-            assert!(out.starts_with("help-exec: it should wait"), "{out}");
+            assert!(out.starts_with("help-acl: it should wait"), "{out}");
         }
     }
 }

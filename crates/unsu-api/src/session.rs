@@ -18,6 +18,12 @@ pub struct NewSession {
     /// Such as `15s`: it ends if it is not renewed.
     #[serde(rename = "TTL")]
     pub ttl: String,
+    /// The node that it belongs to; that of the agent if there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The checks of the node that end it if they fail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_checks: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]

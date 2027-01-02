@@ -390,6 +390,7 @@ async fn session() {
             behavior,
             name: "n".to_owned(),
             ttl: "15s".to_owned(),
+            ..NewSession::default()
         };
         let id = c.session_create(&new, Some("dc1")).await.expect("created");
         assert_eq!(id, "s1");

@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-use crate::client::{Body, segment};
+use crate::client::{Body, dc, segment};
 use crate::{Client, Error};
 
 /// Which agents an event is for: patterns, each empty for all.
@@ -14,6 +14,8 @@ pub struct EventFilters {
     pub service: String,
     /// For the tags of these services; not without `service`.
     pub tag: String,
+    /// The datacenter; that of the agent if there is none.
+    pub dc: Option<String>,
 }
 
 impl Client {
@@ -34,7 +36,8 @@ impl Client {
         }
         let path = format!("/v1/event/fire/{}", segment(name)?);
         let filters = [("node", to.node), ("service", to.service), ("tag", to.tag)];
-        let query = filters.into_iter().filter(|(_, v)| !v.is_empty()).collect();
+        let mut query = dc(to.dc.as_deref());
+        query.extend(filters.into_iter().filter(|(_, v)| !v.is_empty()));
         let answer = self.put(&path, query, Body::Bytes(payload)).await?;
         Ok(answer.json::<Fired>().await?.id)
     }

@@ -98,6 +98,8 @@ pub struct Io<'a> {
     pub stdin: &'a mut dyn Read,
     stdout: &'a mut dyn Write,
     stderr: &'a mut dyn Write,
+    /// Whether standard output is a terminal, which obeys what is written to it.
+    pub is_terminal: bool,
     /// Why standard output takes nothing any more.
     broken: Option<Stop>,
     /// What was written to the cluster, for the case that `broken` hides it.
@@ -115,6 +117,7 @@ impl<'a> Io<'a> {
             stdin,
             stdout,
             stderr,
+            is_terminal: false,
             broken: None,
             done: String::new(),
         }

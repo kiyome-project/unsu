@@ -3,7 +3,6 @@
 
 # Not built yet
 e2routes @ events, asked of @ .* @ .* @ 404|none|Invalid URL path.*|text/plain.* @ user events are M14
-e2slow @ consul exec @ code|stdout|stderr @ .* @ 1|none|unsu exec is not supported yet.* @ exec is M14
 e2keys @ acl.tokens.default @ what @ tokens on the wire \{'"unsu-test-key-(old|new)"'\} @ tokens on the wire \{'""'\} @ ACL is phase 3
 e2keys @ config_entries.bootstrap @ what @ 200 .* @ 404 Invalid URL path.* @ config entries are phase 4
 
@@ -30,9 +29,9 @@ e2debug @ -capture=pprof @ took @ .* @ .* @ Q8: with nothing else to collect it 
 e2debug @ -capture=pprof.*files$ @ what @ .*profile.prof.* @ [^p]*index.json[^p]*|.* @ Q8: there are no profiles
 
 # What a reload changes: agent/self shows what is in effect (Q4), and what needs a start has changed after it
-e2keys @ after the reload$ @ (Cache|EnableDebug|DisableHostNodeID|DisableRemoteExec|EnableLocalScriptChecks|RPCMaxBurst|RPCRateLimit|RequestLimits|TranslateWANAddrs|Watches|ConfigEntryBootstrap|DefaultQueryTime|MaxQueryTime).* @ .* -> .* @ none @ Q13: a key without an effect at unsu, or one that agent/self does not show
-e2keys @ after the reload$ @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ .* -> .* @ none @ Q4, Q13: this needs a start, and agent/self shows what is in effect
-e2keys @ after a new start @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ none @ .* -> .* @ Q4: the start has changed what the reload did not
+e2keys @ after the reload$ @ (Cache|EnableDebug|DisableHostNodeID|EnableLocalScriptChecks|RPCMaxBurst|RPCRateLimit|RequestLimits|TranslateWANAddrs|Watches|ConfigEntryBootstrap|DefaultQueryTime|MaxQueryTime).* @ .* -> .* @ none @ Q13: a key without an effect at unsu, or one that agent/self does not show
+e2keys @ after the reload$ @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DisableRemoteExec|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ .* -> .* @ none @ Q4, Q13: this needs a start, and agent/self shows what is in effect
+e2keys @ after a new start @ (AutopilotCleanupDeadServers|CheckUpdateInterval|DisableRemoteExec|DNSAddrs|DNSPort|EnableRemoteScriptChecks|HTTPBlockEndpoints|HTTPResponseHeaders.X-Test|HTTPUseCache|KVMaxValueSize|LeaveDrainTime|LeaveOnTerm|RPCHandshakeTimeout|RPCHoldTimeout|RPCMaxConnsPerClient|RaftSnapshotInterval|RaftSnapshotThreshold|RaftTrailingLogs|RetryJoinIntervalLAN|SessionTTLMin|SkipLeaveOnInt|TxnMaxReqLen) @ none @ .* -> .* @ Q4: the start has changed what the reload did not
 e2keys @ limits .rpc_rate @ what @ .*429.* @ \{200: \d+, (429|0): \d+.* @ Q13: of the limits only http_max_conns_per_client is there, which closes the connection
 
 # Files that are refused: nothing is changed (Q1), and the error names the file
@@ -43,6 +42,7 @@ e2broken @ cannot be read @ code|Content-Type|body @ 500|text/plain.*|config: fa
 # Metrics
 e2metrics @ (Gauges|PrecisionGauges|Points|Counters|Samples)$ @ what @ .* @ .* @ Q14: four names, the rest is phase 5
 e2metrics @ Samples.* @ line @ .* @ .* @ Q14: four names, the rest is phase 5
+e2slow @ consul exec @ stderr @ none @ no node took part: exec is off on agents by default.* @ M14-Q10: unsu says why there is nothing
 e2slow @ metrics$ @ what @ .* @ .*memberlist.node.* @ Q14: four names, the rest is phase 5
 
 # The log
