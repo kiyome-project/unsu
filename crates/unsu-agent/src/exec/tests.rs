@@ -16,7 +16,12 @@ use super::*;
 /// The most that anything here is waited for.
 const BOUND: Duration = Duration::from_secs(30);
 const S: &str = "5c7e0eac-7b7a-6b03-0a11-bdc22d5def98";
-const ID: u128 = 0xe_ec;
+/// An agent of its own for each test: its start removes the scripts of the one with the same ID.
+fn id() -> u128 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    u128::from(std::process::id()) << 32 | u128::from(n)
+}
 
 /// The servers: what they hold, and what they were asked.
 #[derive(Default)]
@@ -28,6 +33,8 @@ struct State {
     is_down: bool,
     /// The one that a stale read asks lags.
     lags: bool,
+    /// What begins so never has an answer.
+    mute: Option<&'static str>,
 }
 
 #[derive(Clone, Default)]
@@ -38,16 +45,26 @@ impl Fake {
         self.0.lock().unwrap()
     }
 
-    fn ask<T>(
+    async fn ask<T>(
         &self,
         what: String,
         answer: impl FnOnce(&mut State) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut state = self.state();
-        state.asked.push(what);
-        if state.is_down {
+        let (is_down, is_mute) = {
+            let mut state = self.state();
+            let is_mute = state.mute.is_some_and(|begin| what.starts_with(begin));
+            state.asked.push(what);
+            (state.is_down, is_mute)
+        };
+        if is_mute {
+            std::future::pending::<()>().await;
+        }
+        if is_down {
+            // So long a server holds a request (`performance.rpc_hold_timeout`).
+            sleep(Duration::from_secs(7)).await;
             return Err("rpc error making call: No cluster leader".to_owned());
         }
+        let mut state = self.state();
         answer(&mut state)
     }
 
@@ -64,6 +81,7 @@ impl Keys for Fake {
             self.ask(format!("get {key} {stale}"), |s| {
                 Ok(s.keys.get(key).filter(|_| !(stale && s.lags)).cloned())
             })
+            .await
         })
     }
 
@@ -77,9 +95,13 @@ impl Keys for Fake {
                     ));
                 }
                 let held = (value.to_vec(), session.to_owned());
-                s.keys.insert(key.to_owned(), held);
-                Ok(true)
+                let is_free = (s.keys.get(key)).is_none_or(|(_, holder)| holder == session);
+                if is_free {
+                    s.keys.insert(key.to_owned(), held);
+                }
+                Ok(is_free)
             })
+            .await
         })
     }
 
@@ -88,6 +110,7 @@ impl Keys for Fake {
             self.ask(format!("asker {session}"), |s| {
                 Ok(s.sessions.contains(session).then(|| "c1".to_owned()))
             })
+            .await
         })
     }
 }
@@ -104,7 +127,7 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        Self::of(false, ID)
+        Self::of(false, id())
     }
 
     fn of(off: bool, id: u128) -> Self {
@@ -130,7 +153,7 @@ impl Rig {
 
     /// The agent was killed, and has started again.
     fn restart(&mut self) {
-        (self.events, self.exec) = start(&self.fake, false, ID);
+        (self.events, self.exec) = start(&self.fake, false, id());
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -258,7 +281,7 @@ const LONG: Duration = Duration::from_mins(10);
 // req: EXEC-001 (ruling M14-Q7)
 #[tokio::test]
 async fn no_exec_without_its_key() {
-    let rig = Rig::of(true, ID);
+    let rig = Rig::of(true, id());
     for (i, job) in [
         json!({ "Command": "echo x >>@/a" }),
         json!({ "Args": ["/bin/touch", "@/a"] }),
@@ -276,11 +299,12 @@ async fn no_exec_without_its_key() {
             .matches("ignoring remote exec event, disabled.")
             .count()
     };
-    rig.wait("four lines", || count() == 4).await;
+    // The others within a minute are only counted.
+    rig.wait("a line", || count() == 1).await;
     sleep(Duration::from_millis(200)).await;
     assert_eq!(rig.fake.state().asked, [""; 0]);
     assert!(!rig.file("a").exists());
-    assert_eq!(rig.log().lines().count(), 4, "{}", rig.log());
+    assert_eq!(rig.log().lines().count(), 1, "{}", rig.log());
     rig.exec.stop().await;
 }
 
@@ -305,6 +329,14 @@ fn recorded(title: &str) -> (String, BTreeMap<String, String>) {
         }
     }
     (job, keys)
+}
+
+/// `keys` with all the output as one, and the names of its pieces.
+fn joined(keys: BTreeMap<String, String>) -> (BTreeMap<String, String>, Vec<String>) {
+    let (out, mut rest): (BTreeMap<_, _>, BTreeMap<_, _>) =
+        (keys.into_iter()).partition(|(key, _)| key.starts_with("out/"));
+    rest.insert("out".to_owned(), out.values().map(String::as_str).collect());
+    (rest, out.into_keys().collect())
 }
 
 // req: EXEC-001 (`events.md` §4.1, §4.2)
@@ -342,14 +374,18 @@ async fn the_recorded_course() {
         let got: BTreeMap<_, _> = got
             .map(|(k, v)| (k, String::from_utf8(v).unwrap()))
             .collect();
-        assert_eq!(got, want, "{title}");
+        // How the output is cut is a matter of time.
+        let (got, pieces) = joined(got);
+        assert_eq!(got, joined(want).0, "{title}");
+        assert!(i != 2 || pieces.len() >= 3, "{pieces:?}");
         // In this order.
         let asked = rig.fake.state().asked.clone();
         let locks = asked.iter().filter_map(|a| a.strip_prefix("lock "));
         let locks: Vec<_> = locks.map(|k| k.rsplit_once("/c2/").unwrap().1).collect();
-        let mut order: Vec<_> = want.keys().map(String::as_str).collect();
-        order.retain(|k| *k != "exit");
-        order.push("exit");
+        let numbers = (0..pieces.len()).map(|n| format!("out/{n:05x}"));
+        let order: Vec<_> = (["ack".to_owned()].into_iter().chain(numbers))
+            .chain(["exit".to_owned()])
+            .collect();
         assert_eq!(locks, order, "{title}");
         assert_eq!(asked[0], format!("get _rexec/{S}/job true"));
         rig.exec.stop().await;
@@ -365,7 +401,9 @@ async fn numbers_are_hexadecimal() {
     assert_eq!(rig.exit(S).await, "0");
     let keys = rig.keys(S);
     let out: Vec<_> = keys.keys().filter(|k| k.starts_with("out/")).collect();
-    let want: Vec<_> = (0..18).map(|n| format!("out/{n:05x}")).collect();
+    // More of them on a slow machine.
+    assert!(out.len() >= 18, "{out:?}");
+    let want: Vec<_> = (0..out.len()).map(|n| format!("out/{n:05x}")).collect();
     assert_eq!(out, want.iter().collect::<Vec<_>>());
     assert!(want.contains(&"out/0000a".to_owned()));
     assert!(keys.values().all(|v| v.len() <= PIECE));
@@ -602,10 +640,19 @@ async fn a_job_by_hand() {
         ("x", "it is no JSON"),
         (r#"{"Session":1}"#, "Session is no text"),
     ] {
+        let rig = Rig::new();
         rig.event(payload).await;
         rig.said(&format!("error=\"{why}\"")).await;
+        // Everybody in the pool can send them: one line a minute.
+        rig.event(payload).await;
+        rig.sh(S, "", LONG).await;
+        rig.exit(S).await;
+        let lines = rig
+            .log()
+            .matches("failed to decode remote exec event")
+            .count();
+        assert_eq!(lines, 1);
     }
-    assert!((rig.log()).contains("failed to decode remote exec event"));
 }
 
 // req: EXEC-001 (`events.md` §4.5)
@@ -713,8 +760,7 @@ async fn a_wait_of_nothing() {
 // req: EXEC-001, SEC-001 (ruling M14-Q11)
 #[tokio::test]
 async fn no_file_is_left_and_no_other_reads_it() {
-    // Of its own, as the other tests have files there, too.
-    let id = ID + 1;
+    let id = id();
     let files = format!("unsu-exec-{}-", Uuid::from_u128(id));
     let left = || {
         let all = fs::read_dir(temp_dir()).unwrap().flatten();
@@ -722,9 +768,17 @@ async fn no_file_is_left_and_no_other_reads_it() {
             .count()
     };
     let old = temp_dir().join(format!("{files}old"));
-    fs::write(&old, "").unwrap();
+    // Also if it was switched off meanwhile.
+    for off in [true, false] {
+        fs::write(&old, "").unwrap();
+        let _rig = Rig::of(off, id);
+        let begun = Instant::now();
+        while old.exists() {
+            assert!(begun.elapsed() < BOUND, "it is left, off: {off}");
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
     let rig = Rig::of(false, id);
-    rig.wait("its end", || !old.exists()).await;
     let script = base64("#!/bin/sh\nstat -c %a $0\nsleep 0.3\n");
     rig.put(S, &format!(r#"{{"Script":"{script}"}}"#));
     rig.fire(S).await;
@@ -774,4 +828,73 @@ async fn each_job_leaves_a_trace_without_its_command() {
     rig.said("Wait is no whole number").await;
     let log = rig.log();
     assert!(!log.contains(mark) && !log.contains(&script), "{log}");
+}
+
+// req: EXEC-001 (`events.md` §4.2)
+#[tokio::test]
+async fn a_command_that_closes_its_output_still_runs() {
+    let rig = Rig::new();
+    let wait = Duration::from_millis(200);
+    let line = "echo out; exec >/dev/null 2>&1; while [ ! -e @/go ]; do sleep 0.02; done; exit 4";
+    rig.sh(S, line, wait).await;
+    // `ack`, the output, and empty pieces.
+    rig.wait("empty pieces", || rig.keys(S).len() >= 2 + 3)
+        .await;
+    fs::write(rig.file("go"), "").unwrap();
+    assert_eq!(rig.exit(S).await, "4");
+    assert_eq!(rig.output(S), "out\n");
+}
+
+// req: EXEC-001 (ruling M14-Q12)
+#[tokio::test]
+async fn a_key_that_another_session_holds_ends_it() {
+    for (key, line) in [
+        ("exit", "echo x"),
+        ("out/00000", "echo x; echo $$ >>@/a; sleep 1000"),
+    ] {
+        let rig = Rig::new();
+        let held = (Vec::new(), "other".to_owned());
+        let key = format!("_rexec/{S}/c2/{key}");
+        rig.fake.state().keys.insert(key, held);
+        rig.sh(S, line, LONG).await;
+        rig.said("why=\"another session holds one of its keys\"")
+            .await;
+        rig.ended(&rig.lines("a")).await;
+        rig.exec.stop().await;
+    }
+}
+
+// req: EXEC-001 (ruling M14-Q12)
+#[tokio::test(start_paused = true)]
+async fn who_asked_is_for_the_log_alone() {
+    let rig = Rig::new();
+    rig.fake.state().mute = Some("asker");
+    rig.sh(S, "exit 3", LONG).await;
+    assert_eq!(rig.exit(S).await, "3");
+    assert!(rig.log().contains("asked_by=\"unknown\""));
+    // An `ack` without an answer may be there: the log has its session.
+    rig.fake.state().mute = Some("lock");
+    rig.sh("2", "echo x >>@/a", LONG).await;
+    sleep(2 * BEFORE).await;
+    rig.said("remote exec aborted, the servers do not answer session=\"2\"")
+        .await;
+    assert!(!rig.file("a").exists());
+}
+
+// req: EXEC-001
+#[test]
+fn a_piece_ends_between_two_characters() {
+    for (text, want) in [
+        (&b"abc"[..], 3),
+        ("ab\u{e4}".as_bytes(), 4),
+        (b"ab\xc3", 2),
+        (b"ab\xe2\x82", 2),
+        (b"a\xf0\x9f\x98", 1),
+        // No text at all.
+        (b"ab\xff", 3),
+        (b"\x80\x80\x80\x80", 4),
+        (b"", 0),
+    ] {
+        assert_eq!(whole(text), want, "{text:?}");
+    }
 }

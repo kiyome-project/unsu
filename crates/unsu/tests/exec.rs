@@ -101,7 +101,9 @@ fn a_command_runs_where_it_is_allowed_and_ends_with_its_session() {
 
     let id = exec(server, "echo out; echo err >&2; exit 3");
     wait_until("the exit code", BOUND, || value(c1, &id, "c1/exit") == "3");
-    assert_eq!(value(c1, &id, "c1/out/00000"), "out\nerr\n");
+    // How it is cut is a matter of time; what is not there is empty.
+    let out = (0..32).map(|n| value(c1, &id, &format!("c1/out/{n:05x}")));
+    assert_eq!(out.collect::<String>(), "out\nerr\n");
     for off in [server, c2] {
         let line = "ignoring remote exec event, disabled.";
         wait_until(line, BOUND, || off.has(line));
@@ -433,7 +435,7 @@ fn the_table_of_answers() {
         for (said, code, out, last, err) in &rows {
             let agent = &agent;
             all.spawn(move || {
-                let played = Played::start(agent, &["-wait=700ms"]);
+                let played = Played::start(agent, &["-wait=2s"]);
                 let since = std::time::Instant::now();
                 for (key, value) in said {
                     played.says(key, value);
@@ -446,7 +448,7 @@ fn the_table_of_answers() {
                 // Twice as long while somebody runs.
                 let twice = if *code == 2 && *last != "2 / 2" { 2 } else { 1 };
                 assert!(
-                    since.elapsed() >= Duration::from_millis(700) * twice,
+                    since.elapsed() >= Duration::from_secs(2) * twice,
                     "{said:?}"
                 );
             });

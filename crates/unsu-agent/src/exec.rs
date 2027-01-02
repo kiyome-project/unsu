@@ -21,12 +21,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tempfile::TempPath;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 use unsu_checks::{Program, Start};
 use unsu_config::Config;
 use unsu_rpc::Request;
+use unsu_server::Rare;
 use unsu_structs::go::Bytes;
 use unsu_structs::{
     DirEntry, IndexedDirEntries, IndexedSessions, KVSRequest, KeyRequest, SessionSpecificRequest,
@@ -62,6 +63,9 @@ const LIMIT: Duration = Duration::from_hours(24);
 /// From one try of a write to the next, and how long all that is before a command may take.
 const AGAIN: Duration = Duration::from_secs(1);
 const BEFORE: Duration = Duration::from_secs(30);
+
+/// How long to look for the one who asked.
+const ASKER: Duration = Duration::from_secs(2);
 
 /// How long a start may take, and from SIGTERM to SIGKILL; the same when the agent stops, which has 1 s in all.
 const START: Duration = Duration::from_secs(10);
@@ -153,6 +157,9 @@ pub struct Exec(Arc<Inner>);
 struct Inner {
     /// `disable_remote_exec`.
     off: bool,
+    /// Events that are ignored, and those that cannot be read: everybody in the pool can send them.
+    ignored: Rare,
+    unread: Rare,
     node: String,
     keys: Box<dyn Keys>,
     places: Arc<Semaphore>,
@@ -189,6 +196,8 @@ impl Exec {
     ) -> Self {
         let exec = Self(Arc::new(Inner {
             off,
+            ignored: Rare::default(),
+            unread: Rare::default(),
             node,
             keys,
             places: Arc::new(Semaphore::new(PLACES)),
@@ -199,10 +208,8 @@ impl Exec {
         let inner = Arc::clone(&exec.0);
         drop(exec.0.work.spawn(|stop| async move {
             let all = async {
-                if !inner.off {
-                    let files = inner.files.clone();
-                    let _ = tokio::task::spawn_blocking(move || remove_left(&files)).await;
-                }
+                let files = inner.files.clone();
+                let _ = tokio::task::spawn_blocking(move || remove_left(&files)).await;
                 let mut had = VecDeque::new();
                 // One after the other, and the queue of the events has an end: so they cannot pile up.
                 while let Some(event) = events.recv().await {
@@ -355,18 +362,46 @@ impl Inner {
     async fn take(self: &Arc<Self>, event: &Event, had: &mut VecDeque<String>) {
         let id = event.id.to_string();
         if self.off {
-            info!(
-                event_name = event.name,
-                event_id = id,
-                "ignoring remote exec event, disabled."
-            );
+            if let Some(left_out) = self.ignored.due() {
+                info!(
+                    event_name = event.name,
+                    event_id = id,
+                    left_out,
+                    "ignoring remote exec event, disabled."
+                );
+            }
             return;
         }
         debug!(id, "received remote exec event");
-        let Ok(job) = timeout(BEFORE, self.find(event, had)).await else {
+        let end = Instant::now() + BEFORE;
+        let Ok(found) = timeout_at(end, self.find(event, had)).await else {
             return error!(id, "remote exec aborted, the servers do not answer"); // unsu text
         };
-        let Some(job) = job else { return };
+        let Some((job, size)) = found else { return };
+        let session = &*job.session;
+        // Its `ack` may be there, without an answer: so the session is in the log.
+        let Ok(is_acked) = timeout_at(end, self.ack(&job)).await else {
+            return error!(session, "remote exec aborted, the servers do not answer"); // unsu text
+        };
+        if !is_acked {
+            return;
+        }
+        // The one who can be asked about it, if that is known: a foreign datacenter binds the session to a server.
+        let asked_by = timeout(ASKER, self.keys.asker(session)).await;
+        let asked_by = asked_by.ok().and_then(Result::ok).flatten();
+        let kind = match &job.what {
+            What::Args(_) => "args",
+            What::Script(_) => "script",
+            What::Command(_) => "command",
+        };
+        info!(
+            session,
+            event_id = id,
+            asked_by = asked_by.as_deref().unwrap_or("unknown"),
+            kind,
+            size,
+            "remote exec"
+        );
         let place = Arc::clone(&self.places).try_acquire_owned();
         let inner = Arc::clone(self);
         if let Ok(place) = place {
@@ -386,11 +421,15 @@ impl Inner {
         }
     }
 
-    /// The job that `event` names, once its `ack` is written: a session that there is not gets none.
-    async fn find(&self, event: &Event, had: &mut VecDeque<String>) -> Option<Job> {
+    /// The job that `event` names, if its session had none yet, and how long its text is.
+    async fn find(&self, event: &Event, had: &mut VecDeque<String>) -> Option<(Job, usize)> {
         let id = event.id.to_string();
         let (prefix, session) = asked(&event.payload)
-            .map_err(|why| error!(id, error = ?why, "failed to decode remote exec event"))
+            .map_err(|why| {
+                if let Some(left_out) = self.unread.due() {
+                    error!(id, left_out, error = ?why, "failed to decode remote exec event");
+                }
+            })
             .ok()?;
         // Nothing is put in the place of one that is missing (`events.md` §4.5).
         let mut found = None;
@@ -447,7 +486,13 @@ impl Inner {
             had.pop_front();
         }
         had.push_back(job.session.clone());
-        let is_acked = self.write(&ack, b"", session).await;
+        Some((job, value.len()))
+    }
+
+    /// Writes the `ack` of `job`. Whether it is there: a session that there is not gets none.
+    async fn ack(&self, job: &Job) -> bool {
+        let session = &*job.session;
+        let is_acked = self.write(&format!("{}/ack", job.keys), b"", session).await;
         let why = match is_acked {
             Ok(true) => None,
             Ok(false) => Some("another session holds its key".to_owned()), // unsu text
@@ -455,24 +500,9 @@ impl Inner {
         };
         if let Some(why) = why {
             error!(session, error = ?why, "failed to ack remote exec job");
-            return None;
+            return false;
         }
-        // The one who can be asked about it, if that is known: a foreign datacenter binds the session to a server.
-        let asked_by = self.keys.asker(session).await.ok().flatten();
-        let kind = match &job.what {
-            What::Args(_) => "args",
-            What::Script(_) => "script",
-            What::Command(_) => "command",
-        };
-        info!(
-            session,
-            event_id = id,
-            asked_by = asked_by.as_deref().unwrap_or("unknown"),
-            kind,
-            size = value.len(),
-            "remote exec"
-        );
-        Some(job)
+        true
     }
 
     /// Writes `key`, again and again until a server has an answer. Whether `session` holds it.
@@ -517,7 +547,7 @@ impl Inner {
         };
         let end = tokio::select! {
             biased;
-            end = out.all_of(&mut program) => end.map_or(End::Ended(GONE), End::Code),
+            end = out.all_of(&mut program) => end.map_or_else(End::Ended, End::Code),
             end = out.look() => end,
             () = stop.cancelled() => End::Ended(stops),
         };
@@ -592,6 +622,7 @@ fn store(files: &str, text: &[u8]) -> io::Result<TempPath> {
 }
 
 const GONE: &str = "its session is gone";
+const HELD: &str = "another session holds one of its keys";
 
 /// What a command writes into the keys.
 struct Out<'a> {
@@ -617,32 +648,38 @@ impl<'a> Out<'a> {
         self.heard.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn put(&self, name: &str, value: &[u8]) -> Result<(), Gone> {
+    /// Writes the key `name`, or says why the command has to end.
+    async fn put(&self, name: &str, value: &[u8]) -> Result<(), &'static str> {
         let Job { session, keys, .. } = self.job;
         let key = format!("{keys}/{name}");
-        self.of.write(&key, value, session).await?;
+        let is_held = self.of.write(&key, value, session).await;
         *self.heard() = Instant::now();
-        Ok(())
+        // Else its output would be lost without a word.
+        if is_held.map_err(|Gone| GONE)? {
+            Ok(())
+        } else {
+            Err(HELD)
+        }
     }
 
     /// Writes the next piece (`events.md` §4.2).
-    async fn piece(&self, value: &[u8]) -> Result<(), Gone> {
+    async fn piece(&self, value: &[u8]) -> Result<(), &'static str> {
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         self.put(&format!("out/{n:05x}"), value).await
     }
 
-    async fn exit(&self, code: i32) -> Result<(), Gone> {
+    async fn exit(&self, code: i32) -> Result<(), &'static str> {
         self.put("exit", code.to_string().as_bytes()).await
     }
 
     /// Says `why` there is no exit code.
-    async fn refuse(&self, why: &[u8]) -> Result<(), Gone> {
+    async fn refuse(&self, why: &[u8]) -> Result<(), &'static str> {
         self.piece(why).await?;
         self.exit(NO_CODE).await
     }
 
     /// Writes all that `program` says, and then its exit code.
-    async fn all_of(&self, program: &mut Program) -> Result<i32, Gone> {
+    async fn all_of(&self, program: &mut Program) -> Result<i32, &'static str> {
         let wait = self.job.wait;
         let (mut part, mut held) = (Vec::new(), Vec::new());
         let (mut room, mut is_cut) = (OUTPUT_MAX, false);
@@ -665,7 +702,9 @@ impl<'a> Out<'a> {
                 () = sleep_until(full.unwrap_or(quiet)) => {}
             }
             let mut rest = &*held;
-            while let Some((piece, more)) = rest.split_at_checked(PIECE) {
+            while let Some((first, _)) = rest.split_at_checked(PIECE)
+                && let Some((piece, more)) = rest.split_at_checked(whole(first))
+            {
                 self.piece(piece).await?;
                 (rest, full, quiet) = (more, None, Instant::now() + wait);
             }
@@ -681,7 +720,17 @@ impl<'a> Out<'a> {
             }
             held = rest.to_vec();
         }
-        let code = program.code().await.unwrap_or(NO_CODE);
+        // It can run on after it closed its output, and silence would end it.
+        let code = loop {
+            tokio::select! {
+                biased;
+                code = program.code() => break code.unwrap_or(NO_CODE),
+                () = sleep_until(quiet) => {
+                    self.piece(b"").await?;
+                    quiet = Instant::now() + wait;
+                }
+            }
+        };
         self.exit(code).await?;
         Ok(code)
     }
@@ -710,6 +759,16 @@ impl<'a> Out<'a> {
             }
         }
     }
+}
+
+/// How much of `text` ends with a whole character, if it is text: less than it by 3 at most.
+fn whole(text: &[u8]) -> usize {
+    let is_begin = |at: &usize| {
+        let end = text.get(*at..).unwrap_or_default();
+        str::from_utf8(end).is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none())
+    };
+    let all = text.len();
+    (all.saturating_sub(3)..all).find(is_begin).unwrap_or(all)
 }
 
 #[cfg(test)]

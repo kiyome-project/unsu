@@ -220,7 +220,7 @@ fn what_a_reload_changes_and_what_it_names() {
         "c.hcl",
         "node_meta { rack = \"file\", row = \"2\" }\nlog_level = \"debug\"\n\
          dns_config { node_ttl = \"7s\" }\ndiscard_check_output = true\n\
-         performance { raft_multiplier = 7 }\ncheck_output_max_size = 9",
+         performance { raft_multiplier = 7 }\ncheck_output_max_size = 9\ndisable_remote_exec = false",
     );
     assert_eq!(rig.reload(), (200, String::new()));
     // A deleted file takes its services, and a flag still wins.
@@ -252,6 +252,8 @@ fn what_a_reload_changes_and_what_it_names() {
         !line.contains("dns_config") && !line.contains("node_meta"),
         "{line}"
     );
+    assert!(line.contains("disable_remote_exec"), "{line}");
+    assert_eq!(rig.setting("DisableRemoteExec"), true);
     assert_eq!(rig.setting("CheckOutputMaxSize"), 4096);
     assert_eq!(rig.setting("DNSPort"), port);
     wait_until("the node in the catalog", BOUND, || {
