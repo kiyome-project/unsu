@@ -12,7 +12,7 @@ use clap::ArgAction;
 use nix::sys::signal::Signal;
 use serde::Serialize;
 use serde_json::json;
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 use unsu_api::{Client, EventFilters, KvDelete, KvPut, NewSession, Query, check_key, go_escapes};
 use unsu_structs::go::{Bytes, quote};
@@ -35,7 +35,8 @@ use crate::lock::{Signals, duration};
                   Everybody who may read the keys below -prefix can read COMMAND and its output while it \
                   runs: no place for a secret.\n\n\
                   The exit code is 2 if COMMAND failed on a node, or did not end there, and 0 if no node took \
-                  part. At SIGINT agents of unsu end COMMAND; those of Consul let it run to its end."
+                  part. At SIGINT agents of unsu end COMMAND; those of Consul let it run to its end. \
+                  -stale has no effect."
 )]
 pub(crate) struct Exec {
     #[command(flatten)]
@@ -87,10 +88,10 @@ const POLL: Duration = Duration::from_secs(2);
 const LOST: Duration = Duration::from_secs(15);
 const AGAIN: Duration = Duration::from_millis(500);
 
-/// How much later than asked for an answer counts as none.
-const STALL: Duration = Duration::from_secs(1);
+/// How much later than asked for an answer comes if all is well (unsu value).
+const STALL: Duration = Duration::from_millis(500);
 
-/// The most for one request that cleans up, and for the one that makes the session.
+/// The most for one request that cleans up or reads a value, and for the one that makes the session.
 const STEP: Duration = Duration::from_secs(10);
 
 /// What `job` holds (`events.md` §4.1).
@@ -307,47 +308,42 @@ impl Exec {
         let mut silent: Option<(Instant, String)> = None;
         let mut index = 0;
         loop {
-            let query = Query {
-                dc: at.dc.clone(),
-                stale: self.connection.stale,
-                wait: Some((index, POLL)),
-                ..Query::default()
-            };
             // `events.md` §4.6
             let wait = if seen.all_ended() { wait } else { 2 * wait };
-            let end = match &silent {
-                None => news + wait,
-                Some((since, _)) => *since + LOST,
+            let (begun, end) = (Instant::now(), news + wait);
+            // Only an answer says that there are no news. With the index 0 it comes at once, from a leader.
+            let is_over = silent.is_none() && end <= begun;
+            let (from, hold) = match index {
+                0 => (0, Duration::ZERO),
+                _ if is_over => (0, Duration::ZERO),
+                _ if silent.is_some() => (index, POLL),
+                _ => (index, POLL.min(end - begun)),
             };
-            let begun = Instant::now();
-            let asked = tokio::select! {
-                biased;
-                asked = at.client.kv_keys(&below, "", &query) => asked,
-                () = sleep_until(end) => match silent {
-                    None if begun.elapsed() < POLL + STALL => return Ok(()),
-                    // Nobody has said that there are no news.
-                    None => {
-                        silent = Some((begun, "no answer".to_owned()));
-                        continue;
-                    }
-                    // unsu text
-                    Some((_, why)) => {
-                        return Err(failed(format!("Error reading the answers of the nodes: {why}")));
-                    }
-                },
+            let query = Query {
+                dc: at.dc.clone(),
+                wait: Some((from, hold)),
+                ..Query::default()
             };
+            let lost = silent.as_ref().map_or(begun, |(since, _)| *since) + LOST;
+            let asked = timeout_at(lost, at.client.kv_keys(&below, "", &query)).await;
             let keys = match asked {
-                Ok(keys) => keys,
+                Ok(Ok(keys)) => keys,
                 // An election is no end, and no silence of the nodes either.
-                Err(e) => {
+                Ok(Err(e)) => {
                     silent.get_or_insert((begun, e.to_string()));
                     sleep(AGAIN).await;
                     continue;
                 }
+                Err(_) => {
+                    let why = silent.map_or("no answer".to_owned(), |(_, why)| why);
+                    // unsu text
+                    return Err(failed(format!(
+                        "Error reading the answers of the nodes: {why}"
+                    )));
+                }
             };
-            if silent.take().is_some() {
-                news = Instant::now();
-            }
+            // A server without a leader holds a request for some seconds: then the nodes could not write either.
+            let is_late = begun.elapsed() > hold + hold / 16 + STALL;
             let Some((now, keys)) = keys else {
                 // The job was there: the keys are gone, and the renewal says why.
                 index = 0;
@@ -355,7 +351,8 @@ impl Exec {
                 continue;
             };
             // `http-api.md` §3.4: an index that goes back begins anew.
-            index = if now < index { 0 } else { now };
+            index = if now < index { 0 } else { now.max(1) };
+            let (mut is_new, mut is_read) = (false, true);
             for key in keys {
                 let Some(name) = key.strip_prefix(&below) else {
                     continue;
@@ -364,15 +361,29 @@ impl Exec {
                 if name == "job" || !known.insert(hasher.hash_one(name)) {
                     continue;
                 }
+                // `/v1/txn` can write keys that no request can name.
+                if let Err(e) = check_key(&key) {
+                    io.err(&e.to_string());
+                    continue;
+                }
                 if !self.take(at, &key, name, seen, io).await? {
                     known.remove(&hasher.hash_one(name));
                     // No leader has the value now.
-                    silent = Some((Instant::now(), "no value of a key that is there".to_owned()));
-                    index = 0;
+                    let why = "no value of a key that is there".to_owned();
+                    silent.get_or_insert((Instant::now(), why));
+                    (index, is_read) = (0, false);
                     sleep(AGAIN).await;
                     break;
                 }
+                is_new = true;
+            }
+            if !is_read {
+                continue;
+            }
+            if silent.take().is_some() || is_new || is_late {
                 news = Instant::now();
+            } else if is_over {
+                return Ok(());
             }
         }
     }
@@ -391,7 +402,8 @@ impl Exec {
                 dc: at.dc.clone(),
                 ..Query::default()
             };
-            let found = at.client.kv_get(key, &query).await.ok()?;
+            let found = timeout(STEP, at.client.kv_get(key, &query)).await;
+            let found = found.ok()?.ok()?;
             Some(found.map(|(_, e)| e.value.unwrap_or_default().0))
         };
         // The name of a node can have slashes (`events.md` §4.6).

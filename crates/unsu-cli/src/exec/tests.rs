@@ -1,7 +1,13 @@
 use std::ffi::OsStr;
+use std::io::Write as _;
+use std::net::{TcpListener, TcpStream};
+use std::ops::Range;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use super::shown;
-use crate::command::tests::{Ran, golden, talk, unsu};
+use crate::command::tests::{Ran, golden, request, talk, unsu};
 use crate::io::Exit;
 
 const ID: &str = "446c5cec-3ab3-082c-ea64-183729347c30";
@@ -190,4 +196,166 @@ fn a_node_cannot_steer_the_terminal() {
     assert_eq!(shown(bytes, false), bytes);
     let text = String::from_utf8(shown(bytes, true)).expect("UTF-8");
     assert_eq!(text, "    f: a\u{fffd}\\x00\tb\\x1b[31m\\r\n");
+}
+
+/// An agent and the nodes behind it: the keys that are there, and from when on, and when nobody leads, so that a
+/// read is held.
+struct Played {
+    begun: Instant,
+    keys: Vec<(u64, &'static str)>,
+    held: Range<u64>,
+    /// The value of a key with this in its name cannot be read.
+    unread: &'static str,
+}
+
+impl Played {
+    /// What `unsu exec` with `args` says to it, and how many seconds it takes.
+    fn run(
+        args: &[&str],
+        keys: &[(u64, &'static str)],
+        held: Range<u64>,
+        unread: &'static str,
+    ) -> (Exit, String, String, f64) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let to = format!("-http-addr={}", listener.local_addr().expect("its address"));
+        let (begun, keys) = (Instant::now(), keys.to_vec());
+        let played = Arc::new(Self {
+            begun,
+            keys,
+            held,
+            unread,
+        });
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let played = Arc::clone(&played);
+                thread::spawn(move || played.answer(stream));
+            }
+        });
+        let args = [&["exec", &to, "-wait-repl=0"], args, &["x"]].concat();
+        let (exit, out, err) = unsu(&args);
+        (exit, out, err, begun.elapsed().as_secs_f64())
+    }
+
+    fn millis(&self) -> u64 {
+        u64::try_from(self.begun.elapsed().as_millis()).expect("a short test")
+    }
+
+    fn answer(&self, mut stream: TcpStream) {
+        let (head, _) = request(&mut stream);
+        let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+        let number = |name: &str| {
+            let found = path.split(['?', '&']).find_map(|p| p.strip_prefix(name));
+            found.and_then(|n| n.trim_end_matches("ms").parse::<u64>().ok())
+        };
+        let (mut status, mut index) = (200, 0);
+        let body = if path.starts_with("/v1/agent/self") {
+            r#"{"Config":{"Datacenter":"dc1","NodeName":"c1"}}"#.to_owned()
+        } else if path.contains("/create") || path.contains("/fire/") {
+            format!("{{\"ID\":\"{ID}\"}}")
+        } else if path.contains("keys=") {
+            let end = self.millis() + number("wait=").unwrap_or(0);
+            loop {
+                let now = self.millis();
+                if self.held.contains(&now) {
+                    thread::sleep(Duration::from_millis(self.held.end - now));
+                    continue;
+                }
+                let there = self.keys.iter().filter(|(from, _)| *from <= now);
+                let all: Vec<_> = there.map(|(_, k)| format!("\"_rexec/{ID}/{k}\"")).collect();
+                index = all.len() + 1;
+                if number("index=") != u64::try_from(index).ok() || now >= end {
+                    break format!("[{}]", all.join(","));
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        } else if head.starts_with("GET") {
+            if !self.unread.is_empty() && path.contains(self.unread) {
+                status = 500;
+            }
+            index = 1;
+            // "0"
+            r#"[{"Key":"k","Value":"MA=="}]"#.to_owned()
+        } else {
+            "true".to_owned()
+        };
+        let long = body.len();
+        // Who asked may have gone.
+        let _ = write!(
+            stream,
+            "HTTP/1.1 {status} X\r\nX-Consul-Index: {index}\r\nConnection: close\r\nContent-Length: {long}\r\n\r\n{body}"
+        );
+    }
+}
+
+const ENDED: &str = "==> f: finished with exit code 0\n1 / 1 node(s) completed / acknowledged\n";
+
+// req: EXEC-001 (`events.md` §4.6, ruling M14-Q10)
+#[test]
+fn an_election_is_no_silence() {
+    let all = [(0, "job"), (0, "f/ack"), (0, "f/exit")];
+    let late = [(0, "job"), (0, "f/ack"), (7500, "f/exit")];
+    let quiet = [
+        (0, "job"),
+        (0, "f/ack"),
+        (1900, "f/out/00000"),
+        (7500, "f/exit"),
+    ];
+    thread::scope(|scope| {
+        // From the event on; while somebody runs; in the middle of a read.
+        for (keys, held) in [
+            (&all[..], 0..5000),
+            (&late, 1000..7000),
+            (&late, 2500..7000),
+            (&quiet, 3000..7000),
+        ] {
+            scope.spawn(move || {
+                let (exit, out, err, _) = Played::run(&[], keys, held.clone(), "");
+                assert!(out.ends_with(ENDED), "{held:?}: {out}{err}");
+                assert_eq!((exit, &*err), (Exit::Ok, ""), "{held:?}");
+            });
+        }
+        // For ever.
+        scope.spawn(|| {
+            let (exit, out, err, took) = Played::run(&[], &all, 0..60_000, "");
+            assert_eq!((exit, &*out), (Exit::Error, ""));
+            assert_eq!(err, "Error reading the answers of the nodes: no answer\n");
+            assert!((15.0..40.0).contains(&took), "{took}");
+        });
+        // Nobody says anything, but the servers do.
+        scope.spawn(|| {
+            let (exit, out, _, took) = Played::run(&[], &all[..1], 0..0, "");
+            assert_eq!(
+                (exit, &*out),
+                (Exit::Ok, "0 / 0 node(s) completed / acknowledged\n")
+            );
+            assert!(took >= 2.0, "{took}");
+        });
+    });
+}
+
+// req: EXEC-001, ARC-6
+#[test]
+fn a_value_that_cannot_be_read_does_not_hold_it_for_ever() {
+    thread::scope(|scope| {
+        // `/v1/txn` can write such a key.
+        scope.spawn(|| {
+            let keys = [(0, "job"), (0, "f/ack"), (0, "f/out//x"), (0, "f/exit")];
+            let (exit, out, err, _) = Played::run(&[], &keys, 0..0, "");
+            assert_eq!((exit, &*out), (Exit::Ok, ENDED));
+            assert!(
+                err.starts_with("Invalid key. ") && err.lines().count() == 1,
+                "{err}"
+            );
+        });
+        scope.spawn(|| {
+            let keys = [(0, "job"), (0, "f/ack"), (0, "f/exit")];
+            let (exit, _, err, took) = Played::run(&[], &keys, 0..0, "/exit");
+            assert_eq!(exit, Exit::Error);
+            assert!(
+                err.starts_with("Error reading the answers of the nodes: "),
+                "{err}"
+            );
+            assert!(took < 40.0, "{took}");
+        });
+    });
 }
