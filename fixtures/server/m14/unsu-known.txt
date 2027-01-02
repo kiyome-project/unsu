@@ -36,6 +36,7 @@ f1exec @ RPC of c1: (Session|KVS)\. @ what @ \{"Datacenter": "dc1", .* @ \{("Dir
 f1exec @ where a command runs, and as whom @ what|stdout @ .* @ .*uid=0\(root\).* @ another image, another user and another `ps`; directory, user and environment are those of the agent in both
 f1exec @ gets SIGINT while the command runs . on c2$ @ what @ .*sleep 31.* @ .*sleep 31\nls: cannot access.* @ another `ls`
 f1exec @ gets SIGINT while the command runs . on c2 #[23]$ @ what @ .* @ ls: cannot access '/tmp/was-not-killed'.* @ Q8: a command ends with its session
+f1exec @ stdout and stderr, an exit code . c1. @ stdout @ c2: out\n.*\n    c2:\n    c2: err\n.* @ c2: out\n[^\n]*\n    c2: err\n.* @ the command sleeps 0.5 s, which is also how long output is collected: one piece or two is chance (not in each run)
 f1exec @ a program that is not there, without a shell . c1. @ stdout @ .* @ .*c2: exec: "nosuchprogram": executable file not found in \$PATH.* @ Q11: the reason comes as output
 f1exec @ a program that is not there, without a shell . output @ line @ none @ there @ as above
 f1exec @ the filters: @ stderr @ none|^$ @ no node took part: .* @ Q10: it says why nothing ran
