@@ -15,10 +15,10 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
 use tokio::runtime::Handle;
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::out::{short, system};
 
@@ -30,6 +30,9 @@ const BUSY: Duration = Duration::from_secs(1);
 
 /// From one such start to the next, and from one look at a program that is to end to the next.
 const LOOK: Duration = Duration::from_millis(20);
+
+/// How many programs in the background can have their output read: each costs a file descriptor (unsu value).
+const LEFT: usize = 64;
 
 /// The place of a program, free once its start has failed or it is reaped.
 pub(crate) type Place = Arc<OwnedSemaphorePermit>;
@@ -230,11 +233,22 @@ impl Program {
     }
 
     /// Goes on to read and throw away what those in the background write, as long as this process lives: else
-    /// their next write would fail, which ends most programs.
+    /// their next write would fail, which ends most programs. For [`LEFT`] at once.
     pub fn leave(&self) {
+        static PLACES: Semaphore = Semaphore::const_new(LEFT);
+        let Ok(place) = PLACES.try_acquire() else {
+            // unsu text
+            warn!(
+                "too many programs in the background hold their output; that of one more is closed"
+            );
+            return;
+        };
         let output = self.output.as_fd().try_clone_to_owned();
         if let Ok(mut output) = output.and_then(Receiver::from_owned_fd) {
-            tokio::spawn(async move { drain(&mut output, |_| ()).await });
+            tokio::spawn(async move {
+                drain(&mut output, |_| ()).await;
+                drop(place);
+            });
         }
     }
 

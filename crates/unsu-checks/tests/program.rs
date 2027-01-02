@@ -49,6 +49,30 @@ async fn a_missing_program_is_not_tried_again() {
     assert_eq!(begun.elapsed(), Duration::ZERO);
 }
 
+// req: WCH-001, ARC-6
+#[tokio::test]
+async fn sixty_four_are_left_at_most() {
+    let _alone = alone();
+    let open = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let program = Program::start(sh("sleep 1000")).await.unwrap();
+    let before = open();
+    for _ in 0..70 {
+        program.leave();
+    }
+    assert_eq!(open(), before + 64);
+    // Each gives its place back once nobody holds the output.
+    drop(program);
+    let begun = Instant::now();
+    while open() >= before {
+        assert!(begun.elapsed() < 60 * S, "{} are open", open());
+        sleep(10 * MS).await;
+    }
+    let program = Program::start(sh("sleep 1000")).await.unwrap();
+    let before = open();
+    program.leave();
+    assert_eq!(open(), before + 1);
+}
+
 /// Whether `pid` runs (`proc_pid_stat(5)`): one that nobody has reaped does not.
 fn lives(pid: &str) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();

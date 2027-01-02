@@ -492,7 +492,7 @@ The agent runs the `watches` of its config, at most 256, and `unsu watch` runs o
 
 - **Standard input is data, never a command.** Whoever may write a key, a service or an event chooses what stands there: do not pass it on to a shell.
 - A handler may run for 1 hour, then it is ended. After a minute the log names the watch that still runs. At most 16 programs run at once.
-- A handler may leave a program in the background (`app &`). Once the handler itself has ended, the watch goes on after 5 seconds at most, and what it left runs on, also after a reload or a stop of the agent. What it writes is thrown away, and **once the agent has stopped a write fails, which ends most programs**: redirect its output with `setsid nohup app >/dev/null 2>&1 &`.
+- A handler may leave a program in the background (`app &`). Once the handler itself has ended, the watch goes on after 5 seconds at most, and what it left runs on, also after a reload or a stop of the agent. What it writes is thrown away. **From the 65th at once, and once the agent has stopped, a write fails, which ends most programs**: redirect its output with `setsid nohup app >/dev/null 2>&1 &`.
 - After a `kill -9` of the agent its handlers run on without a limit, and the agent that starts again can run one a second time beside the old one. A systemd unit ends what is left, unless you set `KillMode=process` or `none` in it.
 - After an outage of the servers a handler runs only if the state is another one than at its last run.
 - The handler of an `event` watch gets all events that the agent still knows when the watch begins, so at each start of the agent and when the watch is new after a reload; then only those since its last run.
