@@ -250,6 +250,36 @@ impl fmt::Display for InFile {
     }
 }
 
+/// The definition of a watch in a config file, which only the agent reads. `Debug` shows its place alone.
+#[derive(Clone)]
+pub struct WatchInFile {
+    /// `FILE: watches[0]`
+    pub place: String,
+    /// What is there. A block of HCL is a list of one in it.
+    pub params: Object<String, Value>,
+}
+
+impl fmt::Debug for WatchInFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.place)
+    }
+}
+
+/// Takes the watches out of `map`, which is that of `file` and which [`keys::check`] has looked at.
+pub(crate) fn take_watches(map: &mut Map, file: &str) -> Vec<WatchInFile> {
+    let Some(Node::List(items)) = map.remove("watches") else {
+        return Vec::new();
+    };
+    let all = items.into_iter().enumerate().map(|(i, node)| WatchInFile {
+        place: format!("{file}: watches[{i}]"),
+        params: match plain(node) {
+            Value::Object(params) => params,
+            _ => Object::new(),
+        },
+    });
+    all.collect()
+}
+
 /// Takes the definitions out of `map`, which [`keys::check`] has looked at, in the order in which they
 /// count: of two with the same ID the last one does (agent.md §6).
 pub(crate) fn take(map: &mut Map) -> Result<Vec<Definition>, ConfigError> {

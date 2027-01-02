@@ -45,7 +45,7 @@ pub use flags::Flags;
 pub use live::Live;
 pub use runtime::{RaftTimings, RestoreSettings, raft_timings};
 pub use secret::Secret;
-pub use services::{CheckDefinition, Definition, InFile, Services, services};
+pub use services::{CheckDefinition, Definition, InFile, Services, WatchInFile, services};
 pub use tls::{ChecksTls, RpcKeys, RpcTls, checks_tls, https_tls, no_own_certificate, rpc_tls};
 
 /// One config source, in command-line order (config.md §3). `Debug` prints
@@ -113,6 +113,8 @@ pub struct Loaded {
     pub ignored: Vec<String>,
     /// The services and checks in the files, in the order in which they are read.
     pub definitions: Vec<InFile>,
+    /// The watches in them.
+    pub watches: Vec<WatchInFile>,
     /// The secrets that every user of this host can read, never a key itself: one line for the
     /// command line, one per config file and one per TLS key file.
     pub exposed: Vec<String>,
@@ -149,6 +151,7 @@ pub fn load(s: &Sources) -> Result<Loaded, ConfigError> {
         warnings: report.warnings,
         ignored: report.ignored.into_iter().collect(),
         definitions: report.definitions,
+        watches: report.watches,
         exposed: report.exposed,
     })
 }
@@ -180,7 +183,10 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
             source_name: name.to_owned(),
             error: Box::new(e),
         })?;
-        let token = found.iter().any(Definition::has_token);
+        let watches = services::take_watches(&mut later, name);
+        let token = found.iter().any(Definition::has_token)
+            || watches.iter().any(|w| w.params.contains_key("token"));
+        report.watches.extend(watches);
         report
             .definitions
             .extend(found.into_iter().map(|def| InFile {
@@ -195,9 +201,9 @@ fn merged(s: &Sources) -> Result<(Map, Report), ConfigError> {
         let name = path.display().to_string();
         let (key, token) = add(read(path, &name, format)?, &name, Lists::Append, report)?;
         let secrets = match (key, token) {
-            (true, true) => "the gossip key (encrypt) and the token of a service or check",
+            (true, true) => "the gossip key (encrypt) and the token of a service, check or watch",
             (true, false) => "the gossip key (encrypt)",
-            (false, true) => "the token of a service or check",
+            (false, true) => "the token of a service, check or watch",
             (false, false) => return Ok(()),
         };
         expose(path, secrets, report);

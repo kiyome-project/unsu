@@ -796,9 +796,11 @@ fn a_readable_token_of_a_definition_is_exposed() {
     };
     let service = "service { name = \"a\", token = \"s3cret\" }";
     let check = "check { name = \"a\", ttl = \"1s\", token = \"s3cret\" }";
-    let token = "the token of a service or check";
+    let token = "the token of a service, check or watch";
     assert_eq!(exposed(service, 0o644), [line(token)]);
     assert_eq!(exposed(check, 0o644), [line(token)]);
+    let watch = "watches { type = \"nodes\", token = \"s3cret\" }";
+    assert_eq!(exposed(watch, 0o644), [line(token)]);
     assert_eq!(exposed(service, 0o600), [""; 0]);
     assert_eq!(exposed("service { name = \"a\" }", 0o644), [""; 0]);
     let sources = unsu_config::Sources {

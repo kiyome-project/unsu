@@ -25,7 +25,9 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{Notify, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
-use unsu_agent::{Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream};
+use unsu_agent::{
+    Cache, ClientNode, ClientOptions, Own, RedbStore, Upstream, Watches, check_watches,
+};
 use unsu_checks::{Places, Runner, Runs, SOCKETS, System, TlsFiles};
 use unsu_cli::flags::{FLAG_NOT_DEFINED, go_bool};
 use unsu_cli::io::printable;
@@ -33,7 +35,7 @@ use unsu_config::{
     Config, ConfigError, Flags, Format, Live, Loaded, RpcTls, Secret, Source, Sources, load,
 };
 use unsu_dns::{Dns, DnsServer};
-use unsu_http::{Api, HttpServer, Listener, Operate as _};
+use unsu_http::{Api, HttpServer, Itself, Listener, Operate as _};
 use unsu_server::{
     Bootstrap, Gossip, GossipOptions, GossipSockets, NodeOptions, ServerNode, StartError,
     start_warnings,
@@ -374,8 +376,13 @@ pub(crate) fn run(sources: Sources) -> ExitCode {
     ended.unwrap_or(ExitCode::FAILURE)
 }
 
-/// What runs the checks, once there is one.
-type RunnerSlot = Arc<OnceLock<Arc<Runner>>>;
+/// What starts programs, as soon as it is there.
+#[derive(Default)]
+pub(crate) struct Started {
+    checks: OnceLock<Arc<Runner>>,
+    watches: OnceLock<Watches>,
+}
+type Slot = Arc<Started>;
 
 fn run_dev_or_server(sources: Sources, log: &Log) -> anyhow::Result<ExitCode> {
     let rt = Runtime::new().context("cannot start the runtime")?;
@@ -394,13 +401,23 @@ fn run_dev_or_server(sources: Sources, log: &Log) -> anyhow::Result<ExitCode> {
         .transpose()
         .context("cannot create the temporary directory of -dev")?;
     let path = dev.as_ref().map(|d| d.path().to_owned());
-    let runner = RunnerSlot::default();
+    let runner = Slot::default();
     let code = until_end(&rt, serve(sources, path, signals, log.clone(), &runner));
-    if let Some(runner) = runner.get() {
-        // Here, as this is on every way out: the runtime is forgotten below, and nobody else would end the programs
-        // of checks (ruling M11-Q11).
-        rt.block_on(runner.stop());
-    }
+    // Here, as this is on every way out: the runtime is forgotten below, and nobody else would end the programs of
+    // checks and watches (ruling M11-Q11).
+    rt.block_on(async {
+        let checks = async {
+            if let Some(runner) = runner.checks.get() {
+                runner.stop().await;
+            }
+        };
+        let watches = async {
+            if let Some(watches) = runner.watches.get() {
+                watches.stop().await;
+            }
+        };
+        tokio::join!(checks, watches)
+    });
     if let Some(dir) = dev {
         remove(rt, dir).context("cannot remove the temporary directory of -dev")?;
     } else {
@@ -429,7 +446,7 @@ async fn serve(
     dev: Option<PathBuf>,
     mut signals: mpsc::Receiver<Signal>,
     log: Log,
-    runner: &RunnerSlot,
+    runner: &Slot,
 ) -> ExitCode {
     let runner = Arc::clone(runner);
     let (rt, is_dev) = (Handle::current(), dev.is_some());
@@ -466,12 +483,7 @@ async fn serve(
 
 /// Reads the config, begins the log and starts the agent; `None`, with the reason on stderr, when
 /// one of them fails.
-async fn start(
-    sources: Sources,
-    dev: Option<PathBuf>,
-    log: Log,
-    runner: &RunnerSlot,
-) -> Option<Agent> {
+async fn start(sources: Sources, dev: Option<PathBuf>, log: Log, runner: &Slot) -> Option<Agent> {
     let ready = configure(&sources, dev.clone()).and_then(|loaded| {
         let env = Env::system().map_err(|e| e.to_string())?;
         begin(&log, &loaded.config, &env)?;
@@ -844,12 +856,12 @@ pub(crate) fn checks_files(config: &Config) -> Result<TlsFiles, ConfigError> {
 }
 
 /// What runs the checks of an agent with `config`; `slot` has it, too.
-fn runs(config: &Config, slot: &RunnerSlot) -> anyhow::Result<Arc<Runner>> {
+fn runs(config: &Config, slot: &Slot) -> anyhow::Result<Arc<Runner>> {
     let runner = Runner::new(Arc::new(System::default()), checks_files(config)?);
     let runner = runner.context("tls.defaults, for checks")?;
     let runner = Arc::new(runner.output_max(config.check_output_max_size));
     runner.discard(config.discard_check_output);
-    Ok(Arc::clone(slot.get_or_init(|| runner)))
+    Ok(Arc::clone(slot.checks.get_or_init(|| runner)))
 }
 
 /// How many checks run at once: they get a quarter of the files that this process may open.
@@ -870,6 +882,7 @@ pub(crate) struct Agent {
     node: Node,
     /// Its services and checks.
     own: unsu_agent::Agent,
+    watches: Watches,
     cache: Cache,
     http: HttpServer,
     dns: DnsServer,
@@ -888,7 +901,7 @@ impl Agent {
     pub(crate) async fn start(
         loaded: Loaded,
         env: Env,
-        runner: &RunnerSlot,
+        runner: &Slot,
         log: Log,
         (sources, dev): (Sources, Option<PathBuf>),
     ) -> anyhow::Result<Self> {
@@ -898,13 +911,21 @@ impl Agent {
             warn!("cannot raise the soft limit of open files to the hard one: {e}");
         }
         let (config, definitions) = (Arc::new(loaded.config), loaded.definitions);
+        let watches = loaded.watches;
         let dir = config.data_dir.as_deref();
         // Before anything is written or a port is bound.
         let tls = unsu_config::https_tls(&config)?.map(Live::from);
         let checks = runs(&config, runner)?;
+        // Not with the certificate of the agent, which checks can have.
+        let sends = Runner::new(Arc::new(System::default()), TlsFiles::default());
+        let sends = sends.context("the CAs of the system, for watches")?;
         Dns::check(&config)?;
         // The start of the services says the warnings.
         unsu_agent::check_files(definitions.clone(), (&*config).into())?;
+        let (watches, warnings) = check_watches(watches).map_err(|e| anyhow!(e))?;
+        for warning in warnings {
+            warn!("{warning}");
+        }
         // Before the node ID is there, which tells the store that the agent has run before.
         let of = dir.ok_or(StartError::NoDataDir)?;
         let store =
@@ -975,6 +996,14 @@ impl Agent {
         let dns = Dns::new(node.upstream(), Arc::clone(&config), env.clone())?;
         let dns = dns.with_cache(cache.clone());
         let clock = Arc::clone(env.clock());
+        let api = api.with_own(own.clone()).with_cache(cache.clone());
+        let watches = Watches::start(
+            watches,
+            Arc::new(Itself::new(api.clone())),
+            Arc::new(sends),
+            env.clone(),
+        );
+        let watches = runner.watches.get_or_init(|| watches).clone();
         let process = Process::new(Reload {
             sources,
             dev,
@@ -990,7 +1019,6 @@ impl Agent {
             reader: Arc::new(Semaphore::new(1)),
         });
         let api = api.with_operate(Arc::new(process.clone()));
-        let api = api.with_own(own.clone()).with_cache(cache.clone());
         let http = HttpServer::start(plain.chain(secure).collect(), api);
         let dns = DnsServer::start(dns_udp, dns_tcp, dns);
         let measuring = tokio::spawn(measure(node.gossip(), clock));
@@ -998,6 +1026,7 @@ impl Agent {
             config,
             node,
             own,
+            watches,
             cache,
             http,
             dns,
@@ -1044,6 +1073,7 @@ impl Agent {
         // ruling: M5-Q15, M6-Q28: the API and DNS first, so that open requests get their answer.
         // The node ends no blocked read. The services before the node, which removes them if it leaves.
         let stop = async {
+            self.watches.stop().await;
             if asked {
                 // ruling: M13-Q9: the answer says that the pools are left.
                 self.own.shutdown().await;
@@ -1711,7 +1741,7 @@ mod tests {
             match Agent::start(
                 loaded,
                 Env::system().unwrap(),
-                &RunnerSlot::default(),
+                &Slot::default(),
                 Log::new(io::sink()).unwrap(),
                 (sources, dir),
             )

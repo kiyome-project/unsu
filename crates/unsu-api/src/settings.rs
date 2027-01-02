@@ -29,7 +29,9 @@ impl Secret {
         self.0.is_empty()
     }
 
-    pub(crate) fn expose(&self) -> &str {
+    /// The text, for who sends it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
         &self.0
     }
 }

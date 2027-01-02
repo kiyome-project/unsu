@@ -10,6 +10,7 @@ mod debug_config;
 mod decode;
 mod guard;
 mod operate;
+mod own;
 mod params;
 mod read;
 mod routes;
@@ -21,6 +22,7 @@ mod support;
 #[cfg(fuzzing)]
 pub use decode::fuzzing;
 pub use operate::{Feed, Operate, Refused};
+pub use own::Itself;
 pub use serve::{HttpServer, Listener};
 
 use std::net::SocketAddr;
@@ -270,6 +272,8 @@ impl ConnInfo {
 #[derive(Clone)]
 struct Front {
     config: Arc<Config>,
+    /// Only the agent itself asks here, so no fence for others counts (ruling M14-Q3).
+    is_own: bool,
     own_headers: Arc<HeaderMap>,
     routes: Router,
 }
@@ -277,8 +281,14 @@ struct Front {
 /// The routes over `api`. What is not in `routes::router()`, as the answer to an unknown path, is
 /// outside `allow_write_http_from` and `block_endpoints`.
 pub fn router(api: Api) -> Router {
+    let config = Arc::clone(&api.config);
+    front(api, config, false)
+}
+
+fn front(api: Api, config: Arc<Config>, is_own: bool) -> Router {
     let front = Front {
-        config: Arc::clone(&api.config),
+        config,
+        is_own,
         own_headers: Arc::new(conventions::own_headers(&api.config.http_config)),
         routes: routes::router()
             .fallback(conventions::unknown_path)
@@ -295,8 +305,12 @@ async fn answer(State(front): State<Front>, mut request: Request) -> Response {
     if let Err(refusal) = checked {
         return refusal;
     }
-    let mut answer = if let Err(refusal) = guard::check(&front.config, &front.own_headers, &request)
-    {
+    let guarded = if front.is_own {
+        Ok(())
+    } else {
+        guard::check(&front.config, &front.own_headers, &request)
+    };
+    let mut answer = if let Err(refusal) = guarded {
         refusal
     } else {
         // For `conventions::admit`.

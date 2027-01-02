@@ -365,6 +365,7 @@ mod tests {
             "services",
             "check",
             "checks",
+            "watches",
             "raft_protocol",
             "disable_coordinates",
         ];

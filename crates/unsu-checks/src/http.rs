@@ -10,8 +10,9 @@ use http_body_util::Full;
 use hyper::body::{Body as _, Incoming};
 use hyper::client::conn::http1::{Builder, Connection};
 use hyper::header::{
-    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH, HOST,
-    HeaderMap, HeaderName, HeaderValue, LOCATION, REFERER, TRANSFER_ENCODING, USER_AGENT,
+    ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH,
+    CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue, LOCATION, REFERER, TRANSFER_ENCODING,
+    USER_AGENT,
 };
 use hyper::http::uri::PathAndQuery;
 use hyper::{Method, Request, Response, StatusCode, Uri};
@@ -215,6 +216,8 @@ impl Ask<'_> {
                     method = Method::GET;
                 }
                 body = Bytes::new();
+                // `events.md` §3.3: what it says is gone with the body.
+                headers.remove(CONTENT_TYPE);
             }
             (url, target) = (joined, next_target);
         }

@@ -8,7 +8,7 @@ use kiyome_gotypes::duration::format_go;
 use serde_json::{Value, json};
 
 use crate::tree::{Map, Node};
-use crate::{Config, Definition, Dns, Flags, InFile, Source, Sources, config, merged};
+use crate::{Config, Definition, Dns, Flags, InFile, Source, Sources, WatchInFile, config, merged};
 
 /// Recorded fields that say nothing about the file which another field does not say.
 const NOT_READ: [&str; 9] = [
@@ -302,7 +302,7 @@ fn load_all(sources: Vec<Source>) -> Result<BTreeMap<String, Value>, String> {
     Ok(fields(
         &config.map_err(|e| e.to_string())?,
         &tree,
-        &report.definitions,
+        (&report.definitions, &report.watches),
     ))
 }
 
@@ -389,7 +389,11 @@ fn whole(v: Value) -> Value {
 
 /// The recorded fields that unsu can name, from the config and the checked tree.
 #[allow(clippy::too_many_lines)]
-fn fields(c: &Config, tree: &Map, definitions: &[InFile]) -> BTreeMap<String, Value> {
+fn fields(
+    c: &Config,
+    tree: &Map,
+    (definitions, watches): (&[InFile], &[WatchInFile]),
+) -> BTreeMap<String, Value> {
     let mut f = BTreeMap::new();
     let mut set = |name: &str, v: Value| f.insert(name.to_owned(), v);
     set("Datacenter", json!(c.datacenter));
@@ -538,8 +542,8 @@ fn fields(c: &Config, tree: &Map, definitions: &[InFile]) -> BTreeMap<String, Va
         });
         set("Telemetry.AllowedPrefixes", allowed.collect());
     }
-    if let Some(Node::List(l)) = tree.get("watches") {
-        set("Watches", l.iter().map(|_| json!({})).collect());
+    if !watches.is_empty() {
+        set("Watches", watches.iter().map(|_| json!({})).collect());
     }
     let (mut services, mut checks) = (Vec::new(), Vec::new());
     for d in definitions {
