@@ -39,7 +39,7 @@ unsu has no ACLs yet (they come in Phase 3 of the [roadmap](spec/11-roadmap.md))
 
 | Port | By default open to | What they can do |
 |---|---|---|
-| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, **with checks let the agent connect to any host and port that it reaches, and read the answers** (see "The services and checks of an agent"), and change coordinates; run transactions over all of these but sessions and coordinates; create, renew and destroy sessions, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, **let this agent leave its cluster and end (`/v1/agent/leave`), or join another one**, take failed members for gone, read its log as it is written, move the leadership, change autopilot's configuration and the feature gates of Consul agents; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
+| 8500, HTTP API | this machine | read all data: catalog, health checks, KV, sessions, coordinates; read the agent's configuration, the gossip members and facts about the machine (below); write and delete KV data; register and remove nodes, services and checks, **with checks let the agent connect to any host and port that it reaches, and read the answers** (see "The services and checks of an agent"), and change coordinates; run transactions over all of these but sessions and fire events, **which with the KV store is a shell on every agent that allows `exec`** (see "Who can make an agent run something"); create, renew and destroy sessions, also those of others, also those of others, which frees or deletes the keys they lock; create, change, delete and run prepared queries, and read the tokens stored in them; remove a server from the Raft configuration, **let this agent leave its cluster and end (`/v1/agent/leave`), or join another one**, take failed members for gone, read its log as it is written, move the leadership, change autopilot's configuration and the feature gates of Consul agents; **take a snapshot of all data, with the private key of a Connect CA in it, and replace all data by restoring one** |
 | HTTPS API | nobody, it is off | the same |
 | 8600, DNS over UDP and TCP | this machine | look up nodes, services and their addresses, run prepared queries by name, and read the metadata of nodes; with `recursors`, look up any other name too. On any other address it can also be used against third parties, see "DNS" below |
 | 8300, server RPC, on servers only | every host that reaches the machine | read and change all data, and take or restore a snapshot, with the private key of a Connect CA in it |
@@ -61,6 +61,16 @@ What to do:
 
 - Leave the API on 127.0.0.1, or put it behind a firewall, or use HTTPS with client certificates and turn plain HTTP off (below).
 - For port 8300 set `verify_incoming` and `verify_server_hostname` in `tls.internal_rpc`, and set `encrypt` for gossip. Then only a holder of a server certificate can speak Raft or forward calls as a server. The certificate of a client agent still allows everything that an operator can ask a server for, such as a leadership transfer, `remove-peer` or a restore, as there are no ACLs yet.
+
+### Who can make an agent run something
+
+| Way | Who | What keeps others out |
+|---|---|---|
+| `exec` | **whoever may write to the KV store of the datacenter**, over the HTTP port of *any* agent or port 8300 of a server: any program, as the user of the agent, on every agent with `disable_remote_exec = false` | it is off by default; `allow_write_http_from` on **all** agents, not only on those that allow `exec`; `verify_incoming` on the servers |
+| the handler of a watch | nobody chooses the program, which is in the config file alone. But whoever changes what is watched decides when it runs and what it gets | the program must take its standard input as data |
+| a script check | whoever may register checks, if the config allows scripts for them | see "Scripts" |
+
+Until there are ACLs, `exec` belongs in test clusters. An agent that allows it while everybody may write over its HTTP port logs a warning at the start.
 
 ### What the agent tells about itself
 
@@ -290,9 +300,9 @@ On `0.0.0.0` or `::` too, an answer over UDP comes from the address that was ask
 
 | Command | State |
 |---|---|
-| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `keyring`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
+| `agent`, `members`, `info`, `join`, `leave`, `force-leave`, `monitor`, `debug`, `keygen`, `keyring`, `maint`, `rtt`, `catalog datacenters`, `catalog nodes`, `catalog services`, `kv`, `lock`, `operator autopilot`, `operator feature`, `operator raft`, `operator usage`, `event`, `exec`, `watch`, `snapshot save`, `snapshot restore`, `snapshot inspect`, `snapshot decode`, `validate`, `version` | work |
 | `services register`, `services deregister` | work with every agent. A service goes to the agent that is asked |
-| all other commands of Consul, such as `acl` or `watch` | not there yet: they end with exit code 1 and what they wait for, as in `unsu acl is not supported yet: it needs ...`. Use the HTTP API |
+| all other commands of Consul, such as `acl` or `tls` | not there yet: they end with exit code 1 and what they wait for, as in `unsu acl is not supported yet: it needs ...`. Use the HTTP API |
 
 ### Address, TLS and token
 
@@ -465,13 +475,51 @@ No key is in an error text or in the log.
 
 **The exit code is 0 even if the command failed, or if the lock was lost.** In a script use `-child-exit-code`: then a command that failed, or that the loss ended by a signal, is 2. It is 1 if there was no lock (as after `-timeout`), if the lock could not be given back, or if the command could not be ended or asked at the terminal without `-pass-stdin`. A signal during the wait is 0 too, though the command never ran. So let the command itself write down that it is done if that matters.
 
+### Events
+
+`unsu event -name=deploy v42` sends an event with at most 512 bytes, name and payload together, to the agents of the datacenter. Each of them lists the last 256 (`/v1/event/list`, `unsu event` has no list of its own).
+
+- **An event can be lost**, in Consul as in unsu: of 40 events at the same moment one node missed up to 5. What must arrive belongs in the KV store.
+- An agent that starts or joins lists no events from before.
+- `-service` is compared with the **ID** of a service, not with its name. `-node`, `-service` and `-tag` are regular expressions as Consul reads them. A pattern that unsu cannot read in the same way is refused, and never means something else. `\p` and `(?i)` can differ for letters that Unicode added in the last years.
+- A node on which the filters of one event search for more than 250 ms, or where an ID or a tag has more than 16 KiB, does not take part and logs so. In doubt a node does not take part.
+
+### Watches
+
+The agent runs the `watches` of its config, at most 256, and `unsu watch` runs one from the command line. When something has changed, the handler is called: a program gets the new state as JSON on standard input and the index in `CONSUL_INDEX`, an `http` handler gets it as a `POST`.
+
+- **Standard input is data, never a command.** Whoever may write a key, a service or an event chooses what stands there: do not pass it on to a shell.
+- A handler may run for 1 hour, then it is ended. After a minute the log names the watch that still runs. At most 16 programs run at once.
+- After an outage of the servers a handler runs only if the state is another one than at its last run.
+- The handler of an `event` watch gets all events that the agent still knows when the watch begins, so at each start of the agent and when the watch is new after a reload; then only those since its last run.
+- A wrong `-filter` shows as an error on standard error that comes again and again, as with Consul: the answer is the same as that of an outage.
+- `http` handlers use the CAs of the system and never the certificate of the agent, even with `enable_agent_tls_for_checks`. They send an `Accept` header, which those of Consul do not.
+- `connect_roots` and `connect_leaf` come with Connect. `unsu watch -type=agent_service` is refused.
+
+### Commands on many nodes
+
+`unsu exec uptime` runs a command on every agent that allows it and shows the output. Read "Who can make an agent run something" first.
+
+- **`exec` is off.** An agent runs commands only with `disable_remote_exec = false` in its config, and a reload does not change that.
+- **Everybody who may read the KV store can read the command and its output** while it runs: no place for a secret. The log of the agent has the session, who asked if that is known, the times and the exit code, but never the command.
+- An agent runs 4 commands at once; the fifth gets the exit code 255 with the reason as its output.
+- Of the output the first 1 MiB of each node is kept; the command itself goes on to its end. After 24 hours it is ended.
+- **A command ends with its session:** when `unsu exec` ends, at SIGINT, or when the agent has had no answer from a server for 10 minutes. Agents of Consul let it run to its end. To let something run on, detach it: `setsid nohup COMMAND >/dev/null 2>&1 &`.
+- What a command leaves in the background runs on after it ended, and SIGINT does not reach it.
+- A command that is silent writes a key each `-wait`, and each of them is a Raft entry: give `-wait=10s` or more for hours. Less than 100 ms is refused.
+- A script on standard input has at most 390 KB. Without `#!` `/bin/sh` runs it.
+- On a terminal control characters in the output are shown as escapes, but for tab and line feed. `| cat` shows the output as it is, with its colours.
+- While a pager holds up the output, `unsu exec` hears SIGINT only once the pager reads on or ends.
+- `-stale` has no effect.
+- **If no node took part the exit code is 0**, as with Consul, and a line on standard error says so.
+
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | done. `catalog nodes` and `catalog services` without a match too, with a line on standard error |
 | 1 | an error, with its text on standard error; also a missing or unknown word after `catalog`, `kv`, `operator`, `services` or `snapshot` |
-| 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing. Or the command of `lock -child-exit-code` failed |
+| 2 | `members` has no member to show, for instance with `-status=failed`. It prints nothing. Or the command of `lock -child-exit-code` failed, or that of `exec` on a node, or it did not end there |
 | 127 | no command, or an unknown one |
 | 141 | whoever read the output had gone before all of it was written, as `head` can be in a pipe |
 
@@ -672,6 +720,7 @@ The job `compat-snapshot` tests this for every change of unsu, with one server o
 - **What a restore may contain:** `limits.restore_max_bytes`, 1 GiB by default and at most 64 GiB, holds for the unpacked snapshot and for what its state takes in memory, as unsu counts it before it stores anything. That is more than the unpacked size where the objects are small: the 600 000 checks above are 371 MiB unpacked and count as 880 MiB, so some 700 000 such checks fit into the default. **Set it higher on every server before you need it if your state is larger**, or your own backup is refused with a text that names the key. **But not higher than a third of the memory of your smallest server:** the leader asks only its keys, not how much memory the others have. Above that, whoever may send a snapshot can stop the cluster until all servers have more memory, see "A restore that needs more memory than there is". Three limits stay whatever the key says: 16 GiB for the unpacked snapshot, 4 GiB for the upload and `limits.restore_max_elements`. The text of the first two names `limits.restore_max_bytes` as well, but a higher value does not help there. Only the server that leads asks these keys: once it has sent the restore to the others, none of them refuses it for its own. `limits.restore_max_elements`, 67 108 864 by default and at most 268 435 456, limits the work; a small check has some 62 elements. The count is not exact: at the defaults a crafted snapshot of 68 KiB, one service with 36 million tags, took a server to 2.0 GiB, and to 4 GiB when it was sent again. After twelve in a row it was still 4 GiB. **An `Index` above 2^62 in the snapshot is refused**, unless the cluster itself is there already, so its own backups always fit into it. **A new cluster refuses them, though a save still answers 200:** this happens once somebody has restored a snapshot with an index close to 2^62. You notice it by an `X-Consul-Index` above 4 * 10^18, on any list such as `/v1/catalog/nodes`. For such a cluster copy the data itself to a new one, not the snapshot. Refused too are more than 240 lists, maps and objects inside each other, as in a registration.
 - **Disk:** the log, `raft/raft.redb` in the data directory, keeps the last writes whole and can reach 4 GiB after some 6000 writes of 512 KiB. Restores do not add up in it: it keeps a restore only until the snapshot after it is written. The next restore waits for that snapshot, for 60 s at most, so the log has one or two restores at a time as long as a snapshot is written in less than that. With a slower one it can have more. The file seldom shrinks, but uses the space again: with a snapshot of 57 MiB restored 40 times without a pause it had at most 127 MiB, and the data directory at most 259 MiB, some four and a half times the snapshot. A server that is slower than the leader can have more restores in its log for a while: of three servers, restored 20 times without a pause, one that was not the leader reached 323 MiB. **Keep six times the size of your compressed snapshot free on every server.** If that snapshot cannot be written, as on a full disk, the log keeps that restore and those after it until a later one is. A full disk stops Raft on that server, and one that stands still ends writes in `No cluster leader`.
 - **Blocking queries on data that changes all the time** (`?index=`) answer the first change at once. After that they may take up to a second to notice the next one, if the list is long or the filter slow.
+- **Events, watches and `exec`, measured** in the release build with one worker thread, a server alone on a machine with 14 cores and little other work: 256 `event` watches with a program each, 500 events a second for a minute, and 4 commands at once with 1 MiB of output each. All 30 000 events were taken, no command lost output, and a TTL check that was passed meanwhile was answered in 1.5 ms at the 99th percentile. The agent took 33 MiB before and 87 MiB after three such minutes. It keeps that memory for the next load: after up to 600 000 events as fast as they went it stayed at some 117 MiB. A cluster under this load was not measured.
 - **A raw `#` in a URL is refused** with a 400. Send `%23`. A `#` ends the path of a URL, so `config#1` would name the key `config`. Many clients, `curl` among them, cut the URL there themselves, and unsu cannot notice that.
 
 ## A leader without its quorum
@@ -829,9 +878,10 @@ The directory of `log_file` should belong to the user of the agent alone: who el
 
 `unsu reload`, `PUT /v1/agent/reload` and SIGHUP read the config files again, with the flags of the start, which still win. **All of it comes into effect or nothing:** if the agent would not start with the new files, the answer is a 500 that says why, and nothing has changed. Consul carries out a part in some of these cases, and takes a bad `log_level` or an empty `data_dir` with a 200. After a SIGHUP only the log says what came of it.
 
-- **These change at once:** services and checks, `log_level`, `node_meta`, `dns_config`, `recursors`, `limits.http_max_conns_per_client`, `discard_check_output`, `verify_incoming`, and the certificates, keys and CAs of `tls`, also if only the files behind the same paths are new.
+- **These change at once:** services and checks, `watches`, `log_level`, `node_meta`, `dns_config`, `recursors`, `limits.http_max_conns_per_client`, `discard_check_output`, `verify_incoming`, and the certificates, keys and CAs of `tls`, also if only the files behind the same paths are new.
 - **All else needs a restart.** The log names the keys that differ, `these settings need a restart: ...`, and `/v1/agent/self` shows what is in effect. Scripts are among them: a reload never allows them.
 - **A service or a check that is as before is not touched**: a TTL goes on from its last beat, and a check with an interval keeps its turn. One that has changed keeps its status until its next result. What was registered over the API stays.
+- **A watch that is as before goes on, and its handler does not run.** The handler of one that is gone or has changed is ended, and new watches wait for that, 10 seconds at most.
 - **Connections that are there keep their certificate and their rights**, whatever the new CA says. After a CA or a key has leaked, restart the agents, which closes them.
 - The files have 10 seconds to be read, then the reload fails: a dead network drive does not stop the agent.
 - If a check that has changed is `critical`, the time of its `deregister_critical_service_after` begins again.
