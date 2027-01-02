@@ -12,6 +12,7 @@ use crate::catalog;
 use crate::child::Guard;
 use crate::debug::Debug;
 use crate::decode::Decode;
+use crate::event::Event;
 use crate::feature;
 use crate::flags::{flag_error_text, flags_first, go_flags, value_flags};
 use crate::global::Env;
@@ -31,6 +32,7 @@ use crate::table::columns;
 use crate::usage::Instances;
 use crate::validate::Validate;
 use crate::version::Version;
+use crate::watch::Watch;
 
 /// A command, with its flags and arguments as its fields. The tree replaces a comment on the struct in
 /// the help: `#[command(after_help = …)]` holds what is to stand there beside the line of the tree. All arguments are one `Vec<OsString>`: they
@@ -102,7 +104,11 @@ const TREE: &[Entry] = &[
         "Collect what helps to find a fault of an agent, as one file",
         leaf::<Debug>(),
     ),
-    waits("event", CLIENTS),
+    (
+        "event",
+        "Send an event to the agents of a datacenter",
+        leaf::<Event>(),
+    ),
     waits("exec", CLIENTS),
     (
         "force-leave",
@@ -306,7 +312,11 @@ const TREE: &[Entry] = &[
         "Print the unsu and Consul compatibility versions",
         leaf::<Version>(),
     ),
-    waits("watch", CLIENTS),
+    (
+        "watch",
+        "Show a part of the cluster, or run a command at each change of it",
+        leaf::<Watch>(),
+    ),
 ];
 
 /// Runs the command line `args`, without the name of the program. `None` for `agent` and

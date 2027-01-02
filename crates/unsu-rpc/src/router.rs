@@ -105,6 +105,8 @@ pub enum Method {
     OperatorUsage,
     /// `Internal.KeyringOperation` (`agent-operations.md` §8.2).
     InternalKeyringOperation,
+    /// `Internal.EventFire` (`events.md` §2.5).
+    InternalEventFire,
     /// `Status.RaftStats` (`rpc.md` §9.19), the servers' health poll.
     StatusRaftStats,
     /// `Unsu.Elect`, unsu's own (ruling M8-Q7): the leader hands over to this server. Not in
@@ -127,7 +129,7 @@ pub enum Class {
 impl Method {
     /// Every method of Consul that unsu serves, in `rpc.md` §5.1 order, then `Status.RaftStats`
     /// (§9.19).
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::StatusLeader,
         Self::StatusPeers,
         Self::CatalogRegister,
@@ -173,6 +175,7 @@ impl Method {
         Self::OperatorFeatureGateSet,
         Self::OperatorUsage,
         Self::InternalKeyringOperation,
+        Self::InternalEventFire,
         Self::StatusRaftStats,
     ];
 
@@ -225,6 +228,7 @@ impl Method {
             Self::OperatorFeatureGateSet => "Operator.FeatureGateSet",
             Self::OperatorUsage => "Operator.Usage",
             Self::InternalKeyringOperation => "Internal.KeyringOperation",
+            Self::InternalEventFire => "Internal.EventFire",
             Self::StatusRaftStats => "Status.RaftStats",
             Self::UnsuElect => "Unsu.Elect",
         }
@@ -234,8 +238,10 @@ impl Method {
     #[must_use]
     pub fn class(self) -> Class {
         match self {
-            // ruling: M4c-Q96, Q131: both `ListDatacenters` too; M4d-Q52: `Status.RaftStats`.
+            // ruling: M4c-Q96, Q131: both `ListDatacenters` too; M4d-Q52: `Status.RaftStats`; events.md
+            // §2.5: `Internal.EventFire`, which a follower does not pass on.
             Self::StatusLeader
+            | Self::InternalEventFire
             | Self::StatusPeers
             | Self::StatusRaftStats
             | Self::UnsuElect

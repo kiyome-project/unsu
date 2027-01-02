@@ -55,7 +55,7 @@ pub(super) fn router() -> Router<Api> {
 }
 
 /// The services and checks of this agent.
-fn services(api: &Api) -> Result<&Agent, Response> {
+pub(super) fn services(api: &Api) -> Result<&Agent, Response> {
     // unsu text
     let none = || failed("unsu: this API has no agent of its own".to_owned());
     api.own.as_ref().ok_or_else(none)
@@ -93,7 +93,7 @@ async fn by_id<T: DeserializeOwned + Serialize, I: Iterator<Item = T>>(
     Ok(json(kept, charge))
 }
 
-fn failed(problem: String) -> Response {
+pub(super) fn failed(problem: String) -> Response {
     text(StatusCode::INTERNAL_SERVER_ERROR, problem)
 }
 

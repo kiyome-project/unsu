@@ -16,6 +16,10 @@ workspace = true
 hyper.workspace = true
 # `NO_PROXY`
 hyper-util = { workspace = true, features = ["client-proxy"] }
+# the syntax of a watch's filter
+kiyome-bexpr.workspace = true
+# the chance in the waits of a watch
+kiyome-core.workspace = true
 kiyome-gotypes.workspace = true
 percent-encoding.workspace = true
 reqwest.workspace = true

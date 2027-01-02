@@ -14,6 +14,8 @@ clap.workspace = true
 flate2.workspace = true
 # `snapshot inspect -kvdetails` reads the key of a record
 kiyome-codec.workspace = true
+# the clock and the chance of `watch`
+kiyome-core.workspace = true
 # `kv import` reads JSON with the errors of Go
 kiyome-http.workspace = true
 # `snapshot` looks into an archive before it is kept or sent
@@ -32,6 +34,8 @@ tokio-util.workspace = true
 unsu-agent.workspace = true
 unsu-api.workspace = true
 unsu-config.workspace = true
+# `event` reads the patterns as the agents do
+unsu-state.workspace = true
 unsu-structs.workspace = true
 
 [dev-dependencies]

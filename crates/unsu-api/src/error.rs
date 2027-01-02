@@ -162,6 +162,23 @@ pub fn printable(text: &str) -> String {
     parts.collect()
 }
 
+/// `json` with the escapes of Go for what HTML or JavaScript would read. These stand in strings only.
+#[must_use]
+pub fn go_escapes(mut json: String) -> String {
+    for (c, escaped) in [
+        ('<', "\\u003c"),
+        ('>', "\\u003e"),
+        ('&', "\\u0026"),
+        ('\u{2028}', "\\u2028"),
+        ('\u{2029}', "\\u2029"),
+    ] {
+        if json.contains(c) {
+            json = json.replace(c, escaped);
+        }
+    }
+    json
+}
+
 /// `e` and its causes. An `io::Error` hides the error that it wraps.
 fn causes<'a>(e: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'static)> {
     let (mut all, mut next) = (Vec::new(), Some(e));

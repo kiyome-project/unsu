@@ -397,6 +397,7 @@ fn every_method_name_parses_back() {
             "Operator.FeatureGateSet",
             "Operator.Usage",
             "Internal.KeyringOperation",
+            "Internal.EventFire",
             "Status.RaftStats",
         ]
     );
@@ -458,6 +459,8 @@ fn method_classes_follow_section_9_4() {
         (OperatorFeatureGateSet, Class::Write),
         (OperatorUsage, Class::Read),
         (InternalKeyringOperation, Class::Status),
+        // events.md §2.5: any server answers.
+        (InternalEventFire, Class::Status),
         // ruling: M4d-Q52: answered by any server, never forwarded.
         (StatusRaftStats, Class::Status),
     ];
@@ -686,6 +689,7 @@ async fn nil_body_is_the_default_request() {
         Request::OperatorFeatureGateSet(Box::default()),
         Request::OperatorUsage(Box::default()),
         Request::InternalKeyringOperation(Keyring::default()),
+        Request::InternalEventFire(Box::default()),
         Request::StatusRaftStats,
     ];
     let (_client, mut s, stub) = recorded().await;

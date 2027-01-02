@@ -3189,6 +3189,7 @@ dependencies = [
  "nix",
  "predicates",
  "rcgen",
+ "regex",
  "rustls",
  "serde",
  "serde_json",
@@ -3237,6 +3238,7 @@ dependencies = [
  "proptest",
  "rcgen",
  "redb",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -3268,6 +3270,8 @@ version = "0.1.0"
 dependencies = [
  "hyper",
  "hyper-util",
+ "kiyome-bexpr",
+ "kiyome-core",
  "kiyome-gotypes",
  "percent-encoding",
  "rcgen",
@@ -3323,6 +3327,7 @@ dependencies = [
  "clap",
  "flate2",
  "kiyome-codec",
+ "kiyome-core",
  "kiyome-http",
  "kiyome-snapshot",
  "nix",
@@ -3338,6 +3343,7 @@ dependencies = [
  "unsu-agent",
  "unsu-api",
  "unsu-config",
+ "unsu-state",
  "unsu-structs",
 ]
 

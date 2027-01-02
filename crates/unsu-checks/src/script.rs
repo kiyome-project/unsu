@@ -6,30 +6,21 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use tokio::io::AsyncReadExt as _;
 use tokio::net::unix::pipe::Receiver;
-use tokio::process::{Child, Command};
-use tokio::runtime::Handle;
+use tokio::process::Child;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, timeout, timeout_at};
-use tracing::error;
 
-use crate::out::{Tail, captured, short, system, time, timed_out};
+use crate::out::{Tail, captured, short, time, timed_out};
+use crate::program::{END, Group, Place, command, failed, lost};
 use crate::{State, Status};
-
-/// How long a killed process may take to end: one that waits for a disk does not hear a signal.
-const END: Duration = Duration::from_millis(500);
 
 /// The most programs that are there at once, with those that hang at their start or their end (ruling M11-Q13).
 const PROGRAMS: usize = 64;
 
 /// How a program is started, with this for its output. It may block.
 type Spawn = dyn Fn(&[String], io::PipeWriter) -> io::Result<Child> + Send + Sync;
-
-/// The place of a program, free once its start has failed or it is reaped.
-type Place = Arc<OwnedSemaphorePermit>;
 
 /// Which check a program is of: its arguments and its timeout, as for Docker.
 type Key = (Vec<String>, Duration);
@@ -54,60 +45,7 @@ impl Default for Scripts {
 }
 
 fn spawn(args: &[String], output: io::PipeWriter) -> io::Result<Child> {
-    let (program, args) = args.split_first().ok_or(io::ErrorKind::InvalidInput)?;
-    // The writing end goes with the command: only the program holds it then.
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(output.try_clone()?)
-        .stderr(output)
-        .process_group(0)
-        .spawn()
-}
-
-/// A program that was started, and with it its process group, whose number is that of the program.
-///
-/// **That number can belong to nobody else as long as the program is not reaped**, and `child` is reaped in
-/// [`Group::end`] or after the drop, by tokio, which then has no `id` any more.
-struct Group {
-    /// There until the drop, with its place.
-    child: Option<(Child, Place)>,
-}
-
-impl Group {
-    /// SIGKILL for all in the group, if its program is not reaped.
-    fn kill(&mut self) {
-        if let Some((child, _)) = &mut self.child
-            && let Some(id) = child.id().and_then(|id| i32::try_from(id).ok())
-        {
-            // It fails if there is nobody left.
-            let _ = killpg(Pid::from_raw(id), Signal::SIGKILL);
-            // One that has moved into another group.
-            let _ = child.start_kill();
-        }
-    }
-
-    /// Waits for the end of the program.
-    async fn end(&mut self) -> Option<i32> {
-        self.child.as_mut()?.0.wait().await.ok()?.code()
-    }
-}
-
-impl Drop for Group {
-    /// Nobody would hold it to its timeout any more. It keeps its place until it is reaped, which one that
-    /// hangs in the kernel can be much later.
-    fn drop(&mut self) {
-        self.kill();
-        if let Some((mut child, place)) = self.child.take()
-            && child.id().is_some()
-            && let Ok(runtime) = Handle::try_current()
-        {
-            runtime.spawn(async move {
-                let _ = child.wait().await;
-                drop(place);
-            });
-        }
-    }
+    command(args, output)?.stdin(Stdio::null()).spawn()
 }
 
 /// A run and its program: if that is there after the run, it is noted.
@@ -262,30 +200,14 @@ impl Scripts {
                 return Ok(None);
             }
             let (reader, writer) = io::pipe()?;
-            let child = Some((spawn(&args, writer)?, place));
-            let group = Group { child };
+            let group = Group::new(spawn(&args, writer)?, Some(place));
             let reader = Receiver::from_owned_fd(OwnedFd::from(reader))?;
             Ok(Some((group, reader)))
         });
         match started.await {
             Ok(started) => started.map_err(|e| failed(&program, &e)),
-            Err(e) => {
-                // unsu texts. What a panic says is for the log, not for the catalog.
-                error!("the start of a program of a check was lost: {e}");
-                Err(format!("fork/exec {program}: the start was lost"))
-            }
+            Err(e) => Err(lost(&program, &e)),
         }
-    }
-}
-
-/// Why `program` did not start (`checks.md` §6.2).
-fn failed(program: &str, e: &io::Error) -> String {
-    let is_path = program.contains('/');
-    match e.kind() {
-        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied if !is_path => {
-            format!("exec: {program:?}: executable file not found in $PATH")
-        }
-        _ => format!("fork/exec {program}: {}", system(e)),
     }
 }
 

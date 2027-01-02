@@ -47,6 +47,7 @@ kiyome-xtask.workspace = true
 nix = { workspace = true, features = ["signal"] }
 predicates.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
+regex.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tokio-util.workspace = true

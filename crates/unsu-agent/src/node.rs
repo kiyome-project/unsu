@@ -169,7 +169,7 @@ impl<T: Transport> ClientNode<T> {
     /// The gossip pool as the agent's routes show it; it does not keep it alive.
     #[must_use]
     pub fn gossip(&self) -> Gossip {
-        Gossip::new(self.0.membership.lan(), None)
+        Gossip::new(&self.0.membership)
     }
 
     /// The servers that this agent asks, for [`ClientOptions::group`] of its next start (ruling

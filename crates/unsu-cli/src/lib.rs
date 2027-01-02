@@ -9,6 +9,7 @@ mod child;
 pub mod command;
 mod debug;
 mod decode;
+mod event;
 mod feature;
 pub mod flags;
 pub mod global;
@@ -28,6 +29,7 @@ pub mod table;
 mod usage;
 mod validate;
 mod version;
+mod watch;
 
 pub use command::run;
 pub use io::{Exit, Io};

@@ -8,11 +8,11 @@ use kiyome_rpc::{ErrorReply, Reply};
 use serde::{Deserialize, Serialize};
 use unsu_structs::{
     AutopilotSetConfigRequest, ChecksInStateRequest, CoordinateUpdateRequest, DCSpecificRequest,
-    DatacentersRequest, DeregisterRequest, FeatureGateGetRequest, FeatureGateSetRequest,
-    KVSRequest, KeyListRequest, KeyRequest, KeyringRequest, NodeSpecificRequest,
-    PreparedQueryExecuteRequest, PreparedQueryRequest, PreparedQuerySpecificRequest,
-    RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest, SessionRequest,
-    SessionSpecificRequest, TxnReadRequest, TxnRequest, UsageRequest,
+    DatacentersRequest, DeregisterRequest, EventFireRequest, FeatureGateGetRequest,
+    FeatureGateSetRequest, KVSRequest, KeyListRequest, KeyRequest, KeyringRequest,
+    NodeSpecificRequest, PreparedQueryExecuteRequest, PreparedQueryRequest,
+    PreparedQuerySpecificRequest, RaftRemovePeerRequest, RegisterRequest, ServiceSpecificRequest,
+    SessionRequest, SessionSpecificRequest, TxnReadRequest, TxnRequest, UsageRequest,
 };
 
 use crate::decode::decode_body;
@@ -204,6 +204,8 @@ pub enum Request {
     OperatorUsage(Box<UsageRequest>),
     /// `Internal.KeyringOperation`.
     InternalKeyringOperation(Keyring),
+    /// `Internal.EventFire`.
+    InternalEventFire(Box<EventFireRequest>),
 }
 
 /// The query options a read acts on (`rpc.md` §9.4, §9.5).
@@ -282,6 +284,7 @@ impl Request {
             Self::OperatorFeatureGateSet(_) => Method::OperatorFeatureGateSet,
             Self::OperatorUsage(_) => Method::OperatorUsage,
             Self::InternalKeyringOperation(_) => Method::InternalKeyringOperation,
+            Self::InternalEventFire(_) => Method::InternalEventFire,
         }
     }
 
@@ -332,6 +335,7 @@ impl Request {
             Self::OperatorFeatureGateGet(r) => &r.datacenter,
             Self::OperatorFeatureGateSet(r) => &r.datacenter,
             Self::InternalKeyringOperation(r) => &r.0.datacenter,
+            Self::InternalEventFire(r) => &r.datacenter,
             Self::PreparedQueryApply(r) => &r.datacenter,
             Self::PreparedQueryGet(r) => &r.datacenter,
             Self::PreparedQueryExecute(r) | Self::PreparedQueryExplain(r) => &r.datacenter,
@@ -399,6 +403,7 @@ impl Request {
             | Self::SessionRenew(_)
             | Self::TxnApply(_)
             | Self::CoordinateUpdate(_)
+            | Self::InternalEventFire(_)
             | Self::CoordinateListDatacenters(_)
             | Self::PreparedQueryApply(_)
             | Self::OperatorRaftRemovePeerById(_)
@@ -509,6 +514,7 @@ impl Request {
             Self::OperatorFeatureGateSet(r) => encode_reply(method, r),
             Self::OperatorUsage(r) => encode_reply(method, r),
             Self::InternalKeyringOperation(r) => encode_reply(method, &r.0),
+            Self::InternalEventFire(r) => encode_reply(method, r),
         }
     }
 }
@@ -576,6 +582,7 @@ pub fn decode_request(method: Method, body: &[u8]) -> Result<Request, ErrorReply
         Method::InternalKeyringOperation => {
             Request::InternalKeyringOperation(Keyring(decode_body(body)?))
         }
+        Method::InternalEventFire => Request::InternalEventFire(decode_body(body)?),
         Method::StatusRaftStats => {
             // rpc.md §9.19: any body is answered; it is still decoded under the body budget.
             decode_body::<serde::de::IgnoredAny>(body)?;

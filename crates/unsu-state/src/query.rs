@@ -14,11 +14,11 @@ use crate::watch::WatchKey;
 
 /// A UUID's length: the ID lookup of an update or delete rejects anything else.
 const ID_LEN: usize = 36;
-const MAX_REGEXP_LEN: usize = 4096;
+pub(crate) const MAX_REGEXP_LEN: usize = 4096;
 /// The compiled size of a `Regexp`, in bytes: as much as one of a filter has, but not the constant
 /// of `kiyome-bexpr`, whose next version could change it.
 const REGEXP_SIZE_LIMIT: usize = 68 << 10;
-const REGEXP_NEST_LIMIT: u32 = 250;
+pub(crate) const REGEXP_NEST_LIMIT: u32 = 250;
 const REGEXP_GROUPS_MAX: usize = 32;
 /// What a set that can be anything counts as, such as `\p{Any}`: the crate looks at each of its
 /// code points to find the other case, but skips those above the last letter quickly.
@@ -51,7 +51,7 @@ fn after_prefix<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
 // ruling: M4c-Q144, M5-Q69: the limits and their texts are unsu's. The search for the groups of a
 // match takes time by their number and by the size, so both have a limit; the build takes it by
 // the sets.
-fn compile_regexp(re: &str) -> Result<Regex, String> {
+pub(crate) fn compile_regexp(re: &str) -> Result<Regex, String> {
     if re.len() > MAX_REGEXP_LEN {
         return Err(format!("pattern longer than {MAX_REGEXP_LEN} bytes"));
     }
@@ -87,7 +87,7 @@ fn compile_regexp(re: &str) -> Result<Regex, String> {
 /// each `\p`, each pair of brackets, inner ones too, and each set operation. Single characters are
 /// not counted. Without `(?i)` the count is the same.
 #[derive(Default)]
-struct Folds {
+pub(crate) struct Folds {
     /// The size of each set that is open, the innermost last.
     sets: Vec<u32>,
     count: u32,

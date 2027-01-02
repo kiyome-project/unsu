@@ -17,7 +17,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use kiyome_core::{Clock, Rng};
@@ -252,8 +252,6 @@ const SAME: Duration = Duration::from_secs(1);
 /// What [`Server::may_join`] goes by.
 #[derive(Default)]
 pub(crate) struct Joining {
-    /// The LAN pool, once it runs. Weak: it must be the last to stop (ruling M4d-Q31).
-    lan: OnceLock<Weak<dyn Members>>,
     seen: Mutex<Seen>,
 }
 
@@ -369,11 +367,14 @@ impl Server {
         groups
     }
 
-    /// Makes `lan` the pool that [`Server::may_join`] looks at.
+    /// Makes `lan` the pool of this server.
     pub(crate) fn look_at(&self, lan: &Arc<dyn Members>) {
-        if let Some(joining) = &self.0.joining {
-            let _ = joining.lan.set(Arc::downgrade(lan));
-        }
+        let _ = self.0.lan.set(Arc::downgrade(lan));
+    }
+
+    /// The LAN pool, while it runs.
+    pub(crate) fn lan(&self) -> Option<Arc<dyn Members>> {
+        self.0.lan.get()?.upgrade()
     }
 
     /// Whether this server, which has no ID and is no voter, may serve a frame from `peer` that
@@ -385,8 +386,7 @@ impl Server {
         let Some(joining) = &self.0.joining else {
             return true;
         };
-        let lan = joining.lan.get().and_then(Weak::upgrade);
-        let members = lan.map(|lan| lan.members()).unwrap_or_default();
+        let members = self.lan().map(|lan| lan.members()).unwrap_or_default();
         let shown = shown(&members, &self.0.config.datacenter);
         let sender = theirs.map_or_else(|| UNSET.to_owned(), |id| group_hex(&id));
         let now = self.0.clock.monotonic();

@@ -31,11 +31,10 @@ struct Args {
 }
 
 /// `unsu WORD -h` for the commands of later phases (rulings M7-Q6 and Q36). Whoever builds one takes it out.
-const WAITING: [&str; 13] = [
+const WAITING: [&str; 11] = [
     "acl",
     "config",
     "connect",
-    "event",
     "exec",
     "intention",
     "login",
@@ -44,7 +43,6 @@ const WAITING: [&str; 13] = [
     "resource",
     "tls",
     "troubleshoot",
-    "watch",
 ];
 
 /// The help of unsu does not name these (ruling M7-Q7); `help` is that of clap.
@@ -666,22 +664,22 @@ mod tests {
     // req: CLI-001 (ruling M7-Q6)
     #[test]
     fn a_command_that_waits_says_so() {
-        let recorded = [KV, ("help-watch", "0", "Usage: consul watch\n", "")];
-        let text = "unsu watch is not supported yet: it needs client agents\n";
-        let (code, out) = compare(&recorded, &[KV, ("help-watch", "1", "", text)], "", "100");
+        let recorded = [KV, ("help-exec", "0", "Usage: consul exec\n", "")];
+        let text = "unsu exec is not supported yet: it needs client agents\n";
+        let (code, out) = compare(&recorded, &[KV, ("help-exec", "1", "", text)], "", "100");
         assert_eq!(
             (code, &*out),
             (0, "1 of 1 cases agree, 1 wait for later phases\n")
         );
         for got in [
-            ("help-watch", "0", "", text),
-            ("help-watch", "1", "x", text),
-            ("help-watch", "1", "", "unknown command: watch\n"),
-            ("help-watch", "0", "Usage: unsu watch\n", ""),
+            ("help-exec", "0", "", text),
+            ("help-exec", "1", "x", text),
+            ("help-exec", "1", "", "unknown command: exec\n"),
+            ("help-exec", "0", "Usage: unsu exec\n", ""),
         ] {
             let (code, out) = compare(&recorded, &[KV, got], "", "0");
             assert_eq!(code, 1);
-            assert!(out.starts_with("help-watch: it should wait"), "{out}");
+            assert!(out.starts_with("help-exec: it should wait"), "{out}");
         }
     }
 }

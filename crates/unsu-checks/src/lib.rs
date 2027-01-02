@@ -11,6 +11,7 @@ mod http;
 mod net;
 mod out;
 mod plan;
+mod program;
 mod run;
 mod script;
 mod state;
@@ -22,6 +23,7 @@ mod udp;
 pub use count::{Counter, Critical};
 pub use net::{DialError, Dialed, Net, SOCKETS, Stream, System, Tcp};
 pub use plan::{OUTPUT_MAX, Plan, Probe, Tls};
+pub use program::{Program, Start};
 #[cfg(any(test, feature = "test"))]
 pub use run::{Answer, End, Fixed, Ran};
 pub use run::{Place, Places, Runner, Runs};

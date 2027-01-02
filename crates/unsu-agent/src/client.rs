@@ -622,10 +622,12 @@ impl Client {
         let method = request.method();
         let (mut request, mut body) = request_body(request)?;
         let of_keyring = method == Method::InternalKeyringOperation;
-        // All but the list changes something too, so one server does it, and only once.
+        // All but the list changes something too, so one server does it, and only once. A second one
+        // would send an event once more.
         let changes_keys =
             matches!(&request, Request::InternalKeyringOperation(r) if r.0.operation != "list");
-        let write = method.class() == Class::Write || changes_keys;
+        let write =
+            method.class() == Class::Write || changes_keys || method == Method::InternalEventFire;
         let mut blocking = request.read_options().filter(|o| o.min_query_index > 0);
         // When the wait of a blocking read ends.
         let ends = blocking.map(|o| Instant::now() + least_wait(o.max_query_time));
@@ -1040,7 +1042,12 @@ mod tests {
                 _ => String::new(),
             };
             self.1.note(format!("{} {method}{home}{index}", self.0));
-            let changes = ["KVS.Apply", "Internal.KeyringOperation"].contains(&&*method);
+            let changes = [
+                "KVS.Apply",
+                "Internal.KeyringOperation",
+                "Internal.EventFire",
+            ]
+            .contains(&&*method);
             if self.0 == "a" && (changes || !index.is_empty()) {
                 std::future::pending::<()>().await;
             }
@@ -1209,6 +1216,21 @@ mod tests {
         assert_eq!(start.elapsed(), client.hold() * 2 + KEYRING);
         sleep(SOON).await;
         assert_eq!(net.took(), ["a Internal.KeyringOperation", "a closed"]);
+    }
+
+    // req: EVT-001 (ruling M14-Q15): a second server would send it again.
+    #[tokio::test(start_paused = true)]
+    async fn an_event_is_sent_once() {
+        let (client, net, servers) = client();
+        let fire = Request::InternalEventFire(Box::default());
+        let call = tokio::spawn(async move { client.call(fire).await.map(drop) });
+        sleep(SOON).await;
+        // The one that has it goes, and another one is there.
+        servers.set(vec!["b".to_owned()], None, &SeededRng::new(1));
+        let lost = call.await.unwrap().unwrap_err();
+        assert!(lost.ends_with(MAYBE_DONE), "{lost}");
+        sleep(SOON).await;
+        assert_eq!(net.took(), ["a Internal.EventFire", "a closed"]);
     }
 
     // req: SEC-002

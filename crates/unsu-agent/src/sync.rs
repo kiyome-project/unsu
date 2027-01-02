@@ -20,17 +20,20 @@ use unsu_config::{Config, Live};
 use unsu_rpc::{NO_COMMIT, NO_LEADER, NO_SERVERS, Request};
 use unsu_server::{Gossip, REQUEST_TOO_LARGE, SHUTDOWN_GRACE, Server, TOO_MANY_VALUES, wait_time};
 use unsu_state::fold;
-use unsu_structs::go::duration::format_go_signed;
-use unsu_structs::{DeregisterRequest, HealthCheck, NodeSpecificRequest, RegisterRequest};
+use unsu_structs::go::{self, duration::format_go_signed};
+use unsu_structs::{
+    DeregisterRequest, EventFireRequest, HealthCheck, NodeSpecificRequest, RegisterRequest,
+};
 
 use self::nodes::Nodes;
+use crate::events::{Event, Events, encode};
 use crate::files;
 use crate::local::{OutputMax, Reaped};
 use crate::plan::{Op, Own, Remote, Unread, plan};
 use crate::sched::{Ended, RESULTS, Scheduler};
 use crate::store::{ChangeError, Store, StoreError, Unstored, change};
 use crate::{
-    Change, Check, Definition, InFile, Local, Now, Refusal, Scripts, Source, Target, Upstream,
+    Change, Check, Definition, InFile, List, Local, Now, Refusal, Scripts, Source, Target, Upstream,
 };
 
 /// The least time from one full sync to the next, and with few members the most on top (`agent.md`
@@ -106,6 +109,7 @@ struct Inner {
     state: Mutex<State>,
     /// `state.local`, for those that only look.
     seen: watch::Sender<Local>,
+    events: Events,
     /// The catalog lacks something.
     due: Notify,
     /// The states of the checks are others, or are to be stored.
@@ -194,6 +198,7 @@ impl Agent {
                 refused: BTreeMap::new(),
                 ended: false,
             }),
+            events: Events::default(),
             due: Notify::new(),
             kept: Notify::new(),
             work: Supervisor::new("agent"),
@@ -202,6 +207,14 @@ impl Agent {
         let (keeps, syncs, takes) = (agent.clone(), agent.clone(), agent.clone());
         let reaps = agent.clone();
         let work = &agent.0.work;
+        if let Some(pool) = agent.0.gossip.events() {
+            let of = agent.clone();
+            drop(work.spawn(|stop| async move {
+                let node = &of.0.cfg.node_name;
+                let all = of.0.events.follow(pool, node, || of.local());
+                stop.run_until_cancelled(all).await;
+            }));
+        }
         drop(work.spawn(|stop| async move {
             stop.run_until_cancelled(keeps.keep()).await;
         }));
@@ -354,6 +367,46 @@ impl Agent {
         };
         // The time is over.
         drop(timeout(wait_time(wait, &**self.0.env.rng()), changed).await);
+    }
+
+    /// The events of users that were for this agent.
+    #[must_use]
+    pub fn events(&self) -> &Events {
+        &self.0.events
+    }
+
+    /// As [`Events::changed`] for `wait` nanoseconds, as in a blocking read.
+    pub async fn events_from(&self, name: Option<&str>, index: u64, wait: i64) -> Arc<List> {
+        let wait = wait_time(wait, &**self.0.env.rng());
+        self.0.events.changed(name, index, wait).await
+    }
+
+    /// Sends `event`, which gets its ID here, to the agents of the datacenter `dc`, or of this one if it
+    /// is empty. Its filters are not looked at.
+    ///
+    /// # Errors
+    /// The error text of a server, or that the payload is too long.
+    pub async fn fire(
+        &self,
+        event: &mut Event,
+        dc: &str,
+        token: &str,
+        client: SocketAddr,
+    ) -> Result<(), String> {
+        event.id = self.0.env.ids().generate();
+        event.version = 1;
+        let (_, payload) = encode(event).map_err(|e| e.to_string())?;
+        let own = &self.0.cfg.datacenter;
+        // events.md §2.5
+        let request = Request::InternalEventFire(Box::new(EventFireRequest {
+            datacenter: if dc.is_empty() { own } else { dc }.to_owned(),
+            name: event.name.clone(),
+            payload: Some(go::Bytes(payload)),
+            allow_stale: true,
+            token: token.to_owned(),
+            ..EventFireRequest::default()
+        }));
+        self.0.upstream.call(request, client).await.map(drop)
     }
 
     /// The group `agent` of `Stats` in `/v1/agent/self` (`http-api.md` §7.6).

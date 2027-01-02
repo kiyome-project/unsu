@@ -26,7 +26,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent::{Agent, BOUND, collect, command, ports, tcp_sockets, unsu, wait_until};
+use agent::{Agent, BOUND, collect, command, ports, runs, tcp_sockets, unsu, wait_until};
 use kiyome_rpc::{Pool, PoolConfig, Preamble, TokioNet};
 use nix::sys::resource::{Resource, getrlimit, setrlimit};
 use nix::sys::signal::Signal;
@@ -316,14 +316,6 @@ fn second_signal_ends_at_once() {
     assert!(took < AT_ONCE, "{took:?}");
     assert!(!log.contains("after a leave"), "{log}");
     assert_eq!(entries(tmp.path()).len(), 0);
-}
-
-/// Whether the process `pid` runs. One that has ended and that nobody has asked for yet does not.
-fn runs(pid: &str) -> bool {
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    // proc(5): the state comes after the name in brackets.
-    stat.rsplit_once(") ")
-        .is_some_and(|(_, s)| !s.starts_with('Z'))
 }
 
 // req: CHK-001, SEC-005 (ruling M11-Q11)
