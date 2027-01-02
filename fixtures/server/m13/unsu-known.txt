@@ -42,6 +42,7 @@ e2broken @ cannot be read @ code|Content-Type|body @ 500|text/plain.*|config: fa
 # Metrics
 e2metrics @ (Gauges|PrecisionGauges|Points|Counters|Samples)$ @ what @ .* @ .* @ Q14: four names, the rest is phase 5
 e2metrics @ Samples.* @ line @ .* @ .* @ Q14: four names, the rest is phase 5
+e2metrics @ c3 Counters( \(0\))?$ @ line @ .* @ .* @ Q14: the counter of RPC calls is there if one fell into the interval (not in each run)
 e2slow @ consul exec @ stderr @ none @ no node took part: exec is off on agents by default.* @ M14-Q10: unsu says why there is nothing
 e2slow @ metrics$ @ what @ .* @ .*memberlist.node.* @ Q14: four names, the rest is phase 5
 

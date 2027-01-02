@@ -28,6 +28,8 @@ f2job @ the same event twice . the command ran #2 @ times @ 1 @ 0 @ Q9: a sessio
 f2job @ the job: (null|\{\}) . output @ line @ there @ none @ Q9: without a `Wait` Consul writes empty pieces without a pause, unsu takes 2 s
 f2job @ the job: (null|\{\}) . keys left @ what @ .*/out/.* @ .* @ as above
 f2job @ no job|the event: (no|empty) Prefix|a session that there is not @ line @ .* @ .* @ what the lab itself takes away comes before or after the next title (not in each run)
+f2job @ ^the (CLI|event): .* . (a session ends|keys go)( #\d+)?$ @ line @ .* @ .* @ as above: the lab looks at the store every 20 ms; mixed.py checks that nothing is left (not in each run)
+f2job @ ^Wait (0|-1|absent), the command is silent for 2 s . output @ empty @ True @ False @ Q9: unsu takes 2 s then, and the command ends at the same time (not in each run)
 
 # Exec: the program
 f1exec @ RPC of c1: (Session|KVS)\. @ what @ \{"Datacenter": "dc1", .* @ \{("DirEnt"|"Op"|"Session").* @ the datacenter is left empty, which a server takes for its own (recorded in f2rpc, "no datacenter")

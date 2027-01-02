@@ -118,7 +118,8 @@ def main(lab, server, first):
         said = {}
         for n in ("c1", "c2"):
             r = subprocess.run(["podman", "exec", "-i", lab.pre + n, "consul", "exec", *args], capture_output=True, text=True, input=stdin or "")
-            out, err = output(r.stdout), r.stderr.strip()
+            # Consul can print the end of a node before its output.
+            out, err = "\n".join(sorted(output(r.stdout).splitlines(), key=lambda x: x.startswith("==>"))), r.stderr.strip()
             if cut:  # where a piece ends is a matter of time
                 out = f"{out.count('x')} x, {out.splitlines()[0]}"
             lab.say(f"{n}$ consul exec {' '.join(args)[:200]} => {r.returncode}, {out[:600]!r}, {err!r}")
