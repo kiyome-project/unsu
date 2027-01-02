@@ -4,7 +4,7 @@ import base64, json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/../m13")
-from ops import Lab, ask, cli, load, podman  # noqa: E402
+from ops import DC2, Lab, ask, cli, load, podman  # noqa: E402
 sys.path.insert(0, HERE + "/../../wire/rpc-port")
 from rpc_probe import dec, enc  # noqa: E402
 
@@ -16,10 +16,11 @@ with Lab("f2rpc", 156, RUN) as lab:
     load(lab)
     for i, n in enumerate(("s1", "s2", "s3")):
         lab.agent(n, 11 + i, "-bootstrap-expect=3", join=[11, 12, 13], server=True)
-    lab.agent("t1", 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", server=True)
+    for n in DC2:
+        lab.agent(n, 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", server=True)
     for n in ("c1", "c2"):
         lab.agent(n, 30 + int(n[1]), join=[11, 12, 13], files={"s.json": '{"service": {"name": "web", "tags": ["v1"]}}'})
-    for n in ("s1", "s2", "s3", "t1", "c1", "c2"):
+    for n in ("s1", "s2", "s3", *DC2, "c1", "c2"):
         lab.ready(n)
     time.sleep(2)
     lead = lab.get("s1", "/v1/status/leader").json()
@@ -40,7 +41,7 @@ with Lab("f2rpc", 156, RUN) as lab:
         if not calls:
             lab.say("   no RPC")
         name = path.split("/")[-1].split("?")[0]
-        lab.say(f"   listed by {[x for x in ('s1', 's2', 's3', 't1', 'c1', 'c2') if name in [e['Name'] for e in lab.get(x, '/v1/event/list').json()]]}")
+        lab.say(f"   listed by {[x for x in ('s1', 's2', 's3', *DC2, 'c1', 'c2') if name in [e['Name'] for e in lab.get(x, '/v1/event/list').json()]]}")
         for x in ("s1", "s2", "s3", "c1", "c2"):
             lab.logs(x, r"(ERR|WARN).*(event|regex|filter)", since=t)
         return a

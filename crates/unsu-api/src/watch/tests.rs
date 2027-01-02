@@ -354,6 +354,7 @@ fn say(index: u64, body: &str) -> Result<Answer, String> {
 
 struct Followed {
     script: Arc<Script>,
+    sender: Sender<Option<Seen>>,
     states: Receiver<Option<Seen>>,
     failed: Arc<Mutex<Vec<(String, u64)>>>,
 }
@@ -379,9 +380,10 @@ impl Followed {
                 .push((why.to_owned(), again.as_secs()));
         };
         let asks: Arc<dyn Asks> = Arc::<Script>::clone(&script);
-        tokio::spawn(follow(of(params), asks, env, tx, failed_with));
+        tokio::spawn(follow(of(params), asks, env, tx.clone(), failed_with));
         Self {
             script,
+            sender: tx,
             states,
             failed,
         }
@@ -511,6 +513,43 @@ async fn the_last_state_always_arrives() {
     // Its handler takes long.
     sleep(Duration::from_secs(200)).await;
     assert_eq!(names(&f.all().await), [(100, "100".to_owned())]);
+}
+
+// req: WCH-001, EVT-001 (`events.md` §3.2, "event other" and "three at once" in `f1watch-*.txt`)
+#[tokio::test(start_paused = true)]
+async fn a_handler_gets_the_events_since_its_last_run() {
+    let list = |ids: &[u32]| {
+        let all = ids.iter().map(|id| json!({"ID": id.to_string()}));
+        Value::from_iter(all).to_string()
+    };
+    let answers = vec![
+        (0, say(1, &list(&[1, 2]))),
+        (9, say(3, &list(&[1, 2, 3]))),
+        // Two changes while a handler runs.
+        (9, say(4, &list(&[1, 2, 3, 4]))),
+        (1, say(5, &list(&[1, 2, 3, 4, 5]))),
+        (9, Err("no server".to_owned())),
+        // Nothing new, as no run.
+        (0, say(5, &list(&[2, 3, 4, 5]))),
+        // The last one is not there any more, as after a start of the agent.
+        (9, say(7, &list(&[6, 7]))),
+    ];
+    let mut f = Followed::new(event(), answers);
+    let mut all = Vec::new();
+    while let Ok(Ok(())) = timeout(Duration::from_secs(3600), f.states.changed()).await {
+        // Its handler takes 5 s after the first two.
+        if all.len() == 2 {
+            sleep(Duration::from_secs(5)).await;
+        }
+        let Some(seen) = take_state(&f.sender) else {
+            continue;
+        };
+        let events: Vec<Value> = serde_json::from_slice(&seen.body).expect("JSON");
+        let ids: Vec<_> = events.iter().filter_map(|e| e["ID"].as_str()).collect();
+        all.push((seen.index, ids.concat()));
+    }
+    let want = [(1, "12"), (3, "3"), (5, "45"), (7, "67")];
+    assert_eq!(all, want.map(|(i, ids)| (i, ids.to_owned())));
 }
 
 // req: WCH-001: a restore (`http-api.md` §3.4)

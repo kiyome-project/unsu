@@ -374,6 +374,7 @@ fn pool_config(
     let mut serf = SerfConfig::new(tags, timings).map_err(gossip)?;
     serf.tags.remove(GROUP_TAG);
     serf.name_conflict_resolution = !cfg.server; // gossip.md §3, §13.7
+    serf.ignore_old_events_on_join = true; // events.md §2.2
     let mut p = PoolConfig::new(ml, serf);
     // gossip.md §5: `serf/{local,remote}.{snapshot,keyring}`; rulings M4d-Q12, Q13
     let dir = cfg.data_dir.as_ref().map(|d| d.join("serf"));

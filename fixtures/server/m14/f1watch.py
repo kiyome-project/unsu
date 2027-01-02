@@ -4,7 +4,7 @@ import json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE + "/../m13", HERE + "/../m11"]
-from ops import Lab, ask, cli  # noqa: E402
+from ops import DC2, TIMEOUT, Lab, ask, cli  # noqa: E402
 from bench import Bench, answer  # noqa: E402
 
 RUN = sys.argv[1]
@@ -64,9 +64,10 @@ with Lab("f1watch", 242, RUN) as lab:
         script("service-tag", "service", service="web", tag="v1"), script("service-tags", "service", service="web", tag=["v1", "blue"]), script("service-passing", "service", service="web", passingonly=True),
         script("checks-state", "checks", state="critical"), script("checks-service", "checks", service="web"), script("event-all", "event"), script("key-dc2", "key", key="k/a", datacenter="dc2")]
     lab.agent("s1", 11, "-bootstrap-expect=1", server=True)
-    lab.agent("t1", 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", server=True)
-    lab.ready("s1")
-    lab.ready("t1")
+    for n in DC2:
+        lab.agent(n, 21, "-bootstrap-expect=1", "-datacenter=dc2", f"-retry-join-wan={lab.p}11", server=True)
+    for n in ("s1", *DC2):
+        lab.ready(n)
     ok, plan = [answer("200 OK")], {}
     plan |= {t: [ok] for t, _ in base}
     plan |= {"slow": [[4, ok[0]]], "hang": [[30, ok[0]]], "hang-default": [[30, ok[0]]], "e500": [[answer("500 Internal Server Error", "no\n")]], "e404": [[answer("404 Not Found", "gone\n")]], "e302": [[answer("302 Found", "", "Location: /e302b")]], "put": [ok], "big": [[answer("200 OK", "x" * 9000)]]}
@@ -90,7 +91,8 @@ with Lab("f1watch", 242, RUN) as lab:
     step("k/a = 1 with flags 5", kv("k/a?flags=5", "1"))
     step("k/b, which only the prefix has", kv("k/b", "2"))
     step("other/x, which nobody watches", kv("other/x", "2"))
-    step("k/a in dc2", kv("k/a?dc=dc2", "far"))
+    if DC2:
+        step("k/a in dc2", kv("k/a?dc=dc2", "far"))
     step("k/a is deleted", ("DELETE", "/v1/kv/k/a", None))
     step("k/ is deleted", ("DELETE", "/v1/kv/k/?recurse", None))
     step("the service web comes, critical", reg())
@@ -176,7 +178,7 @@ with Lab("f1watch", 242, RUN) as lab:
     lab.say(f"   c4: {[l for l in lab.output('c4') if 'gates' not in l and ('ERROR' in l or 'atch' in l)][-4:]}, its handler: {podman_sh(lab, 'tail -n 1 /tmp/w/key*', 'c4')!r}")
 
     lab.say("=== consul watch with a program that takes 3 s, z changes each second")
-    r = subprocess.Popen(["podman", "exec", lab.pre + "c1", "timeout", "-s", "INT", "12", "consul", "watch", "-type=key", "-key=z", "sh", "-c", "echo $CONSUL_INDEX; cat; echo; env | grep CONSUL; sleep 3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    r = subprocess.Popen(["podman", "exec", lab.pre + "c1", *TIMEOUT.split(), "-s", "INT", "12", "consul", "watch", "-type=key", "-key=z", "sh", "-c", "echo $CONSUL_INDEX; cat; echo; env | grep CONSUL; sleep 3"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     time.sleep(1)
     for i in range(4):
         lab.do("s1", "/v1/kv/z", f"cli{i}")

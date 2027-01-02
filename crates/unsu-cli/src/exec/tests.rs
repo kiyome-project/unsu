@@ -333,6 +333,16 @@ fn an_election_is_no_silence() {
     });
 }
 
+// req: EXEC-001
+#[test]
+fn a_node_ends_after_its_output() {
+    // The list is sorted by name.
+    let keys = [(0, "job"), (0, "f/ack"), (0, "f/exit"), (0, "f/out/00000")];
+    let (exit, out, err, _) = Played::run(&[], &keys, 0..0, "");
+    assert_eq!((exit, &*err), (Exit::Ok, ""));
+    assert_eq!(out, format!("    f: 0\n{ENDED}"));
+}
+
 // req: EXEC-001, ARC-6
 #[test]
 fn a_value_that_cannot_be_read_does_not_hold_it_for_ever() {

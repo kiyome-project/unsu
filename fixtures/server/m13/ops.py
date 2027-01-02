@@ -10,6 +10,8 @@ from common import config, load, parallel  # noqa: E402,F401
 
 KEY = [base64.b64encode(b"unsu-test-key-not-a-secret-0000%d" % i).decode() for i in range(10)]
 UNSU = os.environ.get("UNSU_ALL")
+# unsu has no other datacenter yet, so a lab of it has no t1.
+DC2 = () if UNSU else ("t1",)
 # GNU's says 124 and not what the program said.
 TIMEOUT = "timeout --preserve-status" if UNSU else "timeout"
 SKIP = {"Date", "Content-Length", "Vary"}

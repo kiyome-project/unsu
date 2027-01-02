@@ -550,11 +550,12 @@ async fn a_session_runs_once() {
 
 // req: EXEC-001 (`events.md` §4.5)
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "a table")]
 async fn a_job_by_hand() {
     let rig = Rig::new();
     let script = base64("#!/bin/sh\necho script\n");
     // Each with its exit code and output, or the reason why there is no `ack`.
-    let rows: [(String, Result<&str, &str>); 21] = [
+    let rows: [(String, Result<&str, &str>); 22] = [
         (String::new(), Err("unexpected end of JSON input")),
         ("hostname".into(), Err("it is no JSON")),
         ("[]".into(), Err("it is no JSON object")),
@@ -594,6 +595,11 @@ async fn a_job_by_hand() {
         (
             format!(r#"{{"Args":["echo","a"],"Script":"{script}"}}"#),
             Ok("a\n"),
+        ),
+        // Without `#!`, as recorded (`f1exec-1.txt`, a script of 1000 bytes).
+        (
+            format!(r#"{{"Script":"{}"}}"#, base64("echo plain $#\n")),
+            Ok("plain 0\n"),
         ),
         (r#"{"Command":"cat; echo $0 $#"}"#.into(), Ok("/bin/sh 0\n")),
         (

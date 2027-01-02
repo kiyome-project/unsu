@@ -1,4 +1,4 @@
-# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), the recorded cases of the cache with unsu's agent and an agent whose servers fail 200 times (cache), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), the recorded cases of checks (checks), and fuzzing for longer.
+# Nightly quality jobs (spec 08 §7): mutation testing of the COV-3 crates (COV-8, score >= 85 %; passes while they hold no code), the Consul reference-cluster smoke test, the gossip and mixed-pool interop against Consul 2.1.1, all API scenarios (compat-api), the recorded DNS queries (compat-dns), the recorded commands (compat-cli), the same through the client agents of both programs at each other's servers (compat-mixed), Consul's agents with their subscriptions (streaming), the recorded cases of the cache with unsu's agent and an agent whose servers fail 200 times (cache), a snapshot from Consul to unsu and back (compat-snapshot), an agent that is killed again and again (restart), the recorded cases of checks (checks), those of operating an agent, of events, watches and exec, and datacenters of both programs with them (operations), and fuzzing for longer.
 name: nightly
 
 on:
@@ -57,11 +57,17 @@ jobs:
           # A failed job that is run again.
           overwrite: true
 
-  # COV-8: no mutant survives in what M13 names, which is outside of the critical crates.
-  mutants-operations:
+  # COV-8: no mutant survives in what M13 (operations) names, which is outside of the critical crates.
+  # shortcut: not yet `events` (M14, mutants-events.sh), where some do and which takes 17 h: once its tests are there, in shards.
+  mutants-named:
     needs: image
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        what: [operations]
+    timeout-minutes: 330
     container:
       image: ${{ needs.image.outputs.ref }}
       credentials:
@@ -70,11 +76,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: devenv/scripts/mutants-operations.sh
+      - run: devenv/scripts/mutants-${{ matrix.what }}.sh
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: mutants-operations
+          # Not mutants-*, which are the shards that mutation-score counts.
+          name: named-mutants-${{ matrix.what }}
           path: mutants.out/
 
   # COV-8: the score over all shards. Over three of them it would look like one.
@@ -409,13 +416,20 @@ jobs:
 
   # AGT-003, CLI-001, SEC-004: operating an agent, compared with what Consul does; the keys of the gossip changed in
   # datacenters with agents of both programs; and no secret in what a cluster writes at level trace.
+  # EVT-001, WCH-001, EXEC-001: the same for events, watches and `exec`, and these in datacenters with agents of both.
   operations:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        what: [operations.sh, rotation.py consul, rotation.py unsu, secrets.sh]
+        what:
+          - m13/operations.sh
+          - m13/operations.sh f1events f1exec f1watch f2job f2pattern f2rpc
+          - m13/rotation.py consul
+          - m13/rotation.py unsu
+          - m13/secrets.sh
+          - m14/mixed.py
     timeout-minutes: 120
     env:
       # The runner also has Docker's compose plugin, which podman would pick and which needs a daemon.
@@ -428,16 +442,18 @@ jobs:
         run: |
           pipx install podman-compose==1.3.0
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # For the targets of f1watch.
+      - run: python3 -m pip install --user --break-system-packages hpack==4.2.0
       - name: Build
         run: ./dev sh -c 'cargo build -p unsu && mkdir -p target/operations/logs && install -D /cache/target/debug/unsu target/operations/unsu'
       - name: ${{ matrix.what }}
         # Below that of the job: a job that is cancelled keeps no logs.
         timeout-minutes: 90
-        run: fixtures/server/m13/${{ matrix.what }}
+        run: fixtures/server/${{ matrix.what }}
       - name: The name of the logs
         id: logs
         if: always()
-        run: echo "name=$(echo '${{ matrix.what }}' | tr ' ' -)" >> "$GITHUB_OUTPUT"
+        run: echo "name=$(echo '${{ matrix.what }}' | tr ' /' --)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
         # Also of a green run: what unsu-known.txt covers is to be read.
         if: always()

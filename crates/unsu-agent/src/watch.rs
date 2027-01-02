@@ -10,7 +10,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tracing::{debug, error, warn};
-use unsu_api::watch::{Asks, Seen, Watch, follow};
+use unsu_api::watch::{Asks, Seen, Watch, follow, take_state};
 use unsu_checks::{Plan, Probe, Program, Runs, Start, Status, Tls};
 use unsu_config::WatchInFile;
 use unsu_structs::go::duration::parse_go_signed;
@@ -399,13 +399,8 @@ impl Inner {
         };
         while let Some(Some(place)) = gone.run_until_cancelled(next(&mut changes)).await {
             // Taken out, as it can be large and a handler can run for an hour.
-            let mut seen = None;
-            states.send_if_modified(|state| {
-                seen = state.take();
-                false
-            });
             // The one of a change that came while this waited for its place.
-            let Some(seen) = seen else {
+            let Some(seen) = take_state(&states) else {
                 continue;
             };
             match handler {

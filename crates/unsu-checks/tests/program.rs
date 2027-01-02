@@ -276,6 +276,12 @@ async fn dropped_is_killed() {
 #[tokio::test]
 async fn no_open_file_of_the_agent() {
     let _one = alone();
+    // cargo-mutants gives its tests pipes that all their children get.
+    let before: std::collections::BTreeSet<_> = std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+        .filter_map(|what| what.to_str().map(str::to_owned))
+        .collect();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let file = tempfile::tempfile().unwrap();
     // Another program, with its pipes.
@@ -296,6 +302,7 @@ async fn no_open_file_of_the_agent() {
     let pipes: std::collections::BTreeSet<_> = open.split("pipe:[").skip(1).collect();
     let own: Vec<_> = pipes.iter().filter_map(|p| p.split(']').next()).collect();
     let mut numbers = own.clone();
+    numbers.retain(|n| !before.contains(&format!("pipe:[{n}]")));
     numbers.dedup();
     assert_eq!(numbers.len(), 2, "{open}");
     drop(other);
