@@ -67,6 +67,7 @@ What to do:
 | Way | Who | What keeps others out |
 |---|---|---|
 | `exec` | **whoever may write to the KV store of the datacenter**, over the HTTP port of *any* agent or port 8300 of a server: any program, as the user of the agent, on every agent with `disable_remote_exec = false` | it is off by default; `allow_write_http_from` on **all** agents, not only on those that allow `exec`; `verify_incoming` on the servers |
+| a running `exec`, again | **whoever can send events** (any member of the gossip pool, or the HTTP port of an agent that may write): the same command on every agent that allows `exec`, also on those that `-node`, `-service` and `-tag` left out | the gossip key; `allow_write_http_from` |
 | the handler of a watch | nobody chooses the program, which is in the config file alone. But whoever changes what is watched decides when it runs and what it gets | the program must take its standard input as data |
 | a script check | whoever may register checks, if the config allows scripts for them | see "Scripts" |
 
@@ -483,6 +484,7 @@ No key is in an error text or in the log.
 - An agent that starts or joins lists no events from before.
 - `-service` is compared with the **ID** of a service, not with its name. `-node`, `-service` and `-tag` are regular expressions as Consul reads them. A pattern that unsu cannot read in the same way is refused, and never means something else. `\p` and `(?i)` can differ for letters that Unicode added in the last years.
 - A node on which the filters of one event search for more than 250 ms, or where an ID or a tag has more than 16 KiB, does not take part and logs so. In doubt a node does not take part.
+- A pattern that is new costs every agent some milliseconds. Many events with ever new patterns, some hundreds a second, keep a core of each agent busy, and then agents lose events, also those without a filter and those of `exec`. The log says so once a minute.
 
 ### Watches
 
@@ -490,6 +492,8 @@ The agent runs the `watches` of its config, at most 256, and `unsu watch` runs o
 
 - **Standard input is data, never a command.** Whoever may write a key, a service or an event chooses what stands there: do not pass it on to a shell.
 - A handler may run for 1 hour, then it is ended. After a minute the log names the watch that still runs. At most 16 programs run at once.
+- A handler may leave a program in the background (`app &`). Once the handler itself has ended, its output is read for 5 seconds more, and what it left runs on, also after a reload or a stop of the agent. Redirect its output, or a later write to it fails: `setsid nohup app >/dev/null 2>&1 &`.
+- After a `kill -9` of the agent its handlers run on without a limit, and the agent that starts again can run one a second time beside the old one. A systemd unit ends what is left, unless you set `KillMode=process` or `none` in it.
 - After an outage of the servers a handler runs only if the state is another one than at its last run.
 - The handler of an `event` watch gets all events that the agent still knows when the watch begins, so at each start of the agent and when the watch is new after a reload; then only those since its last run.
 - A wrong `-filter` shows as an error on standard error that comes again and again, as with Consul: the answer is the same as that of an outage.
@@ -505,8 +509,10 @@ The agent runs the `watches` of its config, at most 256, and `unsu watch` runs o
 - An agent runs 4 commands at once; the fifth gets the exit code 255 with the reason as its output.
 - Of the output the first 1 MiB of each node is kept; the command itself goes on to its end. After 24 hours it is ended.
 - **A command ends with its session:** when `unsu exec` ends, at SIGINT, or when the agent has had no answer from a server for 10 minutes. Agents of Consul let it run to its end. To let something run on, detach it: `setsid nohup COMMAND >/dev/null 2>&1 &`.
-- What a command leaves in the background runs on after it ended, and SIGINT does not reach it.
+- A command ends only when nobody holds its output: `app &` keeps it running, and Ctrl-C ends `app` too. Use `setsid nohup app >/dev/null 2>&1 &`; what runs so goes on after the command ended, and SIGINT does not reach it.
 - A command that is silent writes a key each `-wait`, and each of them is a Raft entry: give `-wait=10s` or more for hours. Less than 100 ms is refused.
+- A program that starts slowly, as from a network drive that has slept, needs a larger `-wait`: else `unsu exec` gives up before the first sign of life, and the command is ended.
+- After a `kill -9` of the agent its commands run on without a limit and without an end with their session. A systemd unit ends what is left, unless you set `KillMode=process` or `none` in it.
 - A script on standard input has at most 390 KB. Without `#!` `/bin/sh` runs it.
 - On a terminal control characters in the output are shown as escapes, but for tab and line feed. `| cat` shows the output as it is, with its colours.
 - While a pager holds up the output, `unsu exec` hears SIGINT only once the pager reads on or ends.
