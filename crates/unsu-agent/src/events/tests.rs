@@ -165,6 +165,14 @@ fn the_table_of_sizes() {
         payload: vec![0; 301],
         ..event("x")
     };
+    assert!(format!("{long:?}").contains("payload: 301"));
+    // From 256 bytes on, the length has two bytes.
+    let medium = Event {
+        payload: vec![b'y'; 256],
+        ..event("x")
+    };
+    let bytes = encode(&medium).unwrap().1;
+    assert!(bytes.windows(4).any(|w| w == [0xc5, 1, 0, b'y']));
     assert_eq!(
         encode(&long).unwrap_err().to_string(),
         "Event payload too large, received 301 bytes, max size: 300 bytes. User events should be kept small for efficient gossip propagation."
@@ -519,6 +527,43 @@ async fn lost_ones_are_counted() {
         sleep(Duration::from_millis(1)).await;
     }
     assert_eq!(agent.events.lost(), 8);
+}
+
+// req: EVT-001
+#[tokio::test(start_paused = true)]
+async fn only_another_version_is_warned_of() {
+    // As in `plan::tests`: else another thread can say that nobody wants the lines.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let to = tracing_subscriber::fmt()
+        .with_writer(std::sync::Mutex::new(log.reopen().unwrap()))
+        .finish();
+    let _guard = tracing::subscriber::set_default(to);
+    let agent = Agent::start(4);
+    let warned = || std::fs::read_to_string(log.path()).unwrap();
+    for (version, is_warned) in [(VERSION, false), (VERSION + 1, true)] {
+        agent.sent(&Event {
+            version,
+            ..event("e")
+        });
+        agent.names().await;
+        let log = warned();
+        assert_eq!(log.contains("unsupported features"), is_warned, "{log}");
+    }
+}
+
+// req: EVT-001
+#[test]
+fn a_text_of_the_longest_length_is_looked_at() {
+    let e = Event {
+        service: "s".to_owned(),
+        tag: "a".to_owned(),
+        ..event("e")
+    };
+    for (length, want) in [(TEXT_MAX, Ok(true)), (TEXT_MAX + 1, Err(Unclear::TooLong))] {
+        let tag = "a".repeat(length);
+        assert_eq!(mean(&e, "n1", &local(&[("s", "s", &[&tag])])), want);
+    }
 }
 
 const WAIT: Duration = Duration::from_secs(5);

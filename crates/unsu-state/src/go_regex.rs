@@ -15,7 +15,7 @@ const SIZE_LIMIT: usize = 256 << 10;
 
 /// Of each automaton that a pattern builds while it searches, for each thread that it searches on. One that
 /// needs more is slower and finds the same (unsu value).
-const DFA_LIMIT: usize = 64 << 10;
+const DFA_LIMIT: usize = 65_536;
 
 /// The most repeats, those of groups in groups multiplied (`events.md` §2.6).
 const REPEATS_MAX: u32 = 1000;
@@ -665,6 +665,26 @@ mod tests {
 
     // req: EVT-001
     #[test]
+    fn the_own_words_and_limits() {
+        assert_eq!(
+            go_regex("[--k]").unwrap_err(),
+            "unsu: a - within a set that is no range is not supported in a pattern"
+        );
+        assert_eq!(
+            go_regex(r"\pL{1000}").unwrap_err(),
+            "unsu: the pattern compiles to more than 262144 bytes"
+        );
+        let wide = go_regex(&r"(?i)\pL".repeat(70)).unwrap_err();
+        assert!(wide.contains("too many wide"), "{wide}");
+        // What the crate reads alike is written as it came.
+        assert_eq!(translate("k5\u{e9}").unwrap().0, "k5\u{e9}");
+        assert!(translate(&"k".repeat(MAX_REGEXP_LEN)).is_ok());
+        let long = go_regex(&"k".repeat(MAX_REGEXP_LEN + 1)).unwrap_err();
+        assert!(long.contains("longer than"), "{long}");
+    }
+
+    // req: EVT-001
+    #[test]
     fn what_is_read_beyond_the_recording() {
         // Each is as `events.md` §2.6 says it in words.
         for (pattern, text, want) in [
@@ -718,6 +738,13 @@ mod tests {
             (r"[a-", "", None),
             (r"(|*)", "", None),
             (r"{2}", "", None),
+            (r"^\a\f\n\r\t\v$", "\x07\x0c\n\r\t\x0b", Some(true)),
+            (r"^k{1,a}$", "k{1,a}", Some(true)),
+            (r"^k{0}$", "", Some(true)),
+            (r"(?--i)", "", None),
+            (r"\x{}", "", None),
+            (r"^\P{^L}$", "k", Some(true)),
+            (r"^[a-a]$", "a", Some(true)),
             (r"x{99999999999999999999}", "", None),
         ] {
             let got = go_regex(pattern)

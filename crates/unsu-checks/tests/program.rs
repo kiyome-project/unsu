@@ -36,6 +36,19 @@ async fn whole(start: Start) -> (String, Option<i32>) {
     (String::from_utf8(all).unwrap(), program.code().await)
 }
 
+// req: WCH-001: only a file that is open for writing is tried again.
+#[tokio::test(start_paused = true)]
+async fn a_missing_program_is_not_tried_again() {
+    let begun = tokio::time::Instant::now();
+    let start = Start {
+        args: vec!["/nope".to_owned()],
+        ..Start::default()
+    };
+    let started = timeout(10 * S, Program::start(start));
+    assert!(started.await.unwrap().is_err());
+    assert_eq!(begun.elapsed(), Duration::ZERO);
+}
+
 /// Whether `pid` runs (`proc_pid_stat(5)`): one that nobody has reaped does not.
 fn lives(pid: &str) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
@@ -86,7 +99,9 @@ async fn output_code_and_environment() {
             args,
             ..Start::default()
         };
-        Program::start(start).await.err().unwrap()
+        // One that is tried again for ever fails here.
+        let started = timeout(10 * S, Program::start(start));
+        started.await.unwrap().err().unwrap()
     };
     assert_eq!(fails(&[]).await, "exec: no command");
     assert_eq!(fails(&[""]).await, "exec: no command");
@@ -360,7 +375,8 @@ async fn a_busy_file_is_tried_again() {
     assert_eq!(later.await.unwrap(), ("held\n".to_owned(), Some(0)));
     let _held = append();
     let begun = Instant::now();
-    let why = Program::start(start).await.err().unwrap();
+    let started = timeout(10 * S, Program::start(start));
+    let why = started.await.unwrap().err().unwrap();
     assert_eq!(why, format!("fork/exec {}: text file busy", path.display()));
     assert!(begun.elapsed() >= S && begun.elapsed() < 3 * S);
 }

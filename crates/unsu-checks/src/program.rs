@@ -173,11 +173,14 @@ impl Program {
                 let input = child.stdin.take();
                 let group = Group::new(child, None);
                 let output = Receiver::from_owned_fd(OwnedFd::from(reader))?;
-                Ok((group, input, output))
+                Ok::<_, io::Error>((group, input, output))
             });
             let (group, input, output) = match started.await {
                 Ok(Ok(started)) => started,
-                Ok(Err(e)) if is_busy(&e) && begun.elapsed() < BUSY => {
+                Ok(Err(e))
+                    if e.kind() == io::ErrorKind::ExecutableFileBusy
+                        && BUSY.checked_sub(begun.elapsed()).is_some() =>
+                {
                     sleep(LOOK).await;
                     continue;
                 }
@@ -203,7 +206,7 @@ impl Program {
     /// nobody holds the output any more. Nothing is lost if this is not waited for.
     pub async fn read(&mut self, part: &mut Vec<u8>) -> bool {
         part.clear();
-        part.reserve(8 << 10);
+        part.reserve(8192);
         matches!(self.output.read_buf(part).await, Ok(1..))
     }
 
@@ -234,13 +237,10 @@ impl Program {
     }
 }
 
-/// Whether the file of a program is open for writing. std has the same as a kind of its own.
-fn is_busy(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::ExecutableFileBusy
-}
-
 /// Whether the child `id`, which is not reaped, has ended.
 fn has_ended(id: Pid) -> bool {
-    let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+    let flags = WaitPidFlag::WEXITED
+        .union(WaitPidFlag::WNOHANG)
+        .union(WaitPidFlag::WNOWAIT);
     !matches!(waitid(Id::Pid(id), flags), Ok(WaitStatus::StillAlive))
 }
