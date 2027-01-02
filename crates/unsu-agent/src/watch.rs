@@ -1,6 +1,7 @@
 //! The watches of an agent (WCH-001, `events.md` §3; rulings M14-Q4 to Q6 and Q12): whom a change is for, and how
 //! many programs run at once. What is watched, and how, is in [`unsu_api::watch`].
 
+use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -30,6 +31,10 @@ const SLOW_AGAIN: Duration = Duration::from_mins(10);
 
 /// How long a start may take: its file can be on a dead network drive (unsu value).
 const START: Duration = Duration::from_secs(10);
+
+/// How long the output is still read once a program has ended: what it left in the background can hold it (unsu
+/// value).
+const AFTER: Duration = Duration::from_secs(5);
 
 /// From SIGTERM to SIGKILL, and the same when the agent stops, which has 1 s in all (rulings M14-Q4, M11-Q11).
 const GRACE: Duration = Duration::from_secs(10);
@@ -395,7 +400,13 @@ impl Inner {
         };
         let next = async |changes: &mut watch::Receiver<Option<Seen>>| {
             changes.changed().await.ok()?;
-            Arc::clone(places).acquire_owned().await.ok()
+            let mut place = pin!(Arc::clone(places).acquire_owned());
+            if let Ok(place) = timeout(SLOW, &mut place).await {
+                return place.ok();
+            }
+            // unsu text
+            warn!(r#type = kind, "a watch handler waits for a place");
+            place.await.ok()
         };
         while let Some(Some(place)) = gone.run_until_cancelled(next(&mut changes)).await {
             // Taken out, as it can be large and a handler can run for an hour.
@@ -455,13 +466,7 @@ impl Inner {
         };
         let mut bytes = 0;
         let end = {
-            let ran = async {
-                let mut part = Vec::new();
-                while started.read(&mut part).await {
-                    bytes += part.len();
-                }
-                started.code().await
-            };
+            let ran = started.run_out(AFTER, &mut bytes);
             let still_runs = async {
                 let begun = Instant::now();
                 let mut wait = SLOW;
@@ -472,13 +477,19 @@ impl Inner {
                     warn!(r#type = kind, program, after, "a watch handler still runs");
                 }
             };
+            // The output last: one that never pauses would hold up the timers.
             tokio::select! {
                 biased;
-                code = ran => End::Code(code),
                 () = gone.cancelled() => End::Gone,
                 () = sleep(LIMIT) => End::Late,
                 () = still_runs => End::Late,
+                code = ran => End::Code(code),
             }
+        };
+        // It has its code then, and what it has left in the background is let be.
+        let end = match end {
+            End::Gone | End::Late if started.has_ended() => End::Code(started.code().await),
+            end => end,
         };
         debug!(r#type = kind, program, bytes, "watch handler output");
         match end {

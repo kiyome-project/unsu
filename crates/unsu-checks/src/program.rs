@@ -210,6 +210,36 @@ impl Program {
         matches!(self.output.read_buf(part).await, Ok(1..))
     }
 
+    /// [`read`](Self::read) until nobody holds the output, but for `after` at most once the program itself has
+    /// ended, then its [`code`](Self::code). What it has left in the background gets no signal then. Puts the
+    /// bytes that were read and thrown away on `bytes`.
+    pub async fn run_out(&mut self, after: Duration, bytes: &mut usize) -> Option<i32> {
+        let Self { group, output, .. } = self;
+        let left = async {
+            group.end().await;
+            sleep(after).await;
+        };
+        let drain = async {
+            let mut part = Vec::with_capacity(8192);
+            while let Ok(read @ 1..) = output.read_buf(&mut part).await {
+                *bytes += read;
+                part.clear();
+            }
+        };
+        // The timer first: output that never pauses uses up what tokio lets a task do in one go.
+        tokio::select! {
+            biased;
+            () = left => {}
+            () = drain => {}
+        }
+        self.code().await
+    }
+
+    /// Whether the program itself has ended; its children can still hold the output.
+    pub fn has_ended(&self) -> bool {
+        self.group.id().is_none_or(has_ended)
+    }
+
     /// Waits for the end of the program; its exit code, `None` after a signal. Children are not waited for,
     /// and after this no signal reaches them: so first [`read`](Self::read) until nobody holds the output.
     pub async fn code(&mut self) -> Option<i32> {

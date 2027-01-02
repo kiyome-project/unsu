@@ -560,3 +560,107 @@ async fn the_same_watch_twice_runs_twice() {
     assert_eq!(rig.lines("a"), ["1", "2", "2", "3"]);
     rig.watches.stop().await;
 }
+
+/// A log of all that is said on this thread.
+fn logged() -> (
+    tempfile::NamedTempFile,
+    (tracing::Dispatch, tracing::subscriber::DefaultGuard),
+) {
+    // As in `plan::tests`: else another thread can say that nobody wants the lines.
+    let second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let log = tracing_subscriber::fmt().with_ansi(false);
+    let log = log.with_writer(Mutex::new(file.reopen().unwrap())).finish();
+    (file, (second, tracing::subscriber::set_default(log)))
+}
+
+/// Ends the processes that a test has left, also if it fails.
+struct Left(Vec<String>);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        for pid in &self.0 {
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", pid])
+                .status();
+        }
+    }
+}
+
+// req: WCH-001 (ruling M14-Q4)
+#[tokio::test(start_paused = true)]
+async fn what_a_handler_leaves_in_the_background_is_let_be() {
+    let (log, _log) = logged();
+    // One that holds the output and says nothing, and one that never stops saying.
+    for (left, code) in [("sleep 1000", 0), ("yes", 3)] {
+        let line = format!("{left} & echo $! >>@/left; echo $CONSUL_INDEX >>@/a; exit {code}");
+        let mut rig = Rig::new(&[event("a", &line)]);
+        rig.step = Duration::from_millis(500);
+        let begun = Instant::now();
+        rig.asks.say("a", 1);
+        rig.until("a", 1).await;
+        rig.asks.say("a", 2);
+        rig.until("a", 2).await;
+        assert!(begun.elapsed() >= AFTER, "{:?}", begun.elapsed());
+        assert!(begun.elapsed() < SLOW, "{:?}", begun.elapsed());
+        rig.until("left", 2).await;
+        let pids = Left(rig.lines("left"));
+        // Also at a reload and at the stop.
+        rig.watches.replace(Vec::new());
+        rig.watches.stop().await;
+        // `yes` ends by itself once nobody reads.
+        if code == 0 {
+            assert!(pids.0.iter().all(|pid| is_alive(pid)), "{:?}", pids.0);
+        }
+    }
+    let log = fs::read_to_string(log.path()).unwrap();
+    assert!(log.contains("exit status 3"), "{log}");
+    assert!(!log.contains("still runs"), "{log}");
+    assert!(!log.contains("an hour"), "{log}");
+}
+
+// req: WCH-001 (ruling M14-Q4)
+#[tokio::test(start_paused = true)]
+async fn a_program_that_has_ended_is_not_gone() {
+    let (log, _log) = logged();
+    let line = "sleep 1000 & echo $! >>@/left; echo $$ >>@/a; exit 3";
+    for reload in [true, false] {
+        let rig = Rig::new(&[event("a", line)]);
+        rig.asks.say("a", 1);
+        rig.until("a", 1).await;
+        let pids = Left(rig.lines("left"));
+        rig.ended(&rig.lines("a")).await;
+        let begun = Instant::now();
+        if reload {
+            rig.watches.replace(Vec::new());
+        }
+        rig.watches.stop().await;
+        assert!(begun.elapsed() < AFTER, "{:?}", begun.elapsed());
+        assert!(is_alive(&pids.0[0]));
+    }
+    let log = fs::read_to_string(log.path()).unwrap();
+    assert_eq!(log.matches("exit status 3").count(), 2, "{log}");
+}
+
+// req: WCH-001, ARC-6
+#[tokio::test(start_paused = true)]
+async fn a_watch_that_waits_for_a_place_says_so() {
+    let (log, _log) = logged();
+    let line = "echo x >>@/in; exec sleep 1000";
+    let mut rig = Rig::new(&vec![event("a", line); PLACES + 1]);
+    rig.step = Duration::from_secs(1);
+    for _ in 0..=PLACES {
+        rig.asks.say("a", 1);
+    }
+    rig.until("in", PLACES).await;
+    let begun = Instant::now();
+    let said = || fs::read_to_string(log.path()).unwrap();
+    let waits = "a watch handler waits for a place";
+    assert!(!said().contains(waits));
+    rig.wait("the line", || said().contains(waits)).await;
+    assert!(begun.elapsed() >= SLOW / 2, "{:?}", begun.elapsed());
+    assert_eq!(said().matches(waits).count(), 1);
+    // It goes on to wait, and has its place later.
+    rig.until("in", PLACES + 1).await;
+    rig.watches.stop().await;
+}
