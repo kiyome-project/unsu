@@ -608,10 +608,11 @@ async fn what_a_handler_leaves_in_the_background_is_let_be() {
         // Also at a reload and at the stop.
         rig.watches.replace(Vec::new());
         rig.watches.stop().await;
-        // `yes` ends by itself once nobody reads.
-        if code == 0 {
-            assert!(pids.0.iter().all(|pid| is_alive(pid)), "{:?}", pids.0);
+        // `yes` would end at a write that nobody reads.
+        for _ in 0..50 {
+            sleep(Duration::from_secs(1)).await;
         }
+        assert!(pids.0.iter().all(|pid| is_alive(pid)), "{:?}", pids.0);
     }
     let log = fs::read_to_string(log.path()).unwrap();
     assert!(log.contains("exit status 3"), "{log}");

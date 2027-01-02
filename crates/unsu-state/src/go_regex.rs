@@ -743,6 +743,8 @@ mod tests {
             (r"^k{0}$", "", Some(true)),
             (r"(?--i)", "", None),
             (r"\x{}", "", None),
+            (r"^\x{10FFFF}$", "\u{10FFFF}", Some(true)),
+            (r"\x{110000}", "", None),
             (r"^\P{^L}$", "k", Some(true)),
             (r"^[a-a]$", "a", Some(true)),
             (r"x{99999999999999999999}", "", None),

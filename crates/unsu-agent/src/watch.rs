@@ -491,6 +491,9 @@ impl Inner {
             End::Gone | End::Late if started.has_ended() => End::Code(started.code().await),
             end => end,
         };
+        if let End::Code(_) = end {
+            started.leave();
+        }
         debug!(r#type = kind, program, bytes, "watch handler output");
         match end {
             End::Code(Some(0)) => return,

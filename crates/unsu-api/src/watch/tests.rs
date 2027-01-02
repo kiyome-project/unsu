@@ -564,6 +564,13 @@ async fn an_id_that_was_used_before_hides_no_event() {
     let answers = vec![
         (0, say(1, &list(&[("a", 1)]))),
         (9, say(2, &list(&[("a", 1), ("b", 1), ("a", 2)]))),
+        (
+            9,
+            say(
+                3,
+                &list(&[("a", 1), ("b", 1), ("a", 2), ("c", 1), ("a", 2), ("d", 1)]),
+            ),
+        ),
     ];
     let mut f = Followed::new(event(), answers);
     let mut all = Vec::new();
@@ -577,7 +584,7 @@ async fn an_id_that_was_used_before_hides_no_event() {
             .map(|e| format!("{}{}", e["ID"].as_str().unwrap_or_default(), e["LTime"]));
         all.push(ids.collect::<String>());
     }
-    assert_eq!(all, ["a1", "b1a2"]);
+    assert_eq!(all, ["a1", "b1a2", "c1a2d1"]);
 }
 
 // req: WCH-001: a restore (`http-api.md` §3.4)

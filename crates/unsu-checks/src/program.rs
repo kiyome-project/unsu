@@ -2,7 +2,7 @@
 //! (rulings M11-Q11, M14-Q4, Q8 and Q11).
 
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -219,13 +219,7 @@ impl Program {
             group.end().await;
             sleep(after).await;
         };
-        let drain = async {
-            let mut part = Vec::with_capacity(8192);
-            while let Ok(read @ 1..) = output.read_buf(&mut part).await {
-                *bytes += read;
-                part.clear();
-            }
-        };
+        let drain = drain(output, |read| *bytes += read);
         // The timer first: output that never pauses uses up what tokio lets a task do in one go.
         tokio::select! {
             biased;
@@ -233,6 +227,15 @@ impl Program {
             () = drain => {}
         }
         self.code().await
+    }
+
+    /// Goes on to read and throw away what those in the background write, as long as this process lives: else
+    /// their next write would fail, which ends most programs.
+    pub fn leave(&self) {
+        let output = self.output.as_fd().try_clone_to_owned();
+        if let Ok(mut output) = output.and_then(Receiver::from_owned_fd) {
+            tokio::spawn(async move { drain(&mut output, |_| ()).await });
+        }
     }
 
     /// Whether the program itself has ended; its children can still hold the output.
@@ -264,6 +267,15 @@ impl Program {
         let _ = timeout(grace, ended).await;
         self.group.kill();
         let _ = timeout(END, self.group.end()).await;
+    }
+}
+
+/// Reads `output` until nobody holds it, and tells `count` how much each time.
+async fn drain(output: &mut Receiver, mut count: impl FnMut(usize)) {
+    let mut part = Vec::with_capacity(8192);
+    while let Ok(read @ 1..) = output.read_buf(&mut part).await {
+        count(read);
+        part.clear();
     }
 }
 

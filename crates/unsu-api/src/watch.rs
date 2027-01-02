@@ -535,9 +535,10 @@ fn since(taken: &Last, body: &[u8]) -> (Vec<u8>, Last) {
     let last = |e: &Event| (e.id.clone(), e.l_time);
     let newest = events.last().map(last).unwrap_or_default();
     let (id, l_time) = taken;
+    // The first: a copy that somebody sends later makes events come again, and hides none.
     let old = events
         .iter()
-        .rposition(|e| !id.is_empty() && e.id == *id && e.l_time == *l_time);
+        .position(|e| !id.is_empty() && e.id == *id && e.l_time == *l_time);
     events.drain(..old.map_or(0, |at| at + 1));
     (line(&events).unwrap_or_default(), newest)
 }
