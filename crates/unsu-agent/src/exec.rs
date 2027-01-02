@@ -588,9 +588,14 @@ impl Inner {
         let started = tokio::spawn(async move {
             let mut file = None;
             if let Some(text) = script {
+                // The kernel runs nothing else; `events.md` §4.2, a script without `#!`.
+                let is_program = text.starts_with(b"#!") || text.starts_with(b"\x7fELF");
                 let stored = tokio::task::spawn_blocking(move || store(&files, &text)).await;
                 let stored = stored.map_err(|_| "its start was lost".to_owned())?;
                 let stored = stored.map_err(|e| format!("the script cannot be stored: {e}"))?;
+                if !is_program {
+                    args.push("/bin/sh".to_owned());
+                }
                 args.push(stored.to_str().ok_or("TMPDIR is no UTF-8 text")?.to_owned());
                 file = Some(stored);
             }

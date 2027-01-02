@@ -31,7 +31,7 @@ use crate::lock::{Signals, duration};
                   nobody says which ones do not.\n\n\
                   COMMAND is joined by blanks and run by /bin/sh: write it as one quoted word. With \
                   -shell=false its words reach the program as they are. With - a script is read from \
-                  standard input; it begins with #! and an interpreter, and has 390 KB at most.\n\n\
+                  standard input, of 390 KB at most; without #! and an interpreter /bin/sh runs it.\n\n\
                   Everybody who may read the keys below -prefix can read COMMAND and its output while it \
                   runs: no place for a secret.\n\n\
                   The exit code is 2 if COMMAND failed on a node, or did not end there, and 0 if no node took \
@@ -344,7 +344,7 @@ impl Exec {
             };
             // A server without a leader holds a request for some seconds: then the nodes could not write either.
             let is_late = begun.elapsed() > hold + hold / 16 + STALL;
-            let Some((now, keys)) = keys else {
+            let Some((now, mut keys)) = keys else {
                 // The job was there: the keys are gone, and the renewal says why.
                 index = 0;
                 sleep(AGAIN).await;
@@ -353,6 +353,8 @@ impl Exec {
             // `http-api.md` §3.4: an index that goes back begins anew.
             index = if now < index { 0 } else { now.max(1) };
             let (mut is_new, mut is_read) = (false, true);
+            // They are sorted by name, and the output of a node comes before its end.
+            keys.sort_by_key(|key| key.ends_with("/exit"));
             for key in keys {
                 let Some(name) = key.strip_prefix(&below) else {
                     continue;
